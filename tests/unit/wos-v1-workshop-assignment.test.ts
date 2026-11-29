@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  WOS_WORKSHOP_WORKER_ROLES,
   isWosAssignmentGetResult,
   isWosAssignmentSaveResult,
+  isWosPrimaryWorkerRoleEligible,
   isWosWorkerListResult,
   parseWosAssignmentOperation,
   parseWosAssignmentReadQuery,
+  wosWorkerRoleLabel,
 } from '../../src/lib/workshop-orders/production-assignment-contract';
 
 const migration = readFileSync(
@@ -33,6 +36,15 @@ const panel = readFileSync(
   'src/components/workshop-orders/ProductionAssignmentPanel.tsx',
   'utf8',
 );
+const roleMigration = readFileSync(
+  'supabase/migrations/20261129133000_wos_worker_role_catalog.sql',
+  'utf8',
+);
+const roleRollback = readFileSync(
+  'docs/workshop-order-system/production-readiness/sql/'
+    + 'WOS_V1_WORKER_ROLE_CATALOG_ROLLBACK_NOT_AUTHORIZED.sql',
+  'utf8',
+);
 
 assert(parseWosAssignmentReadQuery(
   'https://app.example/api/workshop-orders/v1/assignment'
@@ -56,6 +68,31 @@ const validWorker = parseWosAssignmentOperation({
   notes: null,
 });
 assert(validWorker);
+
+for (const role of [
+  'WORKSHOP_SUPERVISOR',
+  'QC_SUPERVISOR',
+  'QUALITY_INSPECTOR',
+] as const) {
+  assert(WOS_WORKSHOP_WORKER_ROLES.includes(role));
+  assert(parseWosAssignmentOperation({
+    action: 'SAVE_WORKER',
+    requestId: '81000000-0000-4000-8000-000000000020',
+    workerId: null,
+    employeeName: '合成岗位',
+    employeeCode: null,
+    workerRole: role,
+    isActive: true,
+    notes: null,
+  }));
+}
+assert.equal(wosWorkerRoleLabel('PRODUCTION_WORKER'), '普工');
+assert.equal(wosWorkerRoleLabel('WORKSHOP_SUPERVISOR'), '车间主管');
+assert.equal(wosWorkerRoleLabel('QC_SUPERVISOR'), 'QC 主管');
+assert.equal(wosWorkerRoleLabel('QUALITY_INSPECTOR'), '品质员');
+assert.equal(isWosPrimaryWorkerRoleEligible('MACHINE_OPERATOR'), true);
+assert.equal(isWosPrimaryWorkerRoleEligible('TECHNICIAN'), false);
+assert.equal(isWosPrimaryWorkerRoleEligible('QC_SUPERVISOR'), false);
 
 const duplicateAssistant = parseWosAssignmentOperation({
   action: 'SAVE_ASSIGNMENT',
@@ -129,6 +166,10 @@ assert(migration.includes("wos-workshop-worker-request"));
 assert(migration.includes("wos-workshop-assignment-request"));
 assert(migration.includes('FOR SHARE'));
 assert(concurrency.includes('DEACTIVATION_FIRST_LOCK_ORDER_FAILED'));
+assert(concurrency.includes('ROLE_ASSIGNMENT_FIRST_LOCK_ORDER_FAILED'));
+assert(concurrency.includes('ROLE_DEMOTION_FIRST_LOCK_ORDER_FAILED'));
+assert(concurrency.includes('WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_INVALID'));
+assert(concurrency.includes('WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_STILL_ASSIGNED'));
 assert(concurrency.includes('IDEMPOTENCY_CONFLICT_NOT_OBSERVED'));
 assert(concurrency.includes('BOTH_CAS_REQUESTS_SUCCEEDED'));
 assert(!migration.includes('UPDATE public.wos_production_orders'));
@@ -144,5 +185,23 @@ assert(office.includes('ProductionAssignmentPanel'));
 assert(panel.includes('生产人员分派'));
 assert(panel.includes('查看分派历史'));
 assert(panel.includes('canStart=false'));
+assert(panel.includes('primaryCandidates'));
+assert(panel.includes('主负责人仅可选择机长'));
+for (const role of [
+  'WORKSHOP_SUPERVISOR',
+  'QC_SUPERVISOR',
+  'QUALITY_INSPECTOR',
+]) {
+  assert(roleMigration.includes(role));
+  assert(roleRollback.includes(role));
+}
+assert(roleMigration.includes('WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_INVALID'));
+assert(roleMigration.includes('WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_STILL_ASSIGNED'));
+assert(roleMigration.includes('wos_assignment_primary_role_guard'));
+assert(roleMigration.includes('wos_worker_primary_role_guard'));
+assert(!roleMigration.includes('UPDATE public.wos_production_orders'));
+assert(!roleMigration.includes('UPDATE public.wos_v1_m2_receipts'));
+assert(!roleMigration.includes('UPDATE public.wos_v1_start_releases'));
+assert(!roleMigration.includes('DROP TABLE'));
 
 console.log('wos-v1-workshop-assignment.test.ts: PASS');

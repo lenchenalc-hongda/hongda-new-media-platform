@@ -5,6 +5,9 @@ export const WOS_WORKSHOP_WORKER_ROLES = [
   'PRODUCTION_WORKER',
   'TECHNICIAN',
   'TEMPORARY',
+  'WORKSHOP_SUPERVISOR',
+  'QC_SUPERVISOR',
+  'QUALITY_INSPECTOR',
 ] as const;
 
 export type WosWorkshopWorkerRole =
@@ -139,11 +142,18 @@ export function wosExecutorProfileLabel(role: string | null | undefined): string
 export function wosWorkerRoleLabel(role: unknown): string {
   switch (role) {
     case 'MACHINE_OPERATOR': return '机长';
-    case 'PRODUCTION_WORKER': return '生产工人';
+    case 'PRODUCTION_WORKER': return '普工';
     case 'TECHNICIAN': return '技术员';
     case 'TEMPORARY': return '临时工';
+    case 'WORKSHOP_SUPERVISOR': return '车间主管';
+    case 'QC_SUPERVISOR': return 'QC 主管';
+    case 'QUALITY_INSPECTOR': return '品质员';
     default: return '未知岗位';
   }
+}
+
+export function isWosPrimaryWorkerRoleEligible(role: unknown): boolean {
+  return role === 'MACHINE_OPERATOR';
 }
 
 function object(value: unknown): Record<string, unknown> | null {

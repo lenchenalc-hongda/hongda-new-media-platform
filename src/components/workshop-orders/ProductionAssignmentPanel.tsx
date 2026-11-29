@@ -12,6 +12,7 @@ import {
 import {
   isWosAssignmentGetResult,
   isWosAssignmentSaveResult,
+  isWosPrimaryWorkerRoleEligible,
   isWosWorkerListResult,
   isWosWorkerSaveResult,
   wosWorkerRoleLabel,
@@ -36,9 +37,12 @@ const workerRoles: readonly {
   readonly label: string;
 }[] = [
   { value: 'MACHINE_OPERATOR', label: '机长' },
-  { value: 'PRODUCTION_WORKER', label: '生产工人' },
+  { value: 'PRODUCTION_WORKER', label: '普工' },
   { value: 'TECHNICIAN', label: '技术员' },
   { value: 'TEMPORARY', label: '临时工' },
+  { value: 'WORKSHOP_SUPERVISOR', label: '车间主管' },
+  { value: 'QC_SUPERVISOR', label: 'QC 主管' },
+  { value: 'QUALITY_INSPECTOR', label: '品质员' },
 ];
 
 function when(value: string | null | undefined): string {
@@ -400,6 +404,9 @@ export default function ProductionAssignmentPanel({
   }, [load]);
 
   const activeWorkers = view?.workers.filter(worker => worker.isActive) ?? [];
+  const primaryCandidates = activeWorkers.filter(
+    worker => isWosPrimaryWorkerRoleEligible(worker.workerRole),
+  );
   const current = view?.assignment ?? null;
   const stale = view?.staleAssignment ?? null;
   const editable = surface === 'workshop' && Boolean(view?.canEdit && writeEnabled);
@@ -507,13 +514,21 @@ export default function ProductionAssignmentPanel({
                       请先在车间人员管理新增在职员工
                     </option>
                   )}
-                  {activeWorkers.map(worker => (
+                  {primaryCandidates.length === 0 && activeWorkers.length > 0 && (
+                    <option value="__no_operators" disabled>
+                      当前没有具备机长资格的在职员工
+                    </option>
+                  )}
+                  {primaryCandidates.map(worker => (
                     <option key={worker.id} value={worker.id}>
                       {worker.employeeName} · {wosWorkerRoleLabel(worker.workerRole)}
                       {worker.employeeCode ? ` · ${worker.employeeCode}` : ''}
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  主负责人仅可选择机长；其他岗位可作为协助人员参与订单。
+                </p>
               </label>
               <div>
                 <p className="text-xs font-medium text-slate-800">协助人员（可多选）</p>

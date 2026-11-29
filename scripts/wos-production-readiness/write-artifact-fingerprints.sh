@@ -18,6 +18,7 @@ files=(
   supabase/migrations/20261126090000_wos_v1_production_m2_signoff.sql
   supabase/migrations/20261128162000_wos_v1_proof_renewal_v2plus.sql
   supabase/migrations/20261129110000_wos_workshop_worker_assignment.sql
+  supabase/migrations/20261129133000_wos_worker_role_catalog.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ACTIVATION_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_DEACTIVATE_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ROLLBACK_NOT_AUTHORIZED.sql
@@ -49,6 +50,7 @@ files=(
   docs/workshop-order-system/production-readiness/sql/V1_APP_01_PROOF_RENEWAL_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PROOF_RENEWAL_V2PLUS_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKSHOP_ASSIGNMENT_ROLLBACK_NOT_AUTHORIZED.sql
+  docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKER_ROLE_CATALOG_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_ROLLBACK_NOT_AUTHORIZED.sql
   src/app/api/workshop-orders/v1/route.ts
@@ -120,7 +122,9 @@ files=(
   tests/sql/wos-v1-production-m2-qa-uat-pg17-assertions.sql
   tests/sql/run-wos-v1-workshop-assignment-pg17.sh
   tests/sql/run-wos-v1-workshop-assignment-concurrency-pg17.sh
+  tests/sql/run-wos-v1-worker-roles-pg17.sh
   tests/sql/wos-v1-workshop-assignment-pg17-assertions.sql
+  tests/sql/wos-v1-worker-roles-pg17-assertions.sql
   tests/sql/wos-v1-rc04-storage-api-smoke.mjs
   tests/sql/wos-v1-uat006-continuity-pg17.sql
   tests/sql/wos-v1-uat006-resume-pg17.sql
@@ -170,6 +174,7 @@ files=(
   docs/workshop-order-system/production-readiness/WOS_V1_GO_NO_GO_20261126.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_RELEASE_PACKAGE_20261128.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKSHOP_ASSIGNMENT_INDEPENDENT_REVIEW_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKER_ROLE_CATALOG_SOURCE_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md
