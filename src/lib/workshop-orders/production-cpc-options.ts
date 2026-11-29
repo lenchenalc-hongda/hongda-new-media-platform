@@ -1,5 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
 export interface WosV1CpcCustomerOption {
   readonly id: string;
   readonly name: string;
@@ -21,6 +19,21 @@ export interface WosV1CpcSelection {
   readonly projectOwnerProfileId: string;
 }
 
+export interface WosV1CpcOptionsHttpResult<T> {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly code: string;
+  readonly data: T | null;
+}
+
+const WOS_CPC_OPTIONS_PATH = '/api/workshop-orders/v1/cpc-options';
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function sanitizeWosCpcSearchQuery(value: string): string {
+  return value.trim().slice(0, 80).replace(/[%_\\]/g, '');
+}
+
 export function cpcProjectOptionsForCustomer(
   projects: readonly WosV1CpcProjectOption[],
   customerId: string,
@@ -28,81 +41,154 @@ export function cpcProjectOptionsForCustomer(
   return projects.filter(project => project.customerId === customerId);
 }
 
-export async function loadWosV1CpcOptions(
-  client: SupabaseClient,
-): Promise<
-  | {
-      readonly ok: true;
-      readonly customers: readonly WosV1CpcCustomerOption[];
-      readonly projects: readonly WosV1CpcProjectOption[];
-    }
-  | { readonly ok: false; readonly code: string }
-> {
-  const auth = await client.auth.getUser();
-  if (auth.error || !auth.data.user?.id) {
-    return { ok: false, code: 'UNAUTHENTICATED' };
-  }
-  const profile = await client.from('profiles')
-    .select('id,user_id,org_id,role,is_active')
-    .eq('user_id', auth.data.user.id)
-    .eq('is_active', true)
-    .maybeSingle();
-  const profileRow = profile.data;
-  if (profile.error || !profileRow
-    || !['admin', 'manager', 'sales'].includes(profileRow.role)
-    || typeof profileRow.org_id !== 'string') {
-    return { ok: false, code: 'FORBIDDEN' };
-  }
-  const organizationId = profileRow.org_id;
+export function isWosCpcSelectionConsistent(
+  selection: WosV1CpcSelection | null,
+): selection is WosV1CpcSelection {
+  return Boolean(
+    selection
+    && uuidPattern.test(selection.customerId)
+    && uuidPattern.test(selection.projectId)
+    && uuidPattern.test(selection.projectOwnerProfileId)
+    && selection.customerName.trim().length > 0
+    && selection.projectName.trim().length > 0,
+  );
+}
 
-  const [customerResult, projectResult] = await Promise.all([
-    client.from('cpc_customer_references')
-      .select('id,org_id,display_name_snapshot,status')
-      .eq('org_id', organizationId)
-      .in('status', ['active', 'pending_review'])
-      .limit(201),
-    client.from('cpc_projects')
-      .select('id,org_id,customer_reference_id,title,owner_profile_id,status,archived_at')
-      .eq('org_id', organizationId)
-      .eq('status', 'active')
-      .is('archived_at', null)
-      .limit(201),
-  ]);
-  if (customerResult.error || projectResult.error) {
-    return { ok: false, code: 'CPC_OPTIONS_UNAVAILABLE' };
-  }
-  if ((customerResult.data?.length ?? 0) > 200
-    || (projectResult.data?.length ?? 0) > 200) {
-    return { ok: false, code: 'CPC_OPTION_LIMIT_EXCEEDED' };
-  }
+function canParseUuid(value: unknown): value is string {
+  return typeof value === 'string' && uuidPattern.test(value);
+}
 
-  const customers = (customerResult.data ?? [])
-    .filter(row =>
-      row.org_id === organizationId
-      && (row.status === 'active' || row.status === 'pending_review')
-      && typeof row.id === 'string'
-      && typeof row.display_name_snapshot === 'string')
-    .map(row => ({
-      id: String(row.id),
-      name: String(row.display_name_snapshot),
-      status: row.status as 'active' | 'pending_review',
-    }));
-  const customerIds = new Set(customers.map(customer => customer.id));
-  const projects = (projectResult.data ?? [])
-    .filter(row =>
-      row.org_id === organizationId
-      && row.status === 'active'
-      && row.archived_at === null
-      && typeof row.id === 'string'
-      && typeof row.customer_reference_id === 'string'
-      && customerIds.has(row.customer_reference_id)
-      && typeof row.title === 'string'
-      && typeof row.owner_profile_id === 'string')
-    .map(row => ({
-      id: String(row.id),
-      customerId: String(row.customer_reference_id),
-      name: String(row.title),
-      ownerProfileId: String(row.owner_profile_id),
-    }));
-  return { ok: true, customers, projects };
+function customerOption(value: unknown): WosV1CpcCustomerOption | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (!canParseUuid(row.id)
+    || typeof row.name !== 'string'
+    || !row.name.trim()
+    || (row.status !== 'active' && row.status !== 'pending_review')) {
+    return null;
+  }
+  return {
+    id: row.id,
+    name: row.name.trim(),
+    status: row.status,
+  };
+}
+
+function projectOption(value: unknown): WosV1CpcProjectOption | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (!canParseUuid(row.id)
+    || !canParseUuid(row.customerId)
+    || !canParseUuid(row.ownerProfileId)
+    || typeof row.name !== 'string'
+    || !row.name.trim()) {
+    return null;
+  }
+  return {
+    id: row.id,
+    customerId: row.customerId,
+    name: row.name.trim(),
+    ownerProfileId: row.ownerProfileId,
+  };
+}
+
+async function requestOptions<T>(
+  query: string,
+  signal: AbortSignal | undefined,
+  parse: (value: unknown) => readonly T[] | null,
+): Promise<WosV1CpcOptionsHttpResult<readonly T[]>> {
+  let response: Response;
+  try {
+    response = await fetch(WOS_CPC_OPTIONS_PATH + query, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal,
+      headers: { Accept: 'application/json' },
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      code: 'WOS_CPC_OPTIONS_NETWORK_ERROR',
+      data: null,
+    };
+  }
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.status,
+      code: response.redirected || response.status === 401
+        ? 'UNAUTHENTICATED'
+        : 'WOS_CPC_OPTIONS_INVALID_RESPONSE',
+      data: null,
+    };
+  }
+  const row = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+  const parsed = parse(row?.data);
+  if (!response.ok || row?.ok !== true || parsed === null) {
+    return {
+      ok: false,
+      status: response.status,
+      code: typeof row?.code === 'string'
+        ? row.code
+        : 'WOS_CPC_OPTIONS_INVALID_RESPONSE',
+      data: null,
+    };
+  }
+  return {
+    ok: true,
+    status: response.status,
+    code: 'OK',
+    data: parsed,
+  };
+}
+
+export async function searchWosV1CpcCustomers(
+  query: string,
+  signal?: AbortSignal,
+): Promise<WosV1CpcOptionsHttpResult<readonly WosV1CpcCustomerOption[]>> {
+  const sanitized = sanitizeWosCpcSearchQuery(query);
+  if (!sanitized) return { ok: true, status: 200, code: 'OK', data: [] };
+  return requestOptions<WosV1CpcCustomerOption>(
+    '?q=' + encodeURIComponent(sanitized),
+    signal,
+    value => {
+      if (!Array.isArray(value)) return null;
+      const rows = value.map(customerOption);
+      return rows.every(row => row !== null)
+        ? rows as WosV1CpcCustomerOption[]
+        : null;
+    },
+  );
+}
+
+export async function loadWosV1CpcProjects(
+  customerId: string,
+  signal?: AbortSignal,
+): Promise<WosV1CpcOptionsHttpResult<readonly WosV1CpcProjectOption[]>> {
+  if (!canParseUuid(customerId)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_CUSTOMER_ID',
+      data: null,
+    };
+  }
+  return requestOptions<WosV1CpcProjectOption>(
+    '?customerId=' + encodeURIComponent(customerId),
+    signal,
+    value => {
+      if (!Array.isArray(value)) return null;
+      const rows = value.map(projectOption);
+      return rows.every(row => row !== null)
+        ? rows as WosV1CpcProjectOption[]
+        : null;
+    },
+  );
 }

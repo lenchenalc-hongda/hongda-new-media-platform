@@ -445,9 +445,10 @@ for (const marker of [
 ]) assert(officeWorkflow.includes(marker),
   'production office workflow missing ' + marker);
 for (const marker of [
-  'loadWosV1CpcOptions',
-  'CPC 客户',
-  'CPC 项目',
+  'searchWosV1CpcCustomers',
+  'loadWosV1CpcProjects',
+  'CPC 客户搜索结果',
+  '项目名称',
 ]) assert(cpcSelector.includes(marker), 'CPC selector missing ' + marker);
 for (const marker of [
   'createWosV1QaHandlerDependencies',

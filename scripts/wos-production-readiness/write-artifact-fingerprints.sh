@@ -59,6 +59,7 @@ files=(
   src/app/api/workshop-orders/v1/m2/route.ts
   src/app/api/workshop-orders/v1/assignment/route.ts
   src/app/api/workshop-orders/v1-qa/assignment/route.ts
+  src/app/api/workshop-orders/v1/cpc-options/route.ts
   src/app/workshop-orders/inbox/page.tsx
   src/app/workshop-orders/production/new/page.tsx
   src/components/layout/AppLayout.tsx
@@ -89,6 +90,7 @@ files=(
   supabase/functions/wos-v1-verify-image/core.ts
   supabase/functions/wos-v1-verify-image/index.ts
   tests/unit/workshop-order-production-app-contract.test.ts
+  tests/unit/workshop-order-cpc-search.test.ts
   tests/unit/workshop-order-production-app-http.test.ts
   tests/unit/workshop-order-production-current-proof-renewal.test.ts
   tests/unit/workshop-order-production-edge-core.test.ts
@@ -175,6 +177,7 @@ files=(
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_RELEASE_PACKAGE_20261128.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKSHOP_ASSIGNMENT_INDEPENDENT_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKER_ROLE_CATALOG_SOURCE_REVIEW_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_ORDER_CPC_CUSTOMER_SEARCH_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md

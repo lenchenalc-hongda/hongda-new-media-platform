@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { NormalizedProductionOrderDraft } from '@/lib/workshop-orders/office-entry';
@@ -12,7 +13,10 @@ import {
   isWosV1VerifiedOperation,
   uploadAndVerifyWosV1Image,
 } from '@/lib/workshop-orders/production-app-client';
-import type { WosV1CpcSelection } from '@/lib/workshop-orders/production-cpc-options';
+import {
+  isWosCpcSelectionConsistent,
+  type WosV1CpcSelection,
+} from '@/lib/workshop-orders/production-cpc-options';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
 const categoryLabels: Record<WosV1ImageCategory, string> = {
@@ -104,7 +108,10 @@ export default function ProductionOfficeWorkflow({
       setMessage('请先完成生产订单必填资料检查。');
       return;
     }
-    if (!cpcSelection) {
+    if (!cpcSelection
+      || !isWosCpcSelectionConsistent(cpcSelection)
+      || draft.customerName !== cpcSelection.customerName
+      || draft.projectName !== cpcSelection.projectName) {
       setMessage('请先选择有效的 CPC 客户和项目。');
       return;
     }
