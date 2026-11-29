@@ -17,6 +17,7 @@ files=(
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_RUNTIME_SMOKE_PG17.sql
   supabase/migrations/20261126090000_wos_v1_production_m2_signoff.sql
   supabase/migrations/20261128162000_wos_v1_proof_renewal_v2plus.sql
+  supabase/migrations/20261129110000_wos_workshop_worker_assignment.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ACTIVATION_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_DEACTIVATE_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ROLLBACK_NOT_AUTHORIZED.sql
@@ -47,18 +48,22 @@ files=(
   docs/workshop-order-system/production-readiness/sql/V1_APP_01_PROOF_RENEWAL_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/V1_APP_01_PROOF_RENEWAL_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PROOF_RENEWAL_V2PLUS_ROLLBACK_NOT_AUTHORIZED.sql
+  docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKSHOP_ASSIGNMENT_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_ROLLBACK_NOT_AUTHORIZED.sql
   src/app/api/workshop-orders/v1/route.ts
   src/app/api/workshop-orders/v1-qa/route.ts
   src/app/api/workshop-orders/v1-qa/m2/route.ts
   src/app/api/workshop-orders/v1/m2/route.ts
+  src/app/api/workshop-orders/v1/assignment/route.ts
+  src/app/api/workshop-orders/v1-qa/assignment/route.ts
   src/app/workshop-orders/inbox/page.tsx
   src/app/workshop-orders/production/new/page.tsx
   src/components/layout/AppLayout.tsx
   src/components/layout/Sidebar.tsx
   src/components/workshop-orders/ProductionOfficeOrders.tsx
   src/components/workshop-orders/ProductionM2Workbench.tsx
+  src/components/workshop-orders/ProductionAssignmentPanel.tsx
   src/components/workshop-orders/ProductionOfficeWorkflow.tsx
   src/components/workshop-orders/ProductionOrderForm.tsx
   src/components/workshop-orders/ProductionWorkshopInbox.tsx
@@ -68,6 +73,9 @@ files=(
   src/lib/workshop-orders/production-app-server.ts
   src/lib/workshop-orders/production-m2-client.ts
   src/lib/workshop-orders/production-m2-handler.ts
+  src/lib/workshop-orders/production-assignment-contract.ts
+  src/lib/workshop-orders/production-assignment-client.ts
+  src/lib/workshop-orders/production-assignment-handler.ts
   src/lib/workshop-orders/bounded-request-body.ts
   src/lib/workshop-orders/p2-m2-contract.ts
   scripts/wos-production-readiness/wos-v1-qa-uat-db-closer.mjs
@@ -87,6 +95,7 @@ files=(
   tests/unit/wos-v1-qa-closers.test.ts
   tests/unit/wos-v1-qa-storage-compat.test.ts
   tests/unit/wos-v1-qa-uat017-packaging.test.ts
+  tests/unit/wos-v1-workshop-assignment.test.ts
   tests/integration/wos-v1-qa-edge-entry-http.deno.test.ts
   tests/integration/wos-v1-qa-edge-entry-http.test.ts
   tests/live/wos-v1-qa-edge-closer-process-kill.mjs
@@ -109,6 +118,8 @@ files=(
   tests/sql/wos-v1-production-m2-pg17-assertions.sql
   tests/sql/wos-v1-production-m2-qa-uat-closed-gate-assertion.sql
   tests/sql/wos-v1-production-m2-qa-uat-pg17-assertions.sql
+  tests/sql/run-wos-v1-workshop-assignment-pg17.sh
+  tests/sql/wos-v1-workshop-assignment-pg17-assertions.sql
   tests/sql/wos-v1-rc04-storage-api-smoke.mjs
   tests/sql/wos-v1-uat006-continuity-pg17.sql
   tests/sql/wos-v1-uat006-resume-pg17.sql
@@ -157,6 +168,7 @@ files=(
   docs/workshop-order-system/production-readiness/WOS_V1_BUSINESS_UAT_CHECKLISTS_20261126.md
   docs/workshop-order-system/production-readiness/WOS_V1_GO_NO_GO_20261126.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_RELEASE_PACKAGE_20261128.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKSHOP_ASSIGNMENT_INDEPENDENT_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md
