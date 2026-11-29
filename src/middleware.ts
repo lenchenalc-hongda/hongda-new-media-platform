@@ -10,6 +10,10 @@ import { AuthError } from '@/lib/auth/types';
 import { isFeatureEnabled, FEATURES } from '@/lib/features';
 import { copyResponseCookies } from '@/lib/supabase/middleware';
 import { logAuthPerformance } from '@/lib/auth/performance';
+import {
+  isWorkshopOperatorOnlyPath,
+  OPERATOR_WORKSPACE_HOME,
+} from '@/lib/auth/workshop-operator-access';
 
 const PUBLIC_ROUTES = [
   '/login',
@@ -99,6 +103,20 @@ export async function middleware(request: NextRequest) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return copyResponseCookies(authResponse, NextResponse.redirect(loginUrl));
+  }
+
+  if (user.role === 'operator' && !isWorkshopOperatorOnlyPath(pathname)) {
+    if (pathname.startsWith('/api/')) {
+      const forbidden = NextResponse.json(
+        { ok: false, code: 'FORBIDDEN', error: 'operator_workshop_only' },
+        { status: 403 },
+      );
+      return copyResponseCookies(authResponse, forbidden);
+    }
+    return copyResponseCookies(
+      authResponse,
+      NextResponse.redirect(new URL(OPERATOR_WORKSPACE_HOME, request.url)),
+    );
   }
 
   // Check page-level role access (map CurrentUser -> AuthUser shape)

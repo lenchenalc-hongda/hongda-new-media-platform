@@ -54,6 +54,7 @@ import './workshop-order-qa-readonly-byte-verifier.test';
 import './workshop-order-qa-readonly-request-order.test';
 import './workshop-order-rc-fixture-assets.test';
 import './wos-v1-workshop-assignment.test';
+import './operator-workshop-only-access.test';
 
 // WOS project-owned test aggregator. Each new WOS test is imported here,
 // so the existing shared CI invokes it without modifying shared workflows.

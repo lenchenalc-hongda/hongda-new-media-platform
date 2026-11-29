@@ -259,7 +259,7 @@ assert(!isDraftShape({ ...draft, sections: [{ id: 'x', title: 'x', items: [null]
 assert.equal(getPortalForPath('/commercial-documents'), 'commercial');
 assert.equal(getPageSlugFromRoute('/commercial-documents'), 'commercial_documents');
 
-for (const role of ['admin', 'manager', 'operator', 'sales', 'viewer'] as const) {
+for (const role of ['admin', 'manager', 'sales', 'viewer'] as const) {
   assert(canRoleAccessPage(role, 'commercial_documents'), role + ' must be allowed');
   const visible = getVisiblePortalGroups({
     projectReviewCenterEnabled: true,
@@ -270,6 +270,12 @@ for (const role of ['admin', 'manager', 'operator', 'sales', 'viewer'] as const)
   assert(visible.some(group => group.id === 'commercial' && group.items.some(item => item.path === '/commercial-documents')),
     role + ' must see commercial documents nav');
 }
+assert.equal(getVisiblePortalGroups({
+  projectReviewCenterEnabled: true,
+  customerProjectCenterEnabled: true,
+  canAccessCustomerProjectCenter: false,
+  currentRole: 'operator',
+}).some(group => group.id === 'commercial'), false, 'operator must not see commercial documents nav');
 
 const notices = initialDraft('业务员');
 notices.documentNo = 'HD-Q-TEST-NOTES';
