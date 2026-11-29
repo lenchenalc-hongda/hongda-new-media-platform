@@ -60,7 +60,21 @@ psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-workshop-assignment-pg17-assertions.s
     AND to_regprocedure('public.wos_v1_workshop_assignment_save(uuid,integer,text,integer,uuid,uuid[],text,uuid)') IS NULL
     AND (SELECT count(*) FROM public.wos_production_assignments)=2
     AND (SELECT count(*) FROM public.wos_production_assignment_history)=2
+    AND to_regprocedure('public.wos_v1_reject_immutable_assignment_history()') IS NOT NULL
+    AND (SELECT count(*) FROM pg_trigger
+         WHERE tgname IN (
+           'wos_assignment_history_no_update',
+           'wos_worker_event_no_update'
+         )) = 2
 ")" = 't' ]] || fail 'DATA_RETAINING_ROLLBACK_FAILED'
+
+if psql_db "$DB" -q -c "
+  UPDATE public.wos_production_assignment_history
+  SET change_reason='rollback-tamper'
+  WHERE request_id='81000000-0000-4000-8000-000000000015'
+" >/dev/null 2>&1; then
+  fail 'ROLLBACK_REMOVED_HISTORY_IMMUTABILITY'
+fi
 
 {
   printf "SET wos_v1.workshop_assignment_migration_authorized='yes';\n"

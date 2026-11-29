@@ -1,8 +1,8 @@
 -- WOS workshop roster and assignment data-retaining rollback.
 -- ROLLBACK_NOT_AUTHORIZED
 --
--- Removes executable functionality and immutable-history triggers while
--- retaining all worker, assignment, and history rows for audit and recovery.
+-- Removes executable business RPCs while retaining all worker, assignment,
+-- history rows and immutable-history triggers for audit and recovery.
 
 BEGIN;
 
@@ -40,12 +40,6 @@ DROP FUNCTION IF EXISTS public.wos_v1_workshop_worker_save(
 );
 DROP FUNCTION IF EXISTS public.wos_v1_workshop_roster_list(text, boolean);
 
-DROP TRIGGER IF EXISTS wos_assignment_history_no_update
-  ON public.wos_production_assignment_history;
-DROP TRIGGER IF EXISTS wos_worker_event_no_update
-  ON public.wos_workshop_worker_events;
-
-DROP FUNCTION IF EXISTS public.wos_v1_reject_immutable_assignment_history();
 DROP FUNCTION IF EXISTS public.wos_v1_workshop_worker_array(uuid[]);
 DROP FUNCTION IF EXISTS public.wos_v1_workshop_profile_json(uuid);
 DROP FUNCTION IF EXISTS public.wos_v1_workshop_worker_json(uuid);

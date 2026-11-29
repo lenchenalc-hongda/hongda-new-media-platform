@@ -119,6 +119,7 @@ files=(
   tests/sql/wos-v1-production-m2-qa-uat-closed-gate-assertion.sql
   tests/sql/wos-v1-production-m2-qa-uat-pg17-assertions.sql
   tests/sql/run-wos-v1-workshop-assignment-pg17.sh
+  tests/sql/run-wos-v1-workshop-assignment-concurrency-pg17.sh
   tests/sql/wos-v1-workshop-assignment-pg17-assertions.sql
   tests/sql/wos-v1-rc04-storage-api-smoke.mjs
   tests/sql/wos-v1-uat006-continuity-pg17.sql

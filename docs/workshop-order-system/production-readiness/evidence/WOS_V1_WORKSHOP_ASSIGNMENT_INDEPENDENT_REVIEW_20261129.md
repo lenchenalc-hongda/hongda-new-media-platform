@@ -29,6 +29,12 @@
   closed.
 - Worker and order references are checked against the actor's organization
   inside the same database transaction.
+- Selected worker rows are locked in fixed UUID order with `FOR SHARE`, then
+  rechecked for active state before the assignment write. Worker deactivation
+  uses `FOR UPDATE` and rechecks active assignments under that lock.
+- Request-ID advisory locks precede replay lookup. Same-ID retries serialize;
+  identical payloads return `REPLAYED`, while changed payloads return an
+  idempotency conflict.
 - Assignment CAS uses an independent `assignment_revision`; assignment
   changes do not update `wos_production_orders.version`.
 - Request IDs are fingerprinted and bound to the actor and order. A replay
@@ -42,6 +48,9 @@
   the old Manager release receipt.
 - The browser assignment loader aborts and ignores stale responses when the
   order version changes.
+- Real two-session PG17 tests cover assignment-first and deactivation-first
+  interleavings, same-request concurrent replay, same-request different
+  payload conflict, and different-request CAS conflict.
 
 ## Regression findings
 
@@ -49,6 +58,8 @@
 - No M2, Proof, Storage, Baseline, sign-off, or start-release RPC is
   replaced.
 - The new tables are additive and the rollback preserves all rows.
+- The rollback keeps both immutable-history triggers installed, so removing
+  the business RPCs cannot turn audit evidence into mutable data.
 - `productionStarted=false` and `canStart=false` remain explicit in the
   response contracts.
 

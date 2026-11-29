@@ -17,6 +17,10 @@ const rollback = readFileSync(
     + 'WOS_V1_WORKSHOP_ASSIGNMENT_ROLLBACK_NOT_AUTHORIZED.sql',
   'utf8',
 );
+const concurrency = readFileSync(
+  'tests/sql/run-wos-v1-workshop-assignment-concurrency-pg17.sh',
+  'utf8',
+);
 const inbox = readFileSync(
   'src/components/workshop-orders/ProductionWorkshopInbox.tsx',
   'utf8',
@@ -120,6 +124,13 @@ assert(migration.includes('SECURITY DEFINER'));
 assert(migration.includes('SET search_path = \'\''));
 assert(migration.includes('WOS_ASSIGNMENT_REVISION_CONFLICT'));
 assert(migration.includes('WOS_ASSIGNMENT_WORKER_STILL_ASSIGNED'));
+assert(migration.includes("pg_advisory_xact_lock"));
+assert(migration.includes("wos-workshop-worker-request"));
+assert(migration.includes("wos-workshop-assignment-request"));
+assert(migration.includes('FOR SHARE'));
+assert(concurrency.includes('DEACTIVATION_FIRST_LOCK_ORDER_FAILED'));
+assert(concurrency.includes('IDEMPOTENCY_CONFLICT_NOT_OBSERVED'));
+assert(concurrency.includes('BOTH_CAS_REQUESTS_SUCCEEDED'));
 assert(!migration.includes('UPDATE public.wos_production_orders'));
 assert(!migration.includes('UPDATE public.wos_v1_m2_receipts'));
 assert(!migration.includes('UPDATE public.wos_v1_start_releases'));

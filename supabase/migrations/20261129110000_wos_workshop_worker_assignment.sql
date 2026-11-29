@@ -354,6 +354,10 @@ BEGIN
     RAISE EXCEPTION 'WOS_ASSIGNMENT_WORKER_INVALID' USING ERRCODE = '22023';
   END IF;
 
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('wos-workshop-worker-request:' || p_request_id::text, 0)
+  );
+
   v_fingerprint := encode(sha256(convert_to(jsonb_build_object(
     'workerId', p_worker_id,
     'employeeName', v_name,
@@ -692,6 +696,13 @@ BEGIN
     RAISE EXCEPTION 'WOS_ASSIGNMENT_SAVE_INPUT_INVALID' USING ERRCODE = '22023';
   END IF;
 
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(
+      'wos-workshop-assignment-request:' || p_request_id::text,
+      0
+    )
+  );
+
   v_assistants := ARRAY(
     SELECT DISTINCT assistant_id
     FROM unnest(COALESCE(p_assistant_worker_ids, ARRAY[]::uuid[]))
@@ -774,6 +785,26 @@ BEGIN
   IF v_matching_workers <> v_expected_workers THEN
     RAISE EXCEPTION 'WOS_ASSIGNMENT_WORKER_NOT_ACTIVE_OR_CROSS_ORG'
       USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM 1
+  FROM public.wos_workshop_workers worker
+  WHERE worker.organization_id = v_profile.org_id
+    AND worker.id = ANY(ARRAY[p_primary_worker_id] || v_assistants)
+  ORDER BY worker.id
+  FOR SHARE;
+
+  SELECT count(*) INTO v_matching_workers
+  FROM public.wos_workshop_workers worker
+  WHERE worker.organization_id = v_profile.org_id
+    AND worker.is_active = true
+    AND (
+      worker.id = p_primary_worker_id
+      OR worker.id = ANY(v_assistants)
+    );
+  IF v_matching_workers <> v_expected_workers THEN
+    RAISE EXCEPTION 'WOS_ASSIGNMENT_WORKER_DEACTIVATED_CONCURRENTLY'
+      USING ERRCODE = 'PT409';
   END IF;
 
   SELECT assignment.* INTO v_current
