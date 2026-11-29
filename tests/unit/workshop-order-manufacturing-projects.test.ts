@@ -178,6 +178,18 @@ const detail = readFileSync(
   'src/components/workshop-orders/ManufacturingProjectDetailView.tsx',
   'utf8',
 );
+const orderDetail = readFileSync(
+  'src/components/workshop-orders/ManufacturingOrderOverviewDetail.tsx',
+  'utf8',
+);
+const library = readFileSync(
+  'src/components/workshop-orders/ManufacturingProjectLibrary.tsx',
+  'utf8',
+);
+const apiRoute = readFileSync(
+  'src/app/api/workshop-orders/v1/manufacturing-projects/route.ts',
+  'utf8',
+);
 const runner = readFileSync(
   'tests/sql/run-wos-v1-manufacturing-project-library-pg17.sh',
   'utf8',
@@ -199,9 +211,14 @@ for (const marker of [
   'MANUFACTURING_VARIANT_LINK_DENIED',
   'MANUFACTURING_SPEC_LINK_DENIED',
   'wos_v1_reject_immutable_manufacturing_event',
+  'wos_v1_manufacturing_order_list',
+  'wos_v1_manufacturing_order_get',
+  'cpc_can_read_customer_reference',
 ]) {
   assert(migration.includes(marker), 'manufacturing migration missing ' + marker);
 }
+assert(!migration.includes('wos_manufacturing_customers'));
+assert(!migration.includes('CREATE TABLE public.wos_manufacturing_customer'));
 
 for (const marker of [
   'WOS_V1_MANUFACTURING_PROJECTS_ROLLBACK_REQUIRES_DATA_RETENTION_DECISION',
@@ -230,6 +247,16 @@ for (const marker of [
 assert(detail.includes('用此款式重新下单'));
 assert(detail.includes('历史生产订单'));
 assert(detail.includes('规格版本与变更记录'));
+assert(library.includes('加工项目总览'));
+assert(library.includes('加工订单总览'));
+assert(library.includes('下单日期从'));
+assert(library.includes('业务员'));
+assert(orderDetail.includes('实际完工时间'));
+assert(orderDetail.includes('尚未记录'));
+assert(apiRoute.includes("view === 'orders'"));
+assert(apiRoute.includes("view === 'order-detail'"));
+assert(apiRoute.includes('wos_v1_manufacturing_order_list'));
+assert(apiRoute.includes('wos_v1_manufacturing_order_get'));
 assert(runner.includes('WOS_V1_MANUFACTURING_DATA_RETAINING_ROLLBACK=PASS'));
 assert(runner.includes('WOS_V1_MANUFACTURING_ROLLBACK_REINSTALL=PASS'));
 

@@ -87,7 +87,7 @@ export default function ManufacturingProjectDetailView({
             返回项目库
           </Link>
         </div>
-        <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-5">
           <div className="rounded-md bg-gray-50 p-3">
             <p className="text-gray-500">项目负责人</p>
             <p className="mt-1 font-semibold text-gray-900">{project.ownerProfile?.fullName ?? project.ownerProfileId}</p>
@@ -101,8 +101,15 @@ export default function ManufacturingProjectDetailView({
             <p className="mt-1 font-semibold text-gray-900">{project.orderCount}</p>
           </div>
           <div className="rounded-md bg-gray-50 p-3">
+            <p className="text-gray-500">首次下单</p>
+            <p className="mt-1 font-semibold text-gray-900">{dateTime(project.firstOrderAt)}</p>
+          </div>
+          <div className="rounded-md bg-gray-50 p-3">
             <p className="text-gray-500">最近订单</p>
-            <p className="mt-1 font-semibold text-gray-900">{dateTime(project.lastOrderAt)}</p>
+            <p className="mt-1 font-semibold text-gray-900">
+              {dateTime(project.lastOrderAt)}
+              {project.lastOrderStatus ? ` · ${project.lastOrderStatus}` : ''}
+            </p>
           </div>
         </div>
         {project.description && (
@@ -169,7 +176,7 @@ export default function ManufacturingProjectDetailView({
                   <th className="px-2 py-2">状态</th>
                   <th className="px-2 py-2">版本</th>
                   <th className="px-2 py-2">数量</th>
-                  <th className="px-2 py-2">创建时间</th>
+                  <th className="px-2 py-2">下单 / 提交</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -180,7 +187,10 @@ export default function ManufacturingProjectDetailView({
                     <td className="px-2 py-2">{order.workflowStatus}</td>
                     <td className="px-2 py-2">{order.versionLabel} / {order.version}</td>
                     <td className="px-2 py-2">{order.currentBatchQuantity} / {order.requestedQuantity}</td>
-                    <td className="px-2 py-2">{dateTime(order.createdAt)}</td>
+                    <td className="px-2 py-2">
+                      {dateTime(order.createdAt)}
+                      <span className="block text-gray-500">{dateTime(order.submittedAt)}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -208,8 +218,10 @@ export default function ManufacturingProjectDetailView({
                     <dd className="font-medium">{order.currentBatchQuantity} / {order.requestedQuantity}</dd>
                   </div>
                   <div className="col-span-2">
-                    <dt className="text-gray-500">创建时间</dt>
-                    <dd className="font-medium">{dateTime(order.createdAt)}</dd>
+                    <dt className="text-gray-500">下单 / 提交</dt>
+                    <dd className="font-medium">
+                      {dateTime(order.createdAt)} / {dateTime(order.submittedAt)}
+                    </dd>
                   </div>
                 </dl>
               </article>

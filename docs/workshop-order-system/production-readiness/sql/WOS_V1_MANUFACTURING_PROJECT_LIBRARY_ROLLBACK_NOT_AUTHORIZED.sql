@@ -60,6 +60,10 @@ BEGIN
     uuid, integer, boolean, text, text, text, text, text, text, text,
     integer, text, text, text, text, text, uuid
   );
+  DROP FUNCTION IF EXISTS public.wos_v1_manufacturing_order_list(
+    uuid, uuid, text, text, date, date, text, integer, integer
+  );
+  DROP FUNCTION IF EXISTS public.wos_v1_manufacturing_order_get(uuid);
   DROP FUNCTION IF EXISTS public.wos_v1_manufacturing_variant_save(
     uuid, uuid, text, text, text, integer, text, uuid
   );

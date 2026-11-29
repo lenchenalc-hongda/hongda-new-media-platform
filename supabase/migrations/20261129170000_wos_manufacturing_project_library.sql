@@ -453,6 +453,18 @@ AS $project$
       SELECT max(production_order.created_at)
       FROM public.wos_production_orders production_order
       WHERE production_order.manufacturing_project_id = project.id
+    ),
+    'firstOrderAt', (
+      SELECT min(production_order.created_at)
+      FROM public.wos_production_orders production_order
+      WHERE production_order.manufacturing_project_id = project.id
+    ),
+    'lastOrderStatus', (
+      SELECT production_order.workflow_status
+      FROM public.wos_production_orders production_order
+      WHERE production_order.manufacturing_project_id = project.id
+      ORDER BY production_order.created_at DESC, production_order.id DESC
+      LIMIT 1
     )
   )
   FROM public.wos_manufacturing_projects project
@@ -676,10 +688,12 @@ BEGIN
     'versionLabel', production_order.version_label,
     'requestedQuantity', production_order.requested_quantity,
     'currentBatchQuantity', production_order.current_batch_quantity,
+    'plannedShipDate', production_order.planned_ship_date,
     'variantId', production_order.manufacturing_variant_id,
     'productName', production_order.product_name,
     'specRevisionId', production_order.manufacturing_spec_revision_id,
     'createdAt', production_order.created_at,
+    'submittedAt', production_order.submitted_at,
     'updatedAt', production_order.updated_at
   ) ORDER BY production_order.created_at DESC), '[]'::jsonb)
   INTO v_orders
@@ -1352,6 +1366,314 @@ GRANT EXECUTE ON FUNCTION public.wos_v1_manufacturing_spec_save(
   uuid, integer, boolean, text, text, text, text, text, text, text,
   integer, text, text, text, text, text, uuid
 ) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.wos_v1_manufacturing_order_list(
+  p_customer_id uuid DEFAULT NULL,
+  p_project_id uuid DEFAULT NULL,
+  p_query text DEFAULT NULL,
+  p_status text DEFAULT NULL,
+  p_date_from date DEFAULT NULL,
+  p_date_to date DEFAULT NULL,
+  p_owner_query text DEFAULT NULL,
+  p_limit integer DEFAULT 50,
+  p_offset integer DEFAULT 0
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $order_list$
+DECLARE
+  v_actor public.profiles%ROWTYPE;
+  v_query text := NULLIF(btrim(COALESCE(p_query, '')), '');
+  v_status text := NULLIF(btrim(COALESCE(p_status, '')), '');
+  v_owner_query text := NULLIF(btrim(COALESCE(p_owner_query, '')), '');
+  v_orders jsonb;
+  v_total integer;
+BEGIN
+  IF auth.uid() IS NULL
+    OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50
+    OR p_offset IS NULL OR p_offset < 0
+    OR (p_date_from IS NOT NULL AND p_date_to IS NOT NULL
+      AND p_date_from > p_date_to)
+    OR (v_status IS NOT NULL AND v_status NOT IN (
+      'DRAFT', 'SUBMITTED', 'WORKSHOP_REVIEW', 'NEEDS_INFORMATION',
+      'WAITING_MATERIAL', 'READINESS_CHECK', 'READY_TO_START',
+      'COMPLETED', 'CANCELLED'
+    ))
+  THEN
+    RAISE EXCEPTION 'INVALID_INPUT' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_actor
+  FROM public.profiles profile
+  WHERE profile.user_id = auth.uid()
+    AND profile.is_active = true
+    AND profile.role IN ('admin', 'manager', 'sales', 'operator')
+  LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT count(*)::integer INTO v_total
+  FROM public.wos_production_orders production_order
+  JOIN public.wos_manufacturing_projects project
+    ON project.id = production_order.manufacturing_project_id
+  JOIN public.cpc_customer_references customer
+    ON customer.id = project.customer_id
+  LEFT JOIN public.profiles owner_profile
+    ON owner_profile.id = production_order.sales_owner_profile_id
+  WHERE production_order.organization_id = v_actor.org_id
+    AND production_order.manufacturing_project_id IS NOT NULL
+    AND (
+      v_actor.role IN ('admin', 'manager', 'operator')
+      OR public.cpc_can_read_customer_reference(
+        project.customer_id,
+        v_actor.org_id
+      )
+    )
+    AND (p_customer_id IS NULL OR project.customer_id = p_customer_id)
+    AND (p_project_id IS NULL
+      OR production_order.manufacturing_project_id = p_project_id)
+    AND (v_status IS NULL OR production_order.workflow_status = v_status)
+    AND (p_date_from IS NULL OR production_order.created_at >= p_date_from)
+    AND (p_date_to IS NULL
+      OR production_order.created_at < p_date_to + interval '1 day')
+    AND (
+      v_owner_query IS NULL
+      OR COALESCE(owner_profile.full_name, '') ILIKE '%' || v_owner_query || '%'
+    )
+    AND (
+      v_query IS NULL
+      OR production_order.order_number ILIKE '%' || v_query || '%'
+      OR production_order.product_name ILIKE '%' || v_query || '%'
+      OR project.project_name ILIKE '%' || v_query || '%'
+      OR customer.display_name_snapshot ILIKE '%' || v_query || '%'
+    );
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', production_order.id,
+    'orderNumber', production_order.order_number,
+    'customerId', project.customer_id,
+    'customerName', customer.display_name_snapshot,
+    'projectId', production_order.manufacturing_project_id,
+    'projectName', project.project_name,
+    'variantId', production_order.manufacturing_variant_id,
+    'productName', production_order.product_name,
+    'requestedQuantity', production_order.requested_quantity,
+    'currentBatchQuantity', production_order.current_batch_quantity,
+    'plannedShipDate', production_order.planned_ship_date,
+    'workflowStatus', production_order.workflow_status,
+    'version', production_order.version,
+    'versionLabel', production_order.version_label,
+    'salesOwnerProfileId', production_order.sales_owner_profile_id,
+    'salesOwnerProfile', public.wos_v1_manufacturing_profile(
+      production_order.sales_owner_profile_id
+    ),
+    'createdAt', production_order.created_at,
+    'submittedAt', production_order.submitted_at,
+    'updatedAt', production_order.updated_at
+  ) ORDER BY production_order.created_at DESC, production_order.id DESC),
+  '[]'::jsonb)
+  INTO v_orders
+  FROM (
+    SELECT production_order.*
+    FROM public.wos_production_orders production_order
+    JOIN public.wos_manufacturing_projects project
+      ON project.id = production_order.manufacturing_project_id
+    JOIN public.cpc_customer_references customer
+      ON customer.id = project.customer_id
+    LEFT JOIN public.profiles owner_profile
+      ON owner_profile.id = production_order.sales_owner_profile_id
+    WHERE production_order.organization_id = v_actor.org_id
+      AND production_order.manufacturing_project_id IS NOT NULL
+      AND (
+        v_actor.role IN ('admin', 'manager', 'operator')
+        OR public.cpc_can_read_customer_reference(
+          project.customer_id,
+          v_actor.org_id
+        )
+      )
+      AND (p_customer_id IS NULL OR project.customer_id = p_customer_id)
+      AND (p_project_id IS NULL
+        OR production_order.manufacturing_project_id = p_project_id)
+      AND (v_status IS NULL OR production_order.workflow_status = v_status)
+      AND (p_date_from IS NULL OR production_order.created_at >= p_date_from)
+      AND (p_date_to IS NULL
+        OR production_order.created_at < p_date_to + interval '1 day')
+      AND (
+        v_owner_query IS NULL
+        OR COALESCE(owner_profile.full_name, '') ILIKE '%' || v_owner_query || '%'
+      )
+      AND (
+        v_query IS NULL
+        OR production_order.order_number ILIKE '%' || v_query || '%'
+        OR production_order.product_name ILIKE '%' || v_query || '%'
+        OR project.project_name ILIKE '%' || v_query || '%'
+        OR customer.display_name_snapshot ILIKE '%' || v_query || '%'
+      )
+    ORDER BY production_order.created_at DESC, production_order.id DESC
+    LIMIT p_limit OFFSET p_offset
+  ) production_order
+  JOIN public.wos_manufacturing_projects project
+    ON project.id = production_order.manufacturing_project_id
+  JOIN public.cpc_customer_references customer
+    ON customer.id = project.customer_id;
+
+  RETURN jsonb_build_object(
+    'status', 'OK',
+    'orders', v_orders,
+    'count', jsonb_array_length(v_orders),
+    'total', v_total,
+    'limit', p_limit,
+    'offset', p_offset
+  );
+END;
+$order_list$;
+
+REVOKE ALL ON FUNCTION public.wos_v1_manufacturing_order_list(
+  uuid, uuid, text, text, date, date, text, integer, integer
+) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wos_v1_manufacturing_order_list(
+  uuid, uuid, text, text, date, date, text, integer, integer
+) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.wos_v1_manufacturing_order_get(
+  p_order_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $order_get$
+DECLARE
+  v_actor public.profiles%ROWTYPE;
+  v_order public.wos_production_orders%ROWTYPE;
+  v_project public.wos_manufacturing_projects%ROWTYPE;
+  v_customer public.cpc_customer_references%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR p_order_id IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_actor
+  FROM public.profiles profile
+  WHERE profile.user_id = auth.uid()
+    AND profile.is_active = true
+    AND profile.role IN ('admin', 'manager', 'sales', 'operator')
+  LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public.wos_production_orders production_order
+  WHERE production_order.id = p_order_id
+    AND production_order.organization_id = v_actor.org_id
+    AND production_order.manufacturing_project_id IS NOT NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ORDER_NOT_FOUND' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_project
+  FROM public.wos_manufacturing_projects project
+  WHERE project.id = v_order.manufacturing_project_id
+    AND project.organization_id = v_actor.org_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ORDER_NOT_FOUND' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_customer
+  FROM public.cpc_customer_references customer
+  WHERE customer.id = v_project.customer_id
+    AND customer.org_id = v_actor.org_id;
+  IF NOT FOUND
+    OR (
+      v_actor.role = 'sales'
+      AND NOT public.cpc_can_read_customer_reference(
+        v_customer.id,
+        v_actor.org_id
+      )
+    )
+  THEN
+    RAISE EXCEPTION 'ORDER_NOT_FOUND' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'status', 'OK',
+    'order', jsonb_build_object(
+      'id', v_order.id,
+      'orderNumber', v_order.order_number,
+      'customerId', v_customer.id,
+      'customerName', v_customer.display_name_snapshot,
+      'projectId', v_project.id,
+      'projectName', v_project.project_name,
+      'variantId', v_order.manufacturing_variant_id,
+      'productName', v_order.product_name,
+      'productMaterial', v_order.product_material,
+      'surfaceTreatment', v_order.surface_treatment,
+      'patternScope', v_order.pattern_scope,
+      'seamTolerance', v_order.seam_tolerance,
+      'positionReference', v_order.position_reference,
+      'customerAcceptanceStandard',
+        v_order.customer_acceptance_standard,
+      'packagingMethod', v_order.packaging_method,
+      'cartonQuantity', v_order.carton_quantity,
+      'labelMarkingRule', v_order.label_marking_rule,
+      'materialNotes', v_order.material_notes,
+      'filmSpecNotes', v_order.film_spec_notes,
+      'fixtureNotes', v_order.fixture_notes,
+      'requestedQuantity', v_order.requested_quantity,
+      'currentBatchQuantity', v_order.current_batch_quantity,
+      'plannedShipDate', v_order.planned_ship_date,
+      'workflowStatus', v_order.workflow_status,
+      'version', v_order.version,
+      'versionLabel', v_order.version_label,
+      'salesOwnerProfileId', v_order.sales_owner_profile_id,
+      'salesOwnerProfile', public.wos_v1_manufacturing_profile(
+        v_order.sales_owner_profile_id
+      ),
+      'createdAt', v_order.created_at,
+      'submittedAt', v_order.submitted_at,
+      'updatedAt', v_order.updated_at,
+      'imageCount', (
+        SELECT count(*)
+        FROM public.wos_reference_images image
+        WHERE image.organization_id = v_actor.org_id
+          AND image.entity_type = 'PRODUCTION_ORDER'
+          AND image.entity_id = v_order.id
+      ),
+      'resourceCount', (
+        SELECT count(*)
+        FROM public.wos_resource_readiness resource
+        WHERE resource.organization_id = v_actor.org_id
+          AND resource.entity_type = 'PRODUCTION_ORDER'
+          AND resource.entity_id = v_order.id
+      ),
+      'baselineCount', (
+        SELECT count(*)
+        FROM public.wos_visual_baselines baseline
+        WHERE baseline.organization_id = v_actor.org_id
+          AND baseline.entity_type = 'PRODUCTION_ORDER'
+          AND baseline.entity_id = v_order.id
+      ),
+      'confirmationCount', (
+        SELECT count(*)
+        FROM public.wos_confirmations confirmation
+        WHERE confirmation.organization_id = v_actor.org_id
+          AND confirmation.entity_type = 'PRODUCTION_ORDER'
+          AND confirmation.entity_id = v_order.id
+      ),
+      'historyCount', (
+        SELECT count(*)
+        FROM public.wos_status_history history
+        WHERE history.organization_id = v_actor.org_id
+          AND history.entity_type = 'PRODUCTION_ORDER'
+          AND history.entity_id = v_order.id
+      )
+    )
+  );
+END;
+$order_get$;
+
+REVOKE ALL ON FUNCTION public.wos_v1_manufacturing_order_get(uuid)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wos_v1_manufacturing_order_get(uuid)
+  TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.wos_create_production_order(
   p_request_id uuid,

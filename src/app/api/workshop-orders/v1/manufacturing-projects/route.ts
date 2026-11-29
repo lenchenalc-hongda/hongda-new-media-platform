@@ -15,6 +15,13 @@ const MAX_BODY_BYTES = 32768;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(date.getTime())
+    && date.toISOString().slice(0, 10) === value;
+}
+
 function respond(
   status: number,
   code: string,
@@ -143,6 +150,53 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
     const result = await client.rpc('wos_v1_manufacturing_project_get', {
       p_project_id: projectId,
+    });
+    if (result.error) return rpcFailure(result.error);
+    return respond(200, 'OK', result.data);
+  }
+  if (view === 'order-detail') {
+    const orderId = request.nextUrl.searchParams.get('orderId');
+    if (!orderId || !uuidPattern.test(orderId)) {
+      return respond(400, 'INVALID_ORDER_ID');
+    }
+    const result = await client.rpc('wos_v1_manufacturing_order_get', {
+      p_order_id: orderId,
+    });
+    if (result.error) return rpcFailure(result.error);
+    return respond(200, 'OK', result.data);
+  }
+  if (view === 'orders') {
+    const customerId = request.nextUrl.searchParams.get('customerId');
+    const projectId = request.nextUrl.searchParams.get('projectId');
+    if ((customerId && !uuidPattern.test(customerId))
+      || (projectId && !uuidPattern.test(projectId))) {
+      return respond(400, 'INVALID_FILTER_ID');
+    }
+    const dateFrom = request.nextUrl.searchParams.get('dateFrom');
+    const dateTo = request.nextUrl.searchParams.get('dateTo');
+    if ((dateFrom && !isValidIsoDate(dateFrom))
+      || (dateTo && !isValidIsoDate(dateTo))
+      || (dateFrom && dateTo && dateFrom > dateTo)) {
+      return respond(400, 'INVALID_DATE_RANGE');
+    }
+    const limitRaw = Number(request.nextUrl.searchParams.get('limit') ?? '30');
+    const offsetRaw = Number(request.nextUrl.searchParams.get('offset') ?? '0');
+    if (!Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 50
+      || !Number.isInteger(offsetRaw) || offsetRaw < 0) {
+      return respond(400, 'INVALID_PAGINATION');
+    }
+    const result = await client.rpc('wos_v1_manufacturing_order_list', {
+      p_customer_id: customerId || null,
+      p_project_id: projectId || null,
+      p_query: request.nextUrl.searchParams.get('q')?.trim().slice(0, 80)
+        || null,
+      p_status: request.nextUrl.searchParams.get('status') || null,
+      p_date_from: dateFrom || null,
+      p_date_to: dateTo || null,
+      p_owner_query: request.nextUrl.searchParams.get('owner')?.trim().slice(0, 80)
+        || null,
+      p_limit: limitRaw,
+      p_offset: offsetRaw,
     });
     if (result.error) return rpcFailure(result.error);
     return respond(200, 'OK', result.data);

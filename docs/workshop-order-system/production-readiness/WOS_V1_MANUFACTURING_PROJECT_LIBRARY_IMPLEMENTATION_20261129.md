@@ -48,23 +48,34 @@ An order stores its own text and quantity snapshot, including:
 Editing a current order does not update the long-term archive. Saving edited
 form values as a new confirmed specification is an explicit operator action.
 
-## Historical Import Readiness
+## Historical Data
 
-Projects retain:
+No historical import path is exposed in the WOS user interface. The project
+library starts from new WOS manufacturing projects created after release.
 
-- `source_kind`
-- `source_reference`
-- `verification_status`
-- `imported_by_profile_id`
-- `imported_at`
+The current three pilot orders remain legacy CPC-linked WOS orders. They are
+not backfilled, relabeled, or presented as imported manufacturing projects.
 
-Supported sources include existing WOS orders, legacy production records,
-confirmed production sheets, Excel history, Owner-confirmed archives, and
-other trusted records. Non-manual sources require a source reference. A
-project cannot be confirmed while verification is pending or rejected.
+The initial implementation contains dormant source-metadata columns, but this
+release does not expose or use an Excel, production-sheet, CPC-project, or
+legacy-order import workflow.
 
-The current three pilot orders are not automatically treated as a complete
-enterprise history. Import remains a controlled future data operation.
+## Cross-Customer Order Overview
+
+`wos_v1_manufacturing_order_list(uuid,uuid,text,text,date,date,text,integer,integer)`
+provides a bounded, searchable view across manufacturing orders in the current
+organization. It excludes legacy WOS pilot orders that have no manufacturing
+project link.
+
+The overview supports customer/project/product/order-number search, status,
+date range, and salesperson name. Order creation time is labeled separately
+from submission time. No `created_at` value is represented as actual
+production start or completion.
+
+`wos_v1_manufacturing_order_get(uuid)` provides a shared read-only order detail
+for authorized office users and operators. Sales access still requires current
+CPC customer access, so another authorized salesperson can open a shared
+manufacturing order without borrowing the original salesperson's identity.
 
 ## Authorization
 
@@ -87,6 +98,10 @@ The manufacturing path validates customer, organization, project, variant,
 spec revision, product-name snapshot, and project owner. The database writes
 the authoritative project name and owner; client-provided owner fields are not
 trusted.
+
+An existing manufacturing project can be selected and reused by any office
+user who can read the linked CPC customer. `owner_profile_id` is audit and
+responsibility metadata, not a private-access boundary.
 
 ## Rollback
 

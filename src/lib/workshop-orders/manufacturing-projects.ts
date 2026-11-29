@@ -89,7 +89,9 @@ export interface WosManufacturingProject {
   readonly archivedAt: string | null;
   readonly variantCount: number;
   readonly orderCount: number;
+  readonly firstOrderAt: string | null;
   readonly lastOrderAt: string | null;
+  readonly lastOrderStatus: string | null;
 }
 
 export interface WosManufacturingProjectDetail {
@@ -105,10 +107,12 @@ export interface WosManufacturingProjectDetail {
     readonly versionLabel: string;
     readonly requestedQuantity: number;
     readonly currentBatchQuantity: number;
+    readonly plannedShipDate: string | null;
     readonly variantId: string | null;
     readonly productName: string;
     readonly specRevisionId: string | null;
     readonly createdAt: string;
+    readonly submittedAt: string | null;
     readonly updatedAt: string;
   }[];
   readonly events: readonly Record<string, unknown>[];
@@ -121,6 +125,66 @@ export interface WosManufacturingProjectList {
   readonly total: number;
   readonly limit: number;
   readonly offset: number;
+}
+
+export interface WosManufacturingOrderSummary {
+  readonly id: string;
+  readonly orderNumber: string;
+  readonly customerId: string;
+  readonly customerName: string;
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly variantId: string | null;
+  readonly productName: string;
+  readonly requestedQuantity: number;
+  readonly currentBatchQuantity: number;
+  readonly plannedShipDate: string | null;
+  readonly workflowStatus: string;
+  readonly version: number;
+  readonly versionLabel: string;
+  readonly salesOwnerProfileId: string;
+  readonly salesOwnerProfile: {
+    readonly id: string;
+    readonly fullName: string | null;
+    readonly role: string;
+  } | null;
+  readonly createdAt: string;
+  readonly submittedAt: string | null;
+  readonly updatedAt: string;
+}
+
+export interface WosManufacturingOrderList {
+  readonly status: 'OK';
+  readonly orders: readonly WosManufacturingOrderSummary[];
+  readonly count: number;
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface WosManufacturingOrderDetail extends WosManufacturingOrderSummary {
+  readonly productMaterial: string;
+  readonly surfaceTreatment: string | null;
+  readonly patternScope: string | null;
+  readonly seamTolerance: string | null;
+  readonly positionReference: string | null;
+  readonly customerAcceptanceStandard: string | null;
+  readonly packagingMethod: string | null;
+  readonly cartonQuantity: number | null;
+  readonly labelMarkingRule: string | null;
+  readonly materialNotes: string | null;
+  readonly filmSpecNotes: string | null;
+  readonly fixtureNotes: string | null;
+  readonly imageCount: number;
+  readonly resourceCount: number;
+  readonly baselineCount: number;
+  readonly confirmationCount: number;
+  readonly historyCount: number;
+}
+
+export interface WosManufacturingOrderDetailResult {
+  readonly status: 'OK';
+  readonly order: WosManufacturingOrderDetail;
 }
 
 export interface WosManufacturingProjectSelection {
@@ -297,6 +361,57 @@ export function isWosManufacturingProjectDetail(
     && Array.isArray(row.events);
 }
 
+export function isWosManufacturingOrderList(
+  value: unknown,
+): value is WosManufacturingOrderList {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return row.status === 'OK'
+    && Array.isArray(row.orders)
+    && row.orders.every(order => {
+      if (!order || typeof order !== 'object' || Array.isArray(order)) {
+        return false;
+      }
+      const item = order as Record<string, unknown>;
+      return uuid.safeParse(item.id).success
+        && uuid.safeParse(item.customerId).success
+        && uuid.safeParse(item.projectId).success
+        && typeof item.orderNumber === 'string'
+        && typeof item.customerName === 'string'
+        && typeof item.projectName === 'string'
+        && typeof item.productName === 'string'
+        && typeof item.workflowStatus === 'string'
+        && typeof item.createdAt === 'string';
+    });
+}
+
+export function isWosManufacturingOrderDetail(
+  value: unknown,
+): value is WosManufacturingOrderDetailResult {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  const order = row.order;
+  if (row.status !== 'OK'
+    || !order
+    || typeof order !== 'object'
+    || Array.isArray(order)) {
+    return false;
+  }
+  const item = order as Record<string, unknown>;
+  return uuid.safeParse(item.id).success
+    && uuid.safeParse(item.projectId).success
+    && uuid.safeParse(item.customerId).success
+    && typeof item.orderNumber === 'string'
+    && typeof item.productMaterial === 'string'
+    && typeof item.workflowStatus === 'string'
+    && typeof item.createdAt === 'string'
+    && Number.isSafeInteger(item.imageCount)
+    && Number.isSafeInteger(item.resourceCount)
+    && Number.isSafeInteger(item.baselineCount)
+    && Number.isSafeInteger(item.confirmationCount)
+    && Number.isSafeInteger(item.historyCount);
+}
+
 async function requestJson<T>(
   input: {
     readonly method: 'GET' | 'POST';
@@ -386,6 +501,61 @@ export async function fetchManufacturingProject(
   return result.ok && isWosManufacturingProjectDetail(result.data)
     ? result
     : { ok: false, code: result.ok ? 'MANUFACTURING_DETAIL_INVALID' : result.code };
+}
+
+export async function fetchManufacturingOrders(input: {
+  readonly customerId?: string;
+  readonly projectId?: string;
+  readonly query?: string;
+  readonly status?: string;
+  readonly dateFrom?: string;
+  readonly dateTo?: string;
+  readonly ownerQuery?: string;
+  readonly limit?: number;
+  readonly offset?: number;
+  readonly signal?: AbortSignal;
+}): Promise<
+  | { readonly ok: true; readonly data: WosManufacturingOrderList }
+  | { readonly ok: false; readonly code: string }
+> {
+  const search = new URLSearchParams({ view: 'orders' });
+  if (input.customerId) search.set('customerId', input.customerId);
+  if (input.projectId) search.set('projectId', input.projectId);
+  if (input.query?.trim()) search.set('q', input.query.trim());
+  if (input.status) search.set('status', input.status);
+  if (input.dateFrom) search.set('dateFrom', input.dateFrom);
+  if (input.dateTo) search.set('dateTo', input.dateTo);
+  if (input.ownerQuery?.trim()) search.set('owner', input.ownerQuery.trim());
+  search.set('limit', String(input.limit ?? 30));
+  search.set('offset', String(input.offset ?? 0));
+  const result = await requestJson<WosManufacturingOrderList>({
+    method: 'GET',
+    query: '?' + search.toString(),
+    signal: input.signal,
+  });
+  return result.ok && isWosManufacturingOrderList(result.data)
+    ? result
+    : { ok: false, code: result.ok ? 'MANUFACTURING_ORDER_LIST_INVALID' : result.code };
+}
+
+export async function fetchManufacturingOrderDetail(
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<
+  | { readonly ok: true; readonly data: WosManufacturingOrderDetailResult }
+  | { readonly ok: false; readonly code: string }
+> {
+  if (!uuid.safeParse(orderId).success) {
+    return { ok: false, code: 'INVALID_ORDER_ID' };
+  }
+  const result = await requestJson<WosManufacturingOrderDetailResult>({
+    method: 'GET',
+    query: '?view=order-detail&orderId=' + encodeURIComponent(orderId),
+    signal,
+  });
+  return result.ok && isWosManufacturingOrderDetail(result.data)
+    ? result
+    : { ok: false, code: result.ok ? 'MANUFACTURING_ORDER_DETAIL_INVALID' : result.code };
 }
 
 export async function submitManufacturingOperation<T>(

@@ -67,6 +67,7 @@ files=(
   src/app/workshop-orders/production/new/page.tsx
   src/app/workshop-orders/production/projects/page.tsx
   src/app/workshop-orders/production/projects/[projectId]/page.tsx
+  src/app/workshop-orders/production/orders/[orderId]/page.tsx
   src/components/layout/AppLayout.tsx
   src/components/layout/Sidebar.tsx
   src/components/workshop-orders/ProductionOfficeOrders.tsx
@@ -77,6 +78,7 @@ files=(
   src/components/workshop-orders/ProductionManufacturingSelector.tsx
   src/components/workshop-orders/ManufacturingProjectLibrary.tsx
   src/components/workshop-orders/ManufacturingProjectDetailView.tsx
+  src/components/workshop-orders/ManufacturingOrderOverviewDetail.tsx
   src/components/workshop-orders/ProductionWorkshopInbox.tsx
   src/lib/workshop-orders/production-app-client.ts
   src/lib/workshop-orders/production-app-contract.ts

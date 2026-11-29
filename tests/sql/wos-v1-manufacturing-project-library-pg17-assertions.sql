@@ -12,7 +12,8 @@ VALUES
   ('21000000-0000-4000-8000-000000000002', 'operator@example.test'),
   ('21000000-0000-4000-8000-000000000003', 'viewer@example.test'),
   ('21000000-0000-4000-8000-000000000004', 'admin@example.test'),
-  ('21000000-0000-4000-8000-000000000005', 'other-admin@example.test');
+  ('21000000-0000-4000-8000-000000000005', 'other-admin@example.test'),
+  ('21000000-0000-4000-8000-000000000006', 'sales-two@example.test');
 
 INSERT INTO public.profiles (id, user_id, org_id, full_name, email, role, is_active)
 VALUES
@@ -60,6 +61,15 @@ VALUES
     'other-admin@example.test',
     'admin',
     true
+  ),
+  (
+    '20000000-0000-4000-8000-000000000006',
+    '21000000-0000-4000-8000-000000000006',
+    '10000000-0000-4000-8000-000000000001',
+    'Synthetic Sales Two',
+    'sales-two@example.test',
+    'sales',
+    true
   );
 
 INSERT INTO public.cpc_customer_references (
@@ -105,6 +115,21 @@ VALUES (
   clock_timestamp() + interval '1 day',
   'medium',
   '20000000-0000-4000-8000-000000000001'
+),
+(
+  '31000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000001',
+  '30000000-0000-4000-8000-000000000001',
+  'Synthetic CPC Access Project for Sales Two',
+  'Customer access only; never used as a WOS project',
+  'other',
+  '20000000-0000-4000-8000-000000000006',
+  'active',
+  'in_progress',
+  'customer',
+  clock_timestamp() + interval '1 day',
+  'medium',
+  '20000000-0000-4000-8000-000000000006'
 );
 
 SELECT set_config(
@@ -603,8 +628,87 @@ BEGIN
     OR jsonb_array_length(v_payload->'variants') <> 2
     OR jsonb_array_length(v_payload->'specRevisions') < 3
     OR jsonb_array_length(v_payload->'recentOrders') <> 1
+    OR v_payload->'project'->>'firstOrderAt' IS NULL
+    OR v_payload->'project'->>'lastOrderStatus' <> 'DRAFT'
   THEN
     RAISE EXCEPTION 'SALES_MANUFACTURING_READ_INVALID';
+  END IF;
+  v_payload := public.wos_v1_manufacturing_order_list(
+    '30000000-0000-4000-8000-000000000001',
+    NULL,
+    '牙刷',
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    50,
+    0
+  );
+  IF v_payload->>'status' <> 'OK'
+    OR (v_payload->>'total')::integer <> 1
+    OR jsonb_array_length(v_payload->'orders') <> 1
+    OR v_payload->'orders'->0->>'projectName' <> '牙刷 TB315'
+    OR v_payload->'orders'->0->>'customerName' <> 'Synthetic Customer A'
+    OR v_payload->'orders'->0->>'createdAt' IS NULL
+    OR v_payload->'orders'->0 ? 'completedAt'
+  THEN
+    RAISE EXCEPTION 'MANUFACTURING_ORDER_OVERVIEW_INVALID';
+  END IF;
+
+  PERFORM set_config(
+    'request.jwt.claim.sub',
+    '21000000-0000-4000-8000-000000000006',
+    false
+  );
+  v_payload := public.wos_v1_manufacturing_project_get(
+    (SELECT id FROM wos_manufacturing_test_ids WHERE key = 'project_a')
+  );
+  IF v_payload->>'status' <> 'OK' THEN
+    RAISE EXCEPTION 'SALES_TWO_SHARED_PROJECT_READ_FAILED';
+  END IF;
+  v_payload := public.wos_create_production_order(
+    '50000000-0000-4000-8000-000000000020',
+    jsonb_build_object(
+      'orderNumber', 'WOS-MFG-PG17-SALES-TWO-001',
+      'customerId', '30000000-0000-4000-8000-000000000001',
+      'projectNameSnapshot', 'Ignored',
+      'manufacturingProjectId',
+        (SELECT id FROM wos_manufacturing_test_ids WHERE key = 'project_a'),
+      'manufacturingVariantId',
+        (SELECT id FROM wos_manufacturing_test_ids WHERE key = 'variant_spongebob'),
+      'manufacturingSpecRevisionId',
+        (SELECT id FROM wos_manufacturing_test_ids WHERE key = 'spec_spongebob_v2'),
+      'productName', '海绵宝宝',
+      'priority', 'MEDIUM',
+      'requestedQuantity', 300,
+      'currentBatchQuantity', 300,
+      'productMaterial', 'Food-grade PP',
+      'packagingMethod', 'Sales Two reuses shared template'
+    )
+  );
+  IF v_payload->>'status' <> 'CREATED'
+    OR (v_payload->>'orderId') IS NULL
+  THEN
+    RAISE EXCEPTION 'SALES_TWO_SHARED_PROJECT_ORDER_FAILED';
+  END IF;
+  v_payload := public.wos_v1_manufacturing_order_get(
+    (v_payload->>'orderId')::uuid
+  );
+  IF v_payload->>'status' <> 'OK'
+    OR v_payload->'order'->>'projectName' <> '牙刷 TB315'
+    OR v_payload->'order'->>'customerName' <> 'Synthetic Customer A'
+    OR v_payload->'order'->>'packagingMethod'
+      <> 'Sales Two reuses shared template'
+  THEN
+    RAISE EXCEPTION 'SALES_TWO_SHARED_ORDER_GET_FAILED';
+  END IF;
+  v_payload := public.wos_v1_manufacturing_order_list(
+    NULL, NULL, 'SALES-TWO', NULL, NULL, NULL, 'Synthetic Sales Two', 50, 0
+  );
+  IF v_payload->>'status' <> 'OK'
+    OR (v_payload->>'total')::integer <> 1
+  THEN
+    RAISE EXCEPTION 'SALES_TWO_ORDER_OVERVIEW_FILTER_FAILED';
   END IF;
 
   PERFORM set_config(
@@ -727,6 +831,28 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'MANUFACTURING_RPC_ACL_INVALID';
   END IF;
+  IF has_function_privilege(
+    'anon',
+    'public.wos_v1_manufacturing_order_list(uuid,uuid,text,text,date,date,text,integer,integer)',
+    'EXECUTE'
+  ) OR NOT has_function_privilege(
+    'authenticated',
+    'public.wos_v1_manufacturing_order_list(uuid,uuid,text,text,date,date,text,integer,integer)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'MANUFACTURING_ORDER_LIST_ACL_INVALID';
+  END IF;
+  IF has_function_privilege(
+    'anon',
+    'public.wos_v1_manufacturing_order_get(uuid)',
+    'EXECUTE'
+  ) OR NOT has_function_privilege(
+    'authenticated',
+    'public.wos_v1_manufacturing_order_get(uuid)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'MANUFACTURING_ORDER_GET_ACL_INVALID';
+  END IF;
 
   BEGIN
     UPDATE public.wos_manufacturing_project_events
@@ -757,3 +883,5 @@ SELECT 'WOS_V1_MANUFACTURING_IDEMPOTENCY_AND_CAS=PASS' AS evidence;
 SELECT 'WOS_V1_MANUFACTURING_ROLE_AND_ORG_ISOLATION=PASS' AS evidence;
 SELECT 'WOS_V1_MANUFACTURING_EVENT_IMMUTABILITY=PASS' AS evidence;
 SELECT 'WOS_V1_MANUFACTURING_DIRECT_TABLE_DENIED=PASS' AS evidence;
+SELECT 'WOS_V1_MANUFACTURING_CROSS_CUSTOMER_ORDER_OVERVIEW=PASS' AS evidence;
+SELECT 'WOS_V1_MANUFACTURING_TWO_SALES_SHARED_PROJECT=PASS' AS evidence;

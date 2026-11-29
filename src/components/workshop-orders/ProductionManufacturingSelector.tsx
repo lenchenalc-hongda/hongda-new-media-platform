@@ -144,13 +144,6 @@ export default function ProductionManufacturingSelector({
   const [newProjectCode, setNewProjectCode] = useState('');
   const [newProjectType, setNewProjectType] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
-  const [newProjectSourceKind, setNewProjectSourceKind] = useState<
-    WosManufacturingProject['sourceKind']
-  >('MANUAL');
-  const [newProjectSourceReference, setNewProjectSourceReference] = useState('');
-  const [newProjectVerification, setNewProjectVerification] = useState<
-    WosManufacturingProject['verificationStatus']
-  >('VERIFIED');
   const [newProjectConfirm, setNewProjectConfirm] = useState(true);
 
   const [newVariantOpen, setNewVariantOpen] = useState(false);
@@ -440,9 +433,9 @@ export default function ProductionManufacturingSelector({
         ownerProfileId: null,
         status: confirm ? 'CONFIRMED' : 'DRAFT',
         description: newProjectDescription.trim() || null,
-        sourceKind: newProjectSourceKind,
-        sourceReference: newProjectSourceReference.trim() || null,
-        verificationStatus: newProjectVerification,
+        sourceKind: 'MANUAL',
+        sourceReference: null,
+        verificationStatus: 'VERIFIED',
         expectedRevision: 0,
         changeReason: confirm ? '新建并确认生产加工项目' : '新建生产加工项目草稿',
       });
@@ -455,9 +448,6 @@ export default function ProductionManufacturingSelector({
       setNewProjectCode('');
       setNewProjectType('');
       setNewProjectDescription('');
-      setNewProjectSourceKind('MANUAL');
-      setNewProjectSourceReference('');
-      setNewProjectVerification('VERIFIED');
       await loadDetail(result.data.project.id);
       setMessage(confirm
         ? '生产加工项目已确认并选中。下一步建立或选择产品款式。'
@@ -887,52 +877,6 @@ export default function ProductionManufacturingSelector({
                 onChange={event => setNewProjectDescription(event.target.value)}
                 className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm" />
             </label>
-            <label className="text-xs font-medium text-gray-700">
-              资料来源
-              <select
-                value={newProjectSourceKind}
-                onChange={event => {
-                  const value = event.target.value as
-                    WosManufacturingProject['sourceKind'];
-                  setNewProjectSourceKind(value);
-                  setNewProjectVerification(
-                    value === 'MANUAL' ? 'VERIFIED' : 'PENDING',
-                  );
-                }}
-                className="mt-1 min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm"
-              >
-                <option value="MANUAL">本次人工建立</option>
-                <option value="WOS_ORDER">既有 WOS 订单</option>
-                <option value="LEGACY_PRODUCTION_RECORD">旧生产记录</option>
-                <option value="PRODUCTION_SHEET">已确认布产单</option>
-                <option value="EXCEL">历史生产 Excel</option>
-                <option value="OWNER_CONFIRMED">Owner 已确认档案</option>
-                <option value="OTHER">其他可信来源</option>
-              </select>
-            </label>
-            <label className="text-xs font-medium text-gray-700">
-              来源文件／记录标识
-              <input
-                value={newProjectSourceReference}
-                onChange={event => setNewProjectSourceReference(event.target.value)}
-                placeholder="例如：Excel 行号、布产单号或文件 SHA"
-                className="mt-1 min-h-11 w-full rounded-md border border-gray-300 px-3 text-sm"
-              />
-            </label>
-            <label className="text-xs font-medium text-gray-700">
-              核实状态
-              <select
-                value={newProjectVerification}
-                onChange={event => setNewProjectVerification(
-                  event.target.value as WosManufacturingProject['verificationStatus'],
-                )}
-                className="mt-1 min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm"
-              >
-                <option value="VERIFIED">已核实</option>
-                <option value="PENDING">待核实</option>
-                <option value="REJECTED">不可用</option>
-              </select>
-            </label>
           </div>
           <label className="mt-3 flex items-center gap-2 text-xs text-gray-800">
             <input type="checkbox" checked={newProjectConfirm}
@@ -943,10 +887,6 @@ export default function ProductionManufacturingSelector({
             <button type="button" disabled={
               busy
               || !newProjectName.trim()
-              || (newProjectSourceKind !== 'MANUAL'
-                && !newProjectSourceReference.trim())
-              || (newProjectConfirm
-                && newProjectVerification !== 'VERIFIED')
             }
               onClick={() => void saveProject(newProjectConfirm)}
               className="min-h-11 rounded-md bg-blue-800 px-4 text-xs font-semibold text-white disabled:opacity-40">
