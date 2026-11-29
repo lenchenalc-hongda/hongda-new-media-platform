@@ -16,6 +16,7 @@ const routes = [
   '/workshop-orders/qa-handoff-readonly',
   '/workshop-orders/sampling/new',
   '/workshop-orders/schedule',
+  '/workshop-orders/workers',
 ] as const;
 
 for (const pathname of routes) {

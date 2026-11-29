@@ -98,10 +98,10 @@ function AssignmentSummary({
 
 export function WorkshopRosterManager({
   writeEnabled,
-  onChanged,
+  onChanged = () => {},
 }: {
   readonly writeEnabled: boolean;
-  readonly onChanged: () => void;
+  readonly onChanged?: () => void;
 }) {
   const [workers, setWorkers] = useState<readonly WosWorkshopWorker[]>([]);
   const [search, setSearch] = useState('');

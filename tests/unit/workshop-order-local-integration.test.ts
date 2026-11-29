@@ -17,6 +17,7 @@ for (const path of [
   '/workshop-orders/readiness',
   '/workshop-orders/sampling/new',
   '/workshop-orders/schedule',
+  '/workshop-orders/workers',
 ]) {
   assert.ok(
     workshop.items.some(item => item.path === path),
@@ -30,6 +31,10 @@ const readinessPage = readFileSync(
 );
 assert.match(readinessPage, /V1 禁止自动开工/);
 assert.match(readinessPage, /canExposeP2QaReadonlyPreview/);
+assert.ok(
+  existsSync('src/app/workshop-orders/workers/page.tsx'),
+  'workshop worker management page must exist',
+);
 assert.ok(
   existsSync('src/components/workshop-orders/LiveQaHandoffReadOnly.tsx'),
   'read-only handoff detail component must be integrated',

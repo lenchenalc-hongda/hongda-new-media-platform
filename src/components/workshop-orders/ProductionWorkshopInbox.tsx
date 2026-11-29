@@ -9,9 +9,7 @@ import {
   parseWosV1M2Capability,
   type WosV1M2Capability,
 } from '@/lib/workshop-orders/production-m2-client';
-import ProductionAssignmentPanel, {
-  WorkshopRosterManager,
-} from './ProductionAssignmentPanel';
+import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
 
 interface OperatorOrder {
@@ -372,12 +370,6 @@ export default function ProductionWorkshopInbox() {
           {loading ? '读取中...' : '刷新正式 Inbox'}
         </button>
       </header>
-      {!loading && (
-        <WorkshopRosterManager
-          writeEnabled={writeEnabled}
-          onChanged={() => { void refresh(); }}
-        />
-      )}
       {message && <p role="alert" className="rounded-md bg-red-50 p-3 text-xs text-red-800">{message}</p>}
       {!loading && !message && items.length === 0 && (
         <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-xs text-slate-600">
