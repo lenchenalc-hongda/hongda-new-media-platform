@@ -17,6 +17,8 @@
 - Multiple field and image changes in one correction produce one label bump.
 - Workflow transitions and resubmits continue to increment the internal numeric
   transaction version without changing `version_label`.
+- Office revision snapshots retain the legacy camelCase `versionLabel` field
+  required by the existing Operator review transaction.
 - Figure and closeout invalidation remains version-bound. A new production
   version cannot reuse old image proofs, baselines, signatures or release
   evidence.

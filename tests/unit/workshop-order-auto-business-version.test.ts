@@ -49,6 +49,8 @@ assert(migration.includes("AT TIME ZONE 'Asia/Shanghai'"));
 assert(migration.includes('ORDER_NUMBER_IMMUTABLE'));
 assert(migration.includes("'status', 'NO_CHANGE'"));
 assert(migration.includes("v_next_label := 'V' || v_revision_number::text"));
+assert(migration.includes("'versionLabel', v_order.version_label"));
+assert(migration.includes("'versionLabel', v_after.version_label"));
 assert(migration.includes("'objectVersion', proof.storage_object_version"));
 assert(!migration.includes("'numericOrderVersion', o.version"));
 assert(!migration.includes("'objectUpdatedAt'"));

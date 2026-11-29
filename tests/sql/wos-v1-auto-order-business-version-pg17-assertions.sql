@@ -75,7 +75,7 @@ BEGIN
   v_first := public.wos_create_production_order(v_request_one, v_payload);
   IF v_first->>'status' <> 'CREATED'
     OR v_first->>'orderNumber' !~ '^WOS-[0-9]{8}-[0-9A-F]{12}$'
-    OR left(v_first->>'orderNumber', 13) IS DISTINCT FROM (
+    OR left(v_first->>'orderNumber', 12) IS DISTINCT FROM (
       'WOS-' || to_char(
         clock_timestamp() AT TIME ZONE 'Asia/Shanghai',
         'YYYYMMDD'
@@ -148,6 +148,33 @@ INSERT INTO public.wos_blockers(
   'P2_DOCUMENTS_INCOMPLETE', 'DOCUMENT',
   'Synthetic office correction required', 'OPEN',
   '20000000-0000-4000-8000-000000000002'
+);
+
+INSERT INTO public.wos_submission_receipts(
+  id,organization_id,order_id,source_revision,source_version_label,
+  idempotency_key,actor_profile_id,request_fingerprint
+) VALUES (
+  '57000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000000001',
+  (SELECT id FROM auto_version_test_ids WHERE key = 'order_one'),
+  1,
+  'V1',
+  '57000000-0000-4000-8000-000000000002',
+  '20000000-0000-4000-8000-000000000001',
+  repeat('a',64)
+);
+
+INSERT INTO public.wos_workshop_inbox(
+  id,organization_id,order_id,submission_id,source_revision,
+  source_version_label,workflow_status
+) VALUES (
+  '57000000-0000-4000-8000-000000000003',
+  '10000000-0000-4000-8000-000000000001',
+  (SELECT id FROM auto_version_test_ids WHERE key = 'order_one'),
+  '57000000-0000-4000-8000-000000000001',
+  1,
+  'V1',
+  'SUBMITTED'
 );
 
 DO $versions$
@@ -302,6 +329,7 @@ DECLARE
   v_path text;
   v_object_updated_at timestamptz;
   v_resubmit jsonb;
+  v_review jsonb;
   v_digest_before text;
   v_digest_after text;
   v_before_label text;
@@ -383,6 +411,24 @@ BEGIN
     OR v_resubmit->>'versionLabel' IS DISTINCT FROM v_before_label
   THEN
     RAISE EXCEPTION 'WORKFLOW_VERSION_CHANGED_BUSINESS_LABEL';
+  END IF;
+  PERFORM set_config(
+    'request.jwt.claim.sub',
+    '21000000-0000-4000-8000-000000000002',
+    true
+  );
+  v_review := public.wos_operator_review_correction(
+    v_order_id,
+    8,
+    '55000000-0000-4000-8000-000000000002',
+    'Synthetic operator reviews the V3 resubmission after office revision.'
+  );
+  IF v_review->>'status' <> 'REVIEWED'
+    OR (v_review->>'version')::integer <> 9
+    OR v_review->>'versionLabel' IS DISTINCT FROM v_before_label
+    OR v_review->>'workflowStatus' <> 'WAITING_MATERIAL'
+  THEN
+    RAISE EXCEPTION 'OPERATOR_REVIEW_VERSION_COMPAT_FAILED';
   END IF;
   v_digest_after := public.wos_v1_m2_spec_digest(v_order_id);
   IF v_digest_after IS DISTINCT FROM v_digest_before THEN

@@ -858,7 +858,19 @@ BEGIN
     p_request_id, v_actor.org_id, p_order_id, v_actor.id,
     'SAVE_CORRECTION', p_expected_version, v_after.version,
     v_fingerprint, btrim(p_reason), p_patch,
-    to_jsonb(v_order), to_jsonb(v_after), v_response
+    jsonb_build_object(
+      'version', v_order.version,
+      'versionLabel', v_order.version_label,
+      'workflowStatus', v_order.workflow_status,
+      'snapshot', to_jsonb(v_order)
+    ),
+    jsonb_build_object(
+      'version', v_after.version,
+      'versionLabel', v_after.version_label,
+      'workflowStatus', v_after.workflow_status,
+      'snapshot', to_jsonb(v_after)
+    ),
+    v_response
   );
 
   INSERT INTO public.wos_status_history (
@@ -1078,7 +1090,19 @@ BEGIN
     p_request_id, v_actor.org_id, p_order_id, v_actor.id,
     'RESUBMIT_CORRECTION', p_expected_version, v_after.version,
     v_fingerprint, btrim(p_reason), '{}'::jsonb,
-    to_jsonb(v_order), to_jsonb(v_after), v_response
+    jsonb_build_object(
+      'version', v_order.version,
+      'versionLabel', v_order.version_label,
+      'workflowStatus', v_order.workflow_status,
+      'snapshot', to_jsonb(v_order)
+    ),
+    jsonb_build_object(
+      'version', v_after.version,
+      'versionLabel', v_after.version_label,
+      'workflowStatus', v_after.workflow_status,
+      'snapshot', to_jsonb(v_after)
+    ),
+    v_response
   );
 
   INSERT INTO public.wos_status_history (

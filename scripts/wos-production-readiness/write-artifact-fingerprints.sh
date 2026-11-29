@@ -205,6 +205,7 @@ files=(
   docs/workshop-order-system/production-readiness/WOS_V1_AUTO_ORDER_BUSINESS_VERSION_IMPLEMENTATION_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_SOURCE_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_AUTO_ORDER_BUSINESS_VERSION_INDEPENDENT_REVIEW_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_PR295_QA_UAT_20261129.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md

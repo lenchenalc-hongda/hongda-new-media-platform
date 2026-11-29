@@ -20,6 +20,8 @@ M2 digest changes and rollback guard.
 - Field and image changes produce one business-label increment per correction.
 - Internal workflow version and business production version remain separate.
 - Workflow resubmit cannot change `version_label`.
+- Revision snapshots retain the legacy `versionLabel` compatibility field used
+  by the existing Operator review transaction.
 - New-version image uploads still require trusted Storage bytes, object identity
   and Edge-issued Proof.
 - Old image, baseline, signature and release evidence cannot silently become
@@ -35,6 +37,6 @@ M2 digest changes and rollback guard.
 ## Result
 
 - P0: 0
-- P1: 0
+- P1 found in QA and fixed: 1; current P1: 0
 - Residual P2: Production installation, employee browser smoke and release are
   outside this development authorization and require a separate exact-head gate.
