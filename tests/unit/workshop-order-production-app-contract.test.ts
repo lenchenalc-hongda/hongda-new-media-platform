@@ -240,6 +240,7 @@ assert.equal(wosV1RpcInvocation(create).rpc, 'wos_create_production_order');
 assert.equal(isWosV1RpcResult(create, {
   status: 'CREATED',
   orderId,
+  orderNumber: 'WOS-20261129-ABCDEF123456',
   requestId,
   version: 1,
   versionLabel: 'V1',
@@ -248,6 +249,7 @@ assert.equal(isWosV1RpcResult(create, {
 assert.equal(isWosV1RpcResult(create, {
   status: 'CREATED',
   orderId,
+  orderNumber: 'WOS-20261129-ABCDEF123456',
   requestId,
   version: 1,
   versionLabel: 'V1',
@@ -361,6 +363,30 @@ assert.equal(isWosV1RpcResult(save, {
   workflowStatus: 'NEEDS_INFORMATION',
   canStart: false,
 }), true);
+assert.equal(isWosV1RpcResult(save, {
+  status: 'NO_CHANGE',
+  orderId,
+  requestId,
+  version: 4,
+  versionLabel: 'V1',
+  workflowStatus: 'NEEDS_INFORMATION',
+  canStart: false,
+}), true);
+const imageOnlySave = parseWosV1AppRequest({
+  operation: 'SAVE_CORRECTION',
+  orderId,
+  expectedVersion: 4,
+  requestId,
+  reason: 'Synthetic verified artwork replacement with stable business fields.',
+  patch: {},
+  imageChanged: true,
+});
+assert(imageOnlySave);
+assert.equal(
+  (wosV1RpcInvocation(imageOnlySave).args as Record<string, unknown>)
+    .p_image_change,
+  true,
+);
 
 const review = parseWosV1AppRequest({
   operation: 'REVIEW_CORRECTION',

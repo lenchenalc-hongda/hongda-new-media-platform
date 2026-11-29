@@ -19,12 +19,71 @@ import {
 } from '@/lib/workshop-orders/manufacturing-projects';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
+const productionOrderSessionKey = 'wos-v1-production-order-session-v1';
+const productionOrderSessionTtlMs = 24 * 60 * 60 * 1000;
 const categoryLabels: Record<WosV1ImageCategory, string> = {
   PRODUCT: '产品图片',
   FILM_PATTERN: '花膜图案',
   CUSTOMER_APPROVED_SAMPLE: '客户确认样',
   SIGNED_SAMPLE: '大货签样',
 };
+
+interface ProductionOrderWorkflowSession {
+  readonly createRequestId: string;
+  readonly submitRequestId: string;
+  readonly orderId: string;
+  readonly imageIds: Partial<Record<WosV1ImageCategory, string>>;
+  readonly manufacturingProjectId?: string;
+  readonly manufacturingVariantId?: string;
+  readonly savedAt: number;
+}
+
+function readProductionOrderWorkflowSession(): ProductionOrderWorkflowSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = window.sessionStorage.getItem(productionOrderSessionKey);
+    if (!value) return null;
+    const parsed = JSON.parse(value) as Partial<ProductionOrderWorkflowSession>;
+    if (typeof parsed.createRequestId !== 'string'
+      || typeof parsed.submitRequestId !== 'string'
+      || typeof parsed.orderId !== 'string'
+      || typeof parsed.savedAt !== 'number'
+      || Date.now() - parsed.savedAt > productionOrderSessionTtlMs) {
+      window.sessionStorage.removeItem(productionOrderSessionKey);
+      return null;
+    }
+    return {
+      createRequestId: parsed.createRequestId,
+      submitRequestId: parsed.submitRequestId,
+      orderId: parsed.orderId,
+      imageIds: parsed.imageIds && typeof parsed.imageIds === 'object'
+        ? parsed.imageIds
+        : {},
+      manufacturingProjectId: parsed.manufacturingProjectId,
+      manufacturingVariantId: parsed.manufacturingVariantId,
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    window.sessionStorage.removeItem(productionOrderSessionKey);
+    return null;
+  }
+}
+
+function writeProductionOrderWorkflowSession(
+  session: Omit<ProductionOrderWorkflowSession, 'savedAt'>,
+): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.setItem(productionOrderSessionKey, JSON.stringify({
+    ...session,
+    savedAt: Date.now(),
+  }));
+}
+
+function clearProductionOrderWorkflowSession(): void {
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem(productionOrderSessionKey);
+  }
+}
 
 function draftMatchesOrder(
   row: Record<string, unknown>,
@@ -33,8 +92,7 @@ function draftMatchesOrder(
 ): boolean {
   const nullable = (value: unknown) =>
     value === undefined || value === null || value === '' ? null : value;
-  return row.order_number === draft.orderNumber
-    && row.customer_name_snapshot === draft.customerName
+  return row.customer_name_snapshot === draft.customerName
     && nullable(row.project_name_snapshot) === nullable(draft.projectName)
     && row.product_name === draft.productName
     && nullable(row.manufacturing_project_id)
@@ -69,11 +127,13 @@ export default function ProductionOfficeWorkflow({
   valid,
   writeEnabled,
   manufacturingSelection,
+  onOrderNumberCreated,
 }: {
   readonly draft: NormalizedProductionOrderDraft;
   readonly valid: boolean;
   readonly writeEnabled: boolean;
   readonly manufacturingSelection: WosManufacturingProjectSelection | null;
+  readonly onOrderNumberCreated?: (orderNumber: string) => void;
 }) {
   const [files, setFiles] = useState<
     Partial<Record<WosV1ImageCategory, File>>
@@ -84,20 +144,37 @@ export default function ProductionOfficeWorkflow({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [createdOrderId, setCreatedOrderId] = useState('');
+  const [createdOrderNumber, setCreatedOrderNumber] = useState('');
+  const [initialSession] = useState(readProductionOrderWorkflowSession);
   const requestRef = useRef<{
     createRequestId: string;
     submitRequestId: string;
     orderId: string;
     imageIds: Partial<Record<WosV1ImageCategory, string>>;
+    manufacturingProjectId?: string;
+    manufacturingVariantId?: string;
   }>({
-    createRequestId: crypto.randomUUID(),
-    submitRequestId: crypto.randomUUID(),
-    orderId: '',
-    imageIds: {},
+    createRequestId: initialSession?.createRequestId ?? crypto.randomUUID(),
+    submitRequestId: initialSession?.submitRequestId ?? crypto.randomUUID(),
+    orderId: initialSession?.orderId ?? '',
+    imageIds: initialSession?.imageIds ?? {},
+    manufacturingProjectId: initialSession?.manufacturingProjectId,
+    manufacturingVariantId: initialSession?.manufacturingVariantId,
   });
   const existingImageIdsRef = useRef<
     Partial<Record<WosV1ImageCategory, string>>
   >({});
+
+  function persistRequestSession(): void {
+    writeProductionOrderWorkflowSession({
+      createRequestId: requestRef.current.createRequestId,
+      submitRequestId: requestRef.current.submitRequestId,
+      orderId: requestRef.current.orderId,
+      imageIds: requestRef.current.imageIds,
+      manufacturingProjectId: requestRef.current.manufacturingProjectId,
+      manufacturingVariantId: requestRef.current.manufacturingVariantId,
+    });
+  }
 
   function selectFile(
     category: WosV1ImageCategory,
@@ -134,6 +211,26 @@ export default function ProductionOfficeWorkflow({
       setMessage('第一期数据库不支持保存后续批次计划；请关闭分批交付后再提交。');
       return;
     }
+    if (requestRef.current.orderId
+      && (requestRef.current.manufacturingProjectId
+        !== manufacturingSelection.projectId
+        || requestRef.current.manufacturingVariantId
+          !== manufacturingSelection.variantId)) {
+      requestRef.current = {
+        createRequestId: crypto.randomUUID(),
+        submitRequestId: crypto.randomUUID(),
+        orderId: '',
+        imageIds: {},
+        manufacturingProjectId: manufacturingSelection.projectId,
+        manufacturingVariantId: manufacturingSelection.variantId,
+      };
+      setCreatedOrderId('');
+      setCreatedOrderNumber('');
+      clearProductionOrderWorkflowSession();
+    }
+    requestRef.current.manufacturingProjectId = manufacturingSelection.projectId;
+    requestRef.current.manufacturingVariantId = manufacturingSelection.variantId;
+    persistRequestSession();
     if (note.trim().length < 10 || note.length > 2000) {
       setMessage('办公室齐套确认说明必须为 10 至 2000 字。');
       return;
@@ -158,10 +255,10 @@ export default function ProductionOfficeWorkflow({
 
       let orderId = requestRef.current.orderId || createdOrderId;
       if (!orderId) {
-        setMessage('正在核对是否已有同一订单号的数据库 DRAFT。');
+        setMessage('正在核对是否已有相同资料和请求上下文对应的数据库 DRAFT。');
         const existing = await fetchWosV1({
           method: 'GET',
-          query: '?view=office&orderNumber=' + encodeURIComponent(draft.orderNumber),
+          query: '?view=office',
         });
         if (!existing.ok || existing.code !== 'OK') {
           throw new Error('DRAFT_RECOVERY_UNAVAILABLE');
@@ -179,9 +276,6 @@ export default function ProductionOfficeWorkflow({
                 && draftMatchesOrder(row, draft, manufacturingSelection);
             }) as Record<string, unknown>[]
           : [];
-        const existingItems = Array.isArray(existingData?.items)
-          ? existingData.items as unknown[]
-          : [];
         if (payloadMatches.length > 1) {
           throw new Error('DRAFT_PAYLOAD_AMBIGUOUS');
         }
@@ -194,9 +288,14 @@ export default function ProductionOfficeWorkflow({
             requestRef.current.orderId = persisted.id;
             setCreatedOrderId(persisted.id);
           }
+          if (typeof persisted.order_number === 'string') {
+            setCreatedOrderNumber(persisted.order_number);
+            onOrderNumberCreated?.(persisted.order_number);
+          }
           setMessage(
             '数据库已存在与当前资料完全一致且已提交的订单，状态为 '
             + String(persisted.workflow_status)
+            + '，正式编号为 ' + String(persisted.order_number ?? '')
             + '。本次不会重复创建或重复上传。',
           );
           return;
@@ -205,15 +304,32 @@ export default function ProductionOfficeWorkflow({
           row.workflow_status === 'DRAFT'
           && row.version === 1
           && row.version_label === 'V1');
-        if (existingItems.length > 0 && matching.length !== 1) {
+        if (payloadMatches.length === 1
+          && payloadMatches[0].workflow_status === 'DRAFT'
+          && matching.length !== 1) {
           throw new Error('DRAFT_PAYLOAD_MISMATCH');
         }
         const recovered = matching[0];
         if (typeof recovered?.id === 'string') {
           orderId = recovered.id;
           requestRef.current.orderId = orderId;
+          requestRef.current.manufacturingProjectId =
+            manufacturingSelection.projectId;
+          requestRef.current.manufacturingVariantId =
+            manufacturingSelection.variantId;
           setCreatedOrderId(orderId);
-          setMessage('已恢复此前已提交但响应中断的同一张 DRAFT 订单。');
+          if (typeof recovered.order_number === 'string') {
+            setCreatedOrderNumber(recovered.order_number);
+            onOrderNumberCreated?.(recovered.order_number);
+          }
+          setMessage(
+            '已恢复此前已提交但响应中断的同一张 DRAFT 订单'
+            + (typeof recovered.order_number === 'string'
+              ? '，正式编号为 ' + recovered.order_number
+              : '')
+            + '。',
+          );
+          persistRequestSession();
           const recoveredDetail = await fetchWosV1({
             method: 'GET',
             query: '?view=office&orderId=' + encodeURIComponent(orderId),
@@ -245,7 +361,9 @@ export default function ProductionOfficeWorkflow({
             }
             seen.add(category);
             existingImageIdsRef.current[category as WosV1ImageCategory] = id;
+            requestRef.current.imageIds[category as WosV1ImageCategory] = id;
           }
+          persistRequestSession();
         }
       }
       if (!orderId) {
@@ -256,7 +374,6 @@ export default function ProductionOfficeWorkflow({
             operation: 'CREATE_ORDER',
             requestId: requestRef.current.createRequestId,
             payload: {
-              orderNumber: draft.orderNumber,
               customerId: manufacturingSelection.customerId,
               customerNameSnapshot: manufacturingSelection.customerName,
               projectNameSnapshot: manufacturingSelection.projectName,
@@ -291,14 +408,28 @@ export default function ProductionOfficeWorkflow({
           throw new Error(created.code);
         }
         const result = created.data as {
-          result?: { orderId?: string; versionLabel?: string };
+          result?: {
+            orderId?: string;
+            orderNumber?: string;
+            versionLabel?: string;
+          };
         };
         orderId = result.result?.orderId ?? '';
-        if (!orderId || result.result?.versionLabel !== 'V1') {
+        const orderNumber = result.result?.orderNumber ?? '';
+        if (!orderId
+          || !/^WOS-\d{8}-[0-9A-F]{12}$/.test(orderNumber)
+          || result.result?.versionLabel !== 'V1') {
           throw new Error('CREATE_RESULT_UNVERIFIED');
         }
         requestRef.current.orderId = orderId;
+        requestRef.current.manufacturingProjectId =
+          manufacturingSelection.projectId;
+        requestRef.current.manufacturingVariantId =
+          manufacturingSelection.variantId;
         setCreatedOrderId(orderId);
+        setCreatedOrderNumber(orderNumber);
+        onOrderNumberCreated?.(orderNumber);
+        persistRequestSession();
       }
 
       const missingFiles = WOS_V1_IMAGE_CATEGORIES.filter(category =>
@@ -320,6 +451,7 @@ export default function ProductionOfficeWorkflow({
           ?? requestRef.current.imageIds[category]
           ?? crypto.randomUUID();
         requestRef.current.imageIds[category] = imageId;
+        persistRequestSession();
         setMessage(`正在验证 ${categoryLabels[category]} 的私有原始字节与 SHA-256。`);
         const verified = await uploadAndVerifyWosV1Image({
           client: supabase,
@@ -362,6 +494,7 @@ export default function ProductionOfficeWorkflow({
       if (!isWosV1VerifiedOperation(submitted, 'SUBMIT_ORDER')) {
         throw new Error(submitted.code);
       }
+      clearProductionOrderWorkflowSession();
       setMessage('数据库已确认提交，车间 Inbox 已生成。旧图片或旧版本不会显示为当前有效。');
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : 'UNKNOWN';
@@ -428,6 +561,22 @@ export default function ProductionOfficeWorkflow({
       {message && <p role="status" className="break-words text-xs text-emerald-950">{message}</p>}
       {createdOrderId && (
         <p className="break-all text-xs text-emerald-900">订单 ID：{createdOrderId}</p>
+      )}
+      {createdOrderNumber && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-emerald-200 bg-white p-3">
+          <span className="break-all text-xs font-semibold text-emerald-950">
+            正式订单编号：{createdOrderNumber}
+          </span>
+          <button
+            type="button"
+            className="min-h-9 rounded-md border border-emerald-300 px-3 text-xs font-medium text-emerald-900"
+            onClick={() => {
+              void navigator.clipboard?.writeText(createdOrderNumber);
+            }}
+          >
+            复制编号
+          </button>
+        </div>
       )}
       <p className="text-xs text-red-800">
         canStart=false。提交后进入车间接单和资料退回流程，不会自动开工。

@@ -233,13 +233,14 @@ class FakeClient implements WosV1DataClient {
       assert.equal(payload.projectNameSnapshot, 'Synthetic Project');
       assert.equal(payload.projectOwnerProfileId, officeProfileId);
       this.currentOrderId = '92345678-1234-4234-8234-123456789012';
+      const generatedOrderNumber = 'WOS-20261129-ABCDEF123456';
       const order: Row = {
         id: this.currentOrderId,
         organization_id: organizationId,
         created_by_profile_id: officeProfileId,
         sales_owner_profile_id: officeProfileId,
         project_owner_profile_id: projectOwnerProfileId,
-        order_number: payload.orderNumber,
+        order_number: generatedOrderNumber,
         customer_name_snapshot: 'Synthetic CPC Customer',
         project_name_snapshot: 'Synthetic CPC Project',
         product_name: payload.productName,
@@ -259,6 +260,7 @@ class FakeClient implements WosV1DataClient {
       const result = {
         status: 'CREATED',
         orderId: this.currentOrderId,
+        orderNumber: generatedOrderNumber,
         requestId,
         version: 1,
         versionLabel: 'V1',
@@ -402,7 +404,7 @@ class FakeClient implements WosV1DataClient {
         return { data: null, error: { code: 'PT409' } };
       }
       order.version = Number(order.version) + 1;
-      order.version_label = 'V3';
+      order.version_label = 'V2';
       order.workflow_status = 'WORKSHOP_REVIEW';
       const result = {
         status: 'RESUBMITTED',
@@ -682,7 +684,7 @@ try {
     && row.version === 1));
   const exactDraft = await call({
     userId: officeUserId,
-    path: '/api/workshop-orders/v1?view=office&orderNumber=WOS-E2E-001',
+    path: '/api/workshop-orders/v1?view=office&orderNumber=WOS-20261129-ABCDEF123456',
   });
   assert.equal(exactDraft.status, 200);
   assert.equal(((exactDraft.json.data as Row).items as Row[]).length, 1);

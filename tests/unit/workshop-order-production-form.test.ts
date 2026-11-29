@@ -111,6 +111,9 @@ const emptyValidation = validateProductionOrderDraft(
 );
 assert.equal(emptyValidation.ok, false);
 assert.equal(emptyValidation.completedRequiredCount, 1);
+assert(!PRODUCTION_ORDER_REQUIRED_FIELD_KEYS.includes('orderNumber'));
+assert(!PRODUCTION_ORDER_REQUIRED_FIELD_KEYS.includes('versionLabel'));
+assert.equal(createEmptyProductionOrderDraft().versionLabel, 'V1');
 assert.equal(
   emptyValidation.requiredFieldCount,
   PRODUCTION_ORDER_REQUIRED_FIELD_KEYS.length,
@@ -139,6 +142,14 @@ assert.equal(complete.normalized.cartonQuantity, 48);
 assert.equal(complete.normalized.priority, 'HIGH');
 assert.equal(complete.normalized.patternScope, 'FULL');
 assert.equal(complete.normalized.isUrgent, true);
+assert.equal(
+  validateProductionOrderDraft(completeDraft({
+    orderNumber: '',
+    versionLabel: '',
+  })).ok,
+  true,
+  'formal identity and business version are assigned by the database',
+);
 assert.equal(complete.normalized.splitDelivery, true);
 assert.equal(
   complete.normalized.customerAcceptanceStandard,
@@ -283,6 +294,16 @@ assert(!markup.includes('提交成功'));
 for (const forbiddenKey of forbiddenProfileKeys) {
   assert(!markup.includes(forbiddenKey), `rendered form omits ${forbiddenKey}`);
 }
+const productionMarkup = renderToStaticMarkup(
+  React.createElement(ProductionOrderForm, {
+    productionLive: true,
+    productionWritesEnabled: false,
+  }),
+);
+assert(productionMarkup.includes('创建订单时由系统自动生成'));
+assert(productionMarkup.includes('生产资料或图稿实际变更后，系统自动升级版本'));
+assert(!productionMarkup.includes('id="orderNumber"'));
+assert(!productionMarkup.includes('id="versionLabel"'));
 
 const pageSource = fs.readFileSync(
   'src/app/workshop-orders/production/new/page.tsx',

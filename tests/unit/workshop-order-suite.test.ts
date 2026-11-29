@@ -2,6 +2,7 @@ import './workshop-order-foundation.test';
 import './workshop-order-production-form.test';
 import './workshop-order-cpc-search.test';
 import './workshop-order-manufacturing-projects.test';
+import './workshop-order-auto-business-version.test';
 import './workshop-order-sampling-form.test';
 import './workshop-order-readiness.test';
 import './workshop-order-scheduling.test';
