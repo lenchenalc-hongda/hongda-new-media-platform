@@ -5,6 +5,7 @@ import {
   fetchWosV1,
   isWosV1VerifiedOperation,
 } from '@/lib/workshop-orders/production-app-client';
+import { calculateProductionSpareRate } from '@/lib/workshop-orders/production-quantity';
 import {
   parseWosV1M2Capability,
   type WosV1M2Capability,
@@ -20,6 +21,7 @@ interface OperatorOrder {
   readonly product_name: string;
   readonly product_material: string;
   readonly requested_quantity: number;
+  readonly incoming_material_quantity: number | null;
   readonly current_batch_quantity: number;
   readonly priority: string;
   readonly is_urgent: boolean;
@@ -380,6 +382,10 @@ export default function ProductionWorkshopInbox() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
+          const spareRate = calculateProductionSpareRate(
+            order.requested_quantity,
+            order.incoming_material_quantity,
+          );
           return (
             <article key={key} className="rounded-lg border border-gray-200 bg-white p-4 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -390,6 +396,17 @@ export default function ProductionWorkshopInbox() {
                   <p className="mt-1 text-gray-600">
                     {order.customer_name_snapshot} · {order.version_label} / v{order.version}
                   </p>
+                  <p className="mt-1 text-gray-600">
+                    订单 {order.requested_quantity} 件 ·
+                    {' '}来料 {order.incoming_material_quantity === null
+                      ? '历史订单未记录来料数量'
+                      : `${order.incoming_material_quantity} 件`}
+                  </p>
+                  {spareRate && (
+                    <p className="mt-1 font-medium text-slate-700">
+                      额外备品率 {spareRate.ratePercent}%
+                    </p>
+                  )}
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
                   {order.workflow_status}

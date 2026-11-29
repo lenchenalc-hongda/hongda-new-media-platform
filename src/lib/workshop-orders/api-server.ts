@@ -247,7 +247,7 @@ async function readInboxDetail(
   orderId: string,
 ) {
   const order = await client.from('wos_production_orders')
-    .select('id,organization_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,project_owner_profile_id,product_material,requested_quantity,current_batch_quantity,planned_ship_date,priority,is_urgent,version,version_label,workflow_status,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,submitted_at')
+    .select('id,organization_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,project_owner_profile_id,product_material,requested_quantity,incoming_material_quantity,current_batch_quantity,planned_ship_date,priority,is_urgent,version,version_label,workflow_status,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,submitted_at')
     .eq('organization_id', actor.orgId)
     .eq('id', orderId)
     .in('workflow_status', WOS_ACTIVE_PRODUCTION_STATUSES)

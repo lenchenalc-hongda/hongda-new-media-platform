@@ -33,6 +33,7 @@ export const productionOrderCreateSchema = z.object({
   isUrgent: z.boolean(),
   versionLabel: nonEmpty.max(120),
   requestedQuantity: positiveInt,
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
   currentBatchQuantity: positiveInt,
   plannedShipDate: z.string().date().nullable().optional(),
   splitDelivery: z.boolean().default(false),
@@ -55,6 +56,13 @@ export const productionOrderCreateSchema = z.object({
       code: z.ZodIssueCode.custom,
       path: ['currentBatchQuantity'],
       message: 'current batch quantity cannot exceed requested quantity',
+    });
+  }
+  if (value.currentBatchQuantity !== value.requestedQuantity) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['currentBatchQuantity'],
+      message: 'single batch quantity must equal order quantity',
     });
   }
 });

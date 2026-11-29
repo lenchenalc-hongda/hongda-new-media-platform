@@ -89,6 +89,7 @@ interface OrderRow {
   readonly film_spec_notes?: string | null;
   readonly fixture_notes?: string | null;
   readonly requested_quantity: number;
+  readonly incoming_material_quantity: number | null;
   readonly current_batch_quantity: number;
   readonly priority: string;
   readonly is_urgent: boolean;
@@ -166,6 +167,7 @@ function object(value: unknown): Record<string, unknown> | null {
 
 function orderRow(value: unknown): OrderRow | null {
   const row = object(value);
+  const incomingMaterialQuantity = row?.incoming_material_quantity ?? null;
   if (!row
     || typeof row.id !== 'string'
     || typeof row.organization_id !== 'string'
@@ -177,6 +179,9 @@ function orderRow(value: unknown): OrderRow | null {
     || typeof row.product_name !== 'string'
     || typeof row.product_material !== 'string'
     || !Number.isSafeInteger(row.requested_quantity)
+    || (incomingMaterialQuantity !== null
+      && (!Number.isSafeInteger(incomingMaterialQuantity)
+        || Number(incomingMaterialQuantity) < 0))
     || !Number.isSafeInteger(row.current_batch_quantity)
     || typeof row.priority !== 'string'
     || typeof row.is_urgent !== 'boolean'
@@ -184,7 +189,10 @@ function orderRow(value: unknown): OrderRow | null {
     || typeof row.version_label !== 'string'
     || typeof row.workflow_status !== 'string'
     || typeof row.updated_at !== 'string') return null;
-  return row as unknown as OrderRow;
+  return {
+    ...row,
+    incoming_material_quantity: incomingMaterialQuantity,
+  } as unknown as OrderRow;
 }
 
 function salesOwnsOrder(actor: WosV1Actor, order: OrderRow): boolean {
@@ -393,7 +401,7 @@ async function handleGet(
     return json(403, 'FORBIDDEN');
   }
 
-  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,submitted_at,updated_at';
+  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,incoming_material_quantity,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,submitted_at,updated_at';
   let orderQuery = auth.client.from('wos_production_orders')
     .select(columns)
     .eq('organization_id', auth.actor.organizationId)

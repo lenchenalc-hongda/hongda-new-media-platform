@@ -45,7 +45,7 @@ export async function GET() {
   };
   try {
     let query=db.from('wos_production_orders')
-      .select('id,organization_id,created_by_profile_id,project_owner_profile_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,requested_quantity,current_batch_quantity,customer_acceptance_standard,position_reference,version,version_label,workflow_status,updated_at')
+      .select('id,organization_id,created_by_profile_id,project_owner_profile_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,requested_quantity,incoming_material_quantity,current_batch_quantity,customer_acceptance_standard,position_reference,version,version_label,workflow_status,updated_at')
       .eq('organization_id',actor.org_id).eq('workflow_status','NEEDS_INFORMATION')
       .order('updated_at',{ascending:false}).limit(101);
     if (actor.role==='sales') query=query.eq('created_by_profile_id',actor.id);
@@ -99,7 +99,9 @@ export async function GET() {
       orderId:row.id, orderNumber:row.order_number,
       customerName:row.customer_name_snapshot,projectName:row.project_name_snapshot,
       productName:row.product_name,productMaterial:row.product_material,
-      requestedQuantity:row.requested_quantity,currentBatchQuantity:row.current_batch_quantity,
+      requestedQuantity:row.requested_quantity,
+      incomingMaterialQuantity:row.incoming_material_quantity,
+      currentBatchQuantity:row.current_batch_quantity,
       customerAcceptanceStandard:row.customer_acceptance_standard,
       positionReference:row.position_reference,
       version:row.version,versionLabel:row.version_label,

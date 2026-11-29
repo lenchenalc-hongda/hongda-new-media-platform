@@ -38,6 +38,7 @@ export const PRODUCTION_ORDER_ENTRY_FIELD_KEYS = [
   'isUrgent',
   'versionLabel',
   'requestedQuantity',
+  'incomingMaterialQuantity',
   'currentBatchQuantity',
   'plannedShipDate',
   'splitDelivery',
@@ -151,42 +152,29 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
   {
     id: 'quantity-delivery',
     title: '数量与交付',
-    description: '填写本次生产总数、当前批次与出货安排。',
+    description: '填写本次订单数量、来料数量与出货安排。',
     fields: [
       {
         key: 'requestedQuantity',
-        label: '总生产数量',
+        label: '订单数量（件）',
         kind: 'number',
         required: true,
         placeholder: '例如：12000',
+        help: '客户本次要求交付的合格产品数量。',
       },
       {
-        key: 'currentBatchQuantity',
-        label: '当前批次数量',
+        key: 'incomingMaterialQuantity',
+        label: '来料数量（件）',
         kind: 'number',
         required: true,
-        placeholder: '例如：6000',
-        help: '当前批次数量不能大于总生产数量。',
+        placeholder: '例如：12360',
+        help: '客户本次约定投入加工的产品数量；不是仓库实际收货数量。',
       },
       {
         key: 'plannedShipDate',
         label: '计划出货日期',
         kind: 'date',
         required: true,
-      },
-      {
-        key: 'splitDelivery',
-        label: '分批交付',
-        kind: 'checkbox',
-        required: false,
-      },
-      {
-        key: 'followUpBatchPlan',
-        label: '后续批次日期/数量',
-        kind: 'text',
-        required: false,
-        placeholder: '例如：第二批 6000 只，2026-11-30 出货',
-        help: '选择分批交付后必填。',
       },
     ],
   },
@@ -313,6 +301,7 @@ export interface ProductionOrderDraft {
   isUrgent: boolean;
   versionLabel: string;
   requestedQuantity: string;
+  incomingMaterialQuantity: string;
   currentBatchQuantity: string;
   plannedShipDate: string;
   splitDelivery: boolean;
@@ -340,6 +329,7 @@ export interface NormalizedProductionOrderDraft {
   isUrgent: boolean;
   versionLabel: string;
   requestedQuantity: number | null;
+  incomingMaterialQuantity: number | null;
   currentBatchQuantity: number | null;
   plannedShipDate: string | null;
   splitDelivery: boolean;
@@ -385,6 +375,7 @@ export function createEmptyProductionOrderDraft(): ProductionOrderDraft {
     isUrgent: false,
     versionLabel: 'V1',
     requestedQuantity: '',
+    incomingMaterialQuantity: '',
     currentBatchQuantity: '',
     plannedShipDate: '',
     splitDelivery: false,
@@ -416,6 +407,13 @@ function nullableText(value: string): string | null {
 function parsePositiveInteger(value: string): number | null {
   const trimmed = value.trim();
   if (!/^[1-9]\d*$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function parseNonNegativeInteger(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^(0|[1-9]\d*)$/.test(trimmed)) return null;
   const parsed = Number(trimmed);
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
@@ -463,7 +461,6 @@ export function validateProductionOrderDraft(
   const requiredKeys: ProductionOrderEntryFieldKey[] = [
     ...PRODUCTION_ORDER_REQUIRED_FIELD_KEYS,
   ];
-  if (draft.splitDelivery) requiredKeys.push('followUpBatchPlan');
 
   for (const key of requiredKeys) {
     addEmptyRequiredError(draft, key, fieldErrors, missingRequired);
@@ -485,19 +482,15 @@ export function validateProductionOrderDraft(
 
   const requestedQuantity = parsePositiveInteger(draft.requestedQuantity);
   if (trimValue(draft.requestedQuantity) && requestedQuantity === null) {
-    fieldErrors.requestedQuantity = '总生产数量必须是正整数';
+    fieldErrors.requestedQuantity = '订单数量（件）必须是正整数';
   }
 
-  const currentBatchQuantity = parsePositiveInteger(draft.currentBatchQuantity);
-  if (trimValue(draft.currentBatchQuantity) && currentBatchQuantity === null) {
-    fieldErrors.currentBatchQuantity = '当前批次数量必须是正整数';
-  }
-  if (
-    requestedQuantity !== null &&
-    currentBatchQuantity !== null &&
-    currentBatchQuantity > requestedQuantity
-  ) {
-    fieldErrors.currentBatchQuantity = '当前批次数量不能大于总生产数量';
+  const incomingMaterialQuantity = parseNonNegativeInteger(
+    draft.incomingMaterialQuantity,
+  );
+  if (trimValue(draft.incomingMaterialQuantity)
+    && incomingMaterialQuantity === null) {
+    fieldErrors.incomingMaterialQuantity = '来料数量必须是非负整数';
   }
 
   const cartonQuantity = parsePositiveInteger(draft.cartonQuantity);
@@ -510,8 +503,8 @@ export function validateProductionOrderDraft(
     fieldErrors.plannedShipDate = '计划出货日期必须是有效日期，格式为 YYYY-MM-DD';
   }
 
-  if (draft.splitDelivery && !trimValue(draft.followUpBatchPlan)) {
-    fieldErrors.followUpBatchPlan = '选择分批交付后，请填写后续批次日期/数量';
+  if (draft.splitDelivery) {
+    fieldErrors.splitDelivery = '当前正式流程暂不支持分批交付';
   }
 
   const uniqueRequiredKeys = [...new Set(requiredKeys)];
@@ -531,7 +524,8 @@ export function validateProductionOrderDraft(
       isUrgent: draft.isUrgent,
       versionLabel: trimValue(draft.versionLabel),
       requestedQuantity,
-      currentBatchQuantity,
+      incomingMaterialQuantity,
+      currentBatchQuantity: requestedQuantity,
       plannedShipDate: plannedShipDate && isRealIsoDate(plannedShipDate)
         ? plannedShipDate
         : null,

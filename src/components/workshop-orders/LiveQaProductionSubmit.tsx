@@ -131,7 +131,8 @@ export default function LiveQaProductionSubmit({ draft, valid, onFillQaSample }:
       && isWosLoopbackSupabaseUrl(configuredSupabaseUrl);
     if (!allowedHost || (configuredSupabaseUrl !== qaUrl && !localSupabase))
       return 'QA_ENVIRONMENT_NOT_PINNED';
-    if (!valid || !draft.priority || !draft.requestedQuantity || !draft.currentBatchQuantity)
+    if (!valid || !draft.priority || !draft.requestedQuantity
+      || draft.incomingMaterialQuantity === null || !draft.currentBatchQuantity)
       return 'ORDER_FIELDS_INCOMPLETE';
     if (!draft.orderNumber.startsWith('QA-NONPROD-') ||
         draft.customerName !== 'QA NONPRODUCTION ONLY' ||
@@ -264,6 +265,7 @@ export default function LiveQaProductionSubmit({ draft, valid, onFillQaSample }:
           is_urgent: draft.isUrgent,
           version_label: draft.versionLabel,
           requested_quantity: draft.requestedQuantity,
+          incoming_material_quantity: draft.incomingMaterialQuantity,
           current_batch_quantity: draft.currentBatchQuantity,
           planned_ship_date: draft.plannedShipDate,
           split_delivery: draft.splitDelivery,

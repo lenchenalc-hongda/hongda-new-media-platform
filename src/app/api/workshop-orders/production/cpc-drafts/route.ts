@@ -19,6 +19,7 @@ const draftSchema = z.object({
   productName: z.string().trim().min(1).max(200),
   productMaterial: z.string().trim().min(1).max(200),
   requestedQuantity: z.number().int().positive(),
+  incomingMaterialQuantity: z.number().int().nonnegative(),
   currentBatchQuantity: z.number().int().positive(),
   priority,
   versionLabel: z.string().regex(/^V[1-9][0-9]{0,20}$/),
@@ -33,7 +34,7 @@ const draftSchema = z.object({
   labelMarkingRule: z.string().max(2000).nullable(),
   isUrgent: z.boolean(),
   splitDelivery: z.boolean(),
-}).strict().refine(v => v.currentBatchQuantity <= v.requestedQuantity,
+}).strict().refine(v => v.currentBatchQuantity === v.requestedQuantity,
   { message: 'QUANTITY_INVALID' });
 
 function answer(status: number, code: string, data: unknown = null) {
@@ -161,6 +162,7 @@ export async function POST(req: NextRequest) {
       is_urgent: parsed.isUrgent,
       version_label: parsed.versionLabel,
       requested_quantity: parsed.requestedQuantity,
+      incoming_material_quantity: parsed.incomingMaterialQuantity,
       current_batch_quantity: parsed.currentBatchQuantity,
       planned_ship_date: parsed.plannedShipDate,
       split_delivery: parsed.splitDelivery,
@@ -176,7 +178,7 @@ export async function POST(req: NextRequest) {
     };
     const matchExisting = async () => {
       const existing = await client.from('wos_production_orders')
-        .select('id,organization_id,customer_id,customer_name_snapshot,project_id,project_name_snapshot,order_number,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,workflow_status,version,product_name,product_material,requested_quantity,current_batch_quantity,priority,is_urgent,version_label,planned_ship_date,split_delivery,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule')
+        .select('id,organization_id,customer_id,customer_name_snapshot,project_id,project_name_snapshot,order_number,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,workflow_status,version,product_name,product_material,requested_quantity,incoming_material_quantity,current_batch_quantity,priority,is_urgent,version_label,planned_ship_date,split_delivery,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule')
         .eq('organization_id', actor.org_id)
         .eq('order_number', parsed.orderNumber).maybeSingle();
       if (existing.error) return answer(503, 'QA_DRAFT_READ_UNAVAILABLE');
@@ -191,6 +193,8 @@ export async function POST(req: NextRequest) {
         || row.product_name !== expected.product_name
         || row.product_material !== expected.product_material
         || row.requested_quantity !== expected.requested_quantity
+        || row.incoming_material_quantity
+          !== expected.incoming_material_quantity
         || row.current_batch_quantity !== expected.current_batch_quantity
         || row.priority !== expected.priority
         || row.is_urgent !== expected.is_urgent
@@ -244,6 +248,7 @@ const revisionPatchSchema = z.object({
   productName: z.string().trim().min(1).max(200),
   productMaterial: z.string().trim().min(1).max(200),
   requestedQuantity: z.number().int().positive().max(2147483647),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
   currentBatchQuantity: z.number().int().positive().max(2147483647),
   plannedShipDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   priority,

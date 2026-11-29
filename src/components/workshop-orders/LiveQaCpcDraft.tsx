@@ -115,6 +115,7 @@ export default function LiveQaCpcDraft({
           productName: draft.productName,
           productMaterial: draft.productMaterial,
           requestedQuantity: draft.requestedQuantity,
+          incomingMaterialQuantity: draft.incomingMaterialQuantity,
           currentBatchQuantity: draft.currentBatchQuantity,
           priority: draft.priority,
           versionLabel: draft.versionLabel,
@@ -165,7 +166,8 @@ export default function LiveQaCpcDraft({
       return;
     }
     const allowed = [
-      'productName','productMaterial','requestedQuantity','currentBatchQuantity',
+      'productName','productMaterial','requestedQuantity',
+      'incomingMaterialQuantity','currentBatchQuantity',
       'plannedShipDate','priority','isUrgent','splitDelivery',
       'surfaceTreatment','patternScope','seamTolerance','positionReference',
       'customerAcceptanceStandard','packagingMethod','cartonQuantity','labelMarkingRule',

@@ -7,6 +7,7 @@ import ProductionOfficeWorkflow from './ProductionOfficeWorkflow';
 import ProductionManufacturingSelector, {
   type ManufacturingBindingChange,
 } from './ProductionManufacturingSelector';
+import ProductionSpareRateNotice from './ProductionSpareRateNotice';
 import {
   PRODUCTION_ORDER_ENTRY_SECTIONS,
   createEmptyProductionOrderDraft,
@@ -20,6 +21,9 @@ import {
   manufacturingSpecFormValues,
   type WosManufacturingProjectSelection,
 } from '../../lib/workshop-orders/manufacturing-projects';
+import {
+  calculateProductionSpareRate,
+} from '../../lib/workshop-orders/production-quantity';
 
 const inputClassName =
   'mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
@@ -52,6 +56,18 @@ export default function ProductionOrderForm({
     && manufacturingSelection.customerName === validation.normalized.customerName
     && manufacturingSelection.projectName === validation.normalized.projectName
     && manufacturingSelection.variantName === validation.normalized.productName;
+  const liveOrderQuantity = /^[1-9]\d*$/.test(draft.requestedQuantity.trim())
+    ? Number(draft.requestedQuantity)
+    : null;
+  const liveIncomingQuantity = /^(0|[1-9]\d*)$/.test(
+    draft.incomingMaterialQuantity.trim(),
+  )
+    ? Number(draft.incomingMaterialQuantity)
+    : null;
+  const spareRate = calculateProductionSpareRate(
+    liveOrderQuantity,
+    liveIncomingQuantity,
+  );
 
   function updateFieldValue(
     key: ProductionOrderEntryFieldKey,
@@ -244,7 +260,9 @@ export default function ProductionOrderForm({
             name={field.key}
             type={field.kind === 'number' ? 'number' : field.kind === 'date' ? 'date' : 'text'}
             inputMode={field.kind === 'number' ? 'numeric' : undefined}
-            min={field.kind === 'number' ? 1 : undefined}
+            min={field.kind === 'number'
+              ? field.key === 'incomingMaterialQuantity' ? 0 : 1
+              : undefined}
             step={field.kind === 'number' ? 1 : undefined}
             value={String(value)}
             placeholder={field.placeholder}
@@ -360,6 +378,11 @@ export default function ProductionOrderForm({
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {section.fields.map((field) => renderField(field))}
           </div>
+          {section.id === 'quantity-delivery' && (
+            <div className="mt-4">
+              <ProductionSpareRateNotice result={spareRate} />
+            </div>
+          )}
         </section>
       ))}
 
@@ -394,6 +417,7 @@ export default function ProductionOrderForm({
               priority: 'MEDIUM',
               versionLabel: 'V1',
               requestedQuantity: '100',
+              incomingMaterialQuantity: '104',
               currentBatchQuantity: '100',
               plannedShipDate: plannedDate,
               productMaterial: 'PP plastic',

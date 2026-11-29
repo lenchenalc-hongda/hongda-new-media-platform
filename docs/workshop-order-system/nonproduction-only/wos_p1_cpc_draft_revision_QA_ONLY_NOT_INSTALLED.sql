@@ -60,7 +60,8 @@ DECLARE
   v_prior public.wos_qa_draft_revisions%ROWTYPE;
   v_fingerprint text;
   v_allowed text[] := ARRAY[
-    'productName','productMaterial','requestedQuantity','currentBatchQuantity',
+    'productName','productMaterial','requestedQuantity',
+    'incomingMaterialQuantity','currentBatchQuantity',
     'plannedShipDate','priority','isUrgent','splitDelivery','surfaceTreatment',
     'patternScope','seamTolerance','positionReference',
     'customerAcceptanceStandard','packagingMethod','cartonQuantity',
@@ -69,6 +70,7 @@ DECLARE
   v_key text;
   v_value text;
   v_quantity integer;
+  v_incoming integer;
   v_batch integer;
 BEGIN
   IF auth.uid() IS NULL OR p_order_id IS NULL OR p_request_id IS NULL
@@ -97,9 +99,13 @@ BEGIN
     IF v_key IN ('isUrgent','splitDelivery') THEN
       IF jsonb_typeof(p_patch->v_key)<>'boolean' THEN
         RAISE EXCEPTION 'BOOLEAN_REQUIRED' USING ERRCODE='22023'; END IF;
-    ELSIF v_key IN ('requestedQuantity','currentBatchQuantity','cartonQuantity') THEN
+    ELSIF v_key IN ('requestedQuantity','incomingMaterialQuantity',
+      'currentBatchQuantity','cartonQuantity') THEN
       IF jsonb_typeof(p_patch->v_key)<>'number'
-        OR (p_patch->>v_key) !~ '^[1-9][0-9]{0,9}$'
+        OR (v_key='incomingMaterialQuantity'
+          AND (p_patch->>v_key) !~ '^[0-9]{1,10}$')
+        OR (v_key<>'incomingMaterialQuantity'
+          AND (p_patch->>v_key) !~ '^[1-9][0-9]{0,9}$')
         OR (p_patch->>v_key)::numeric > 2147483647 THEN
         RAISE EXCEPTION 'POSITIVE_INTEGER_REQUIRED' USING ERRCODE='22023';
       END IF;
@@ -156,15 +162,20 @@ BEGIN
 
   v_quantity := CASE WHEN p_patch?'requestedQuantity'
     THEN (p_patch->>'requestedQuantity')::integer ELSE v_order.requested_quantity END;
+  v_incoming := CASE WHEN p_patch?'incomingMaterialQuantity'
+    THEN (p_patch->>'incomingMaterialQuantity')::integer
+    ELSE v_order.incoming_material_quantity END;
   v_batch := CASE WHEN p_patch?'currentBatchQuantity'
-    THEN (p_patch->>'currentBatchQuantity')::integer ELSE v_order.current_batch_quantity END;
-  IF v_batch>v_quantity THEN
-    RAISE EXCEPTION 'BATCH_EXCEEDS_ORDER' USING ERRCODE='22023'; END IF;
+    THEN (p_patch->>'currentBatchQuantity')::integer ELSE v_quantity END;
+  IF (v_incoming IS NOT NULL AND v_incoming<0)
+      OR v_batch<1 OR v_batch<>v_quantity THEN
+    RAISE EXCEPTION 'SINGLE_BATCH_OR_INCOMING_INVALID' USING ERRCODE='22023'; END IF;
 
   UPDATE public.wos_production_orders SET
     product_name = CASE WHEN p_patch?'productName' THEN btrim(p_patch->>'productName') ELSE product_name END,
     product_material = CASE WHEN p_patch?'productMaterial' THEN btrim(p_patch->>'productMaterial') ELSE product_material END,
     requested_quantity = v_quantity,
+    incoming_material_quantity = v_incoming,
     current_batch_quantity = v_batch,
     planned_ship_date = CASE WHEN p_patch?'plannedShipDate' THEN (p_patch->>'plannedShipDate')::date ELSE planned_ship_date END,
     priority = CASE WHEN p_patch?'priority' THEN p_patch->>'priority' ELSE priority END,

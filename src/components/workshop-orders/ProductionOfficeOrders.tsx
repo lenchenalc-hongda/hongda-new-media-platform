@@ -21,8 +21,10 @@ import {
   didWosVerifiedImageHashesChange,
 } from '@/lib/workshop-orders/office-business-version';
 import { createClient } from '@/lib/supabase/client';
+import { calculateProductionSpareRate } from '@/lib/workshop-orders/production-quantity';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
+import ProductionSpareRateNotice from './ProductionSpareRateNotice';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
 
@@ -40,6 +42,7 @@ interface OfficeOrder {
   readonly pattern_scope: string | null;
   readonly seam_tolerance: string | null;
   readonly requested_quantity: number;
+  readonly incoming_material_quantity: number | null;
   readonly current_batch_quantity: number;
   readonly customer_acceptance_standard: string | null;
   readonly position_reference: string | null;
@@ -102,6 +105,7 @@ type PatchField =
   | 'productName'
   | 'productMaterial'
   | 'requestedQuantity'
+  | 'incomingMaterialQuantity'
   | 'currentBatchQuantity'
   | 'priority'
   | 'isUrgent'
@@ -126,8 +130,8 @@ const correctionFields: readonly {
 }[] = [
   { key: 'productName', label: '产品名称' },
   { key: 'productMaterial', label: '产品材质' },
-  { key: 'requestedQuantity', label: '订单总数量', kind: 'number' },
-  { key: 'currentBatchQuantity', label: '本批生产数量', kind: 'number' },
+  { key: 'requestedQuantity', label: '订单数量', kind: 'number' },
+  { key: 'incomingMaterialQuantity', label: '来料数量', kind: 'number' },
   {
     key: 'priority',
     label: '优先级',
@@ -168,6 +172,9 @@ function valuesFor(order: OfficeOrder): Record<PatchField, string> {
     productName: order.product_name,
     productMaterial: order.product_material,
     requestedQuantity: String(order.requested_quantity),
+    incomingMaterialQuantity: order.incoming_material_quantity === null
+      ? ''
+      : String(order.incoming_material_quantity),
     currentBatchQuantity: String(order.current_batch_quantity),
     priority: order.priority,
     isUrgent: String(order.is_urgent),
@@ -312,6 +319,18 @@ function CorrectionEditor({
     images,
     order.version_label,
   ).ready;
+  const liveOrderQuantity = /^[1-9]\d*$/.test(values.requestedQuantity.trim())
+    ? Number(values.requestedQuantity)
+    : null;
+  const liveIncomingQuantity = /^(0|[1-9]\d*)$/.test(
+    values.incomingMaterialQuantity.trim(),
+  )
+    ? Number(values.incomingMaterialQuantity)
+    : null;
+  const spareRate = calculateProductionSpareRate(
+    liveOrderQuantity,
+    liveIncomingQuantity,
+  );
 
   async function submit(action: 'SAVE_CORRECTION' | 'RESUBMIT_ORDER'): Promise<void> {
     if (busy || !writeEnabled) return;
@@ -320,6 +339,10 @@ function CorrectionEditor({
     for (const field of correctionFields) {
       const next = values[field.key].trim();
       if (next !== before[field.key]) {
+        if (field.kind === 'number' && next === '') {
+          setMessage(`${field.label}不能为空。`);
+          return;
+        }
         patch[field.key] = field.kind === 'number'
           ? Number(next)
           : field.kind === 'checkbox' ? next === 'true' : next;
@@ -524,7 +547,9 @@ function CorrectionEditor({
                 type={field.kind === 'number'
                   ? 'number'
                   : field.kind === 'date' ? 'date' : 'text'}
-                min={field.kind === 'number' ? 1 : undefined}
+                min={field.kind === 'number'
+                  ? field.key === 'incomingMaterialQuantity' ? 0 : 1
+                  : undefined}
                 step={field.kind === 'number' ? 1 : undefined}
                 value={values[field.key]}
                 disabled={busy || !writeEnabled}
@@ -538,6 +563,7 @@ function CorrectionEditor({
           </label>
         ))}
       </div>
+      <ProductionSpareRateNotice result={spareRate} />
       <div className="rounded-md border border-blue-200 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-950">更换当前图稿（可选）</p>
         <p className="mt-1 text-xs text-blue-900">
@@ -779,6 +805,10 @@ export default function ProductionOfficeOrders() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
+          const spareRate = calculateProductionSpareRate(
+            order.requested_quantity,
+            order.incoming_material_quantity,
+          );
           return (
             <article key={key} className="rounded-md border border-gray-200 p-3 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -789,6 +819,23 @@ export default function ProductionOfficeOrders() {
                   <p className="mt-1 text-gray-600">
                     {order.customer_name_snapshot} · {order.version_label} / v{order.version}
                   </p>
+                  <p className="mt-1 text-gray-600">
+                    订单 {order.requested_quantity} 件 ·
+                    {' '}来料 {order.incoming_material_quantity === null
+                      ? '历史订单未记录来料数量'
+                      : `${order.incoming_material_quantity} 件`}
+                  </p>
+                  {spareRate && (
+                    <p className={`mt-1 font-medium ${
+                      spareRate.status === 'NORMAL'
+                        ? 'text-emerald-700'
+                        : spareRate.status === 'WARNING'
+                          ? 'text-yellow-800'
+                          : 'text-red-700'
+                    }`}>
+                      额外备品率 {spareRate.ratePercent}%
+                    </p>
+                  )}
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
                   {order.workflow_status}

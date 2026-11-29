@@ -56,6 +56,7 @@ export const wosV1CreateOrderPayloadSchema = z.object({
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
   isUrgent: z.boolean().optional(),
   requestedQuantity: z.number().int().positive().max(2147483647),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
   currentBatchQuantity: z.number().int().positive().max(2147483647),
   plannedShipDate: z.string().date().optional(),
   splitDelivery: z.literal(false).optional(),
@@ -103,12 +104,20 @@ export const wosV1CreateOrderPayloadSchema = z.object({
       message: 'BATCH_EXCEEDS_ORDER',
     });
   }
+  if (payload.currentBatchQuantity !== payload.requestedQuantity) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['currentBatchQuantity'],
+      message: 'SINGLE_BATCH_MUST_EQUAL_ORDER_QUANTITY',
+    });
+  }
 });
 
 const correctionPatch = z.object({
   productName: z.string().trim().min(1).max(300).optional(),
   productMaterial: z.string().trim().min(1).max(200).optional(),
   requestedQuantity: z.number().int().positive().max(2147483647).optional(),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647).optional(),
   currentBatchQuantity: z.number().int().positive().max(2147483647).optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   isUrgent: z.boolean().optional(),

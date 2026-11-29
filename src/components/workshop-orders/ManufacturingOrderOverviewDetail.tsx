@@ -98,7 +98,7 @@ export default function ManufacturingOrderOverviewDetail({
           <div className="rounded-md bg-gray-50 p-3">
             <dt className="text-gray-500">批次 / 总量</dt>
             <dd className="mt-1 font-semibold text-gray-900">
-              {order.currentBatchQuantity} / {order.requestedQuantity}
+              {order.requestedQuantity} / {order.incomingMaterialQuantity ?? '历史未记录'}
             </dd>
           </div>
           <div className="rounded-md bg-gray-50 p-3">

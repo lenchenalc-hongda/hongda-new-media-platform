@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import {
   fetchManufacturingProject,
+  wosManufacturingStatusLabel,
   type WosManufacturingProjectDetail,
 } from '@/lib/workshop-orders/manufacturing-projects';
 import { useCurrentUserRole } from '@/components/layout/RoleProvider';
@@ -77,7 +78,7 @@ export default function ManufacturingProjectDetailView({
               {project.projectCode ?? '无项目编码'}
               {project.processingType ? ` · ${project.processingType}` : ''}
               {' · '}
-              {project.status}
+              {wosManufacturingStatusLabel(project.status)}
             </p>
           </div>
           <Link
@@ -126,7 +127,8 @@ export default function ManufacturingProjectDetailView({
                 <div>
                   <h4 className="text-sm font-semibold text-gray-950">{variant.productName}</h4>
                   <p className="mt-1 text-xs text-gray-500">
-                    {variant.skuCode ?? '无 SKU'} · {variant.status} · 历史订单 {variant.orderCount}
+                    {variant.skuCode ?? '无 SKU'} · {wosManufacturingStatusLabel(variant.status)}
+                    {' '}· 历史订单 {variant.orderCount}
                   </p>
                 </div>
                 {canWrite && variant.currentSpec && project.status === 'CONFIRMED'
@@ -186,7 +188,9 @@ export default function ManufacturingProjectDetailView({
                     <td className="px-2 py-2">{order.productName}</td>
                     <td className="px-2 py-2">{order.workflowStatus}</td>
                     <td className="px-2 py-2">{order.versionLabel} / {order.version}</td>
-                    <td className="px-2 py-2">{order.currentBatchQuantity} / {order.requestedQuantity}</td>
+                    <td className="px-2 py-2">
+                      {order.requestedQuantity} / {order.incomingMaterialQuantity ?? '历史未记录'}
+                    </td>
                     <td className="px-2 py-2">
                       {dateTime(order.createdAt)}
                       <span className="block text-gray-500">{dateTime(order.submittedAt)}</span>
@@ -215,7 +219,9 @@ export default function ManufacturingProjectDetailView({
                   </div>
                   <div>
                     <dt className="text-gray-500">批次 / 总量</dt>
-                    <dd className="font-medium">{order.currentBatchQuantity} / {order.requestedQuantity}</dd>
+                    <dd className="font-medium">
+                      {order.requestedQuantity} / {order.incomingMaterialQuantity ?? '历史未记录'}
+                    </dd>
                   </div>
                   <div className="col-span-2">
                     <dt className="text-gray-500">下单 / 提交</dt>
@@ -240,7 +246,9 @@ export default function ManufacturingProjectDetailView({
               {detail.specRevisions.map(spec => (
                 <div key={spec.id} className="rounded-md border border-gray-200 p-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold">V{spec.revisionNumber} · {spec.status}</span>
+                    <span className="font-semibold">
+                      V{spec.revisionNumber} · {wosManufacturingStatusLabel(spec.status)}
+                    </span>
                     <span className="text-gray-500">{dateTime(spec.createdAt)}</span>
                   </div>
                   <p className="mt-1 text-gray-700">{spec.changeReason}</p>

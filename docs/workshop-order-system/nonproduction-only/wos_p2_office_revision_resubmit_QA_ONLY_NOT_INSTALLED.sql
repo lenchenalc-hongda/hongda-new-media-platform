@@ -82,6 +82,7 @@ DECLARE
   v_key text;
   v_fingerprint text;
   v_qty integer;
+  v_incoming integer;
   v_batch integer;
   v_state text;
   v_result jsonb;
@@ -121,13 +122,18 @@ BEGIN
   -- MUST advance so prior signed image / visual baseline cannot authorize it.
   FOR v_key IN SELECT pg_catalog.jsonb_object_keys(p_patch) LOOP
     IF v_key NOT IN ('productName','productMaterial','requestedQuantity',
-        'currentBatchQuantity','customerAcceptanceStandard','positionReference')
+        'incomingMaterialQuantity','currentBatchQuantity',
+        'customerAcceptanceStandard','positionReference')
     THEN RAISE EXCEPTION 'FIELD_NOT_ALLOWED' USING ERRCODE='42501'; END IF;
     IF (p_patch->v_key)='null'::jsonb THEN
       RAISE EXCEPTION 'NULL_FIELD_DENIED' USING ERRCODE='22023'; END IF;
-    IF v_key IN ('requestedQuantity','currentBatchQuantity') THEN
+    IF v_key IN ('requestedQuantity','incomingMaterialQuantity',
+        'currentBatchQuantity') THEN
       IF pg_catalog.jsonb_typeof(p_patch->v_key)<>'number'
-         OR (p_patch->>v_key) !~ '^[1-9][0-9]{0,9}$'
+         OR (v_key='incomingMaterialQuantity'
+           AND (p_patch->>v_key) !~ '^[0-9]{1,10}$')
+         OR (v_key<>'incomingMaterialQuantity'
+           AND (p_patch->>v_key) !~ '^[1-9][0-9]{0,9}$')
          OR (p_patch->>v_key)::numeric>2147483647
       THEN RAISE EXCEPTION 'POSITIVE_INTEGER_REQUIRED' USING ERRCODE='22023'; END IF;
     ELSE
@@ -205,10 +211,14 @@ BEGIN
     USING ERRCODE='PT409'; END IF;
   v_qty:=CASE WHEN p_patch?'requestedQuantity' THEN
     (p_patch->>'requestedQuantity')::integer ELSE v_order.requested_quantity END;
+  v_incoming:=CASE WHEN p_patch?'incomingMaterialQuantity' THEN
+    (p_patch->>'incomingMaterialQuantity')::integer
+    ELSE v_order.incoming_material_quantity END;
   v_batch:=CASE WHEN p_patch?'currentBatchQuantity' THEN
-    (p_patch->>'currentBatchQuantity')::integer ELSE v_order.current_batch_quantity END;
-  IF v_qty<1 OR v_batch<1 OR v_batch>v_qty THEN
-    RAISE EXCEPTION 'BATCH_EXCEEDS_ORDER' USING ERRCODE='22023'; END IF;
+    (p_patch->>'currentBatchQuantity')::integer ELSE v_qty END;
+  IF v_qty<1 OR (v_incoming IS NOT NULL AND v_incoming<0)
+      OR v_batch<1 OR v_batch<>v_qty THEN
+    RAISE EXCEPTION 'SINGLE_BATCH_OR_INCOMING_INVALID' USING ERRCODE='22023'; END IF;
 
   v_state:=CASE WHEN p_action='SAVE_CORRECTION'
     THEN 'NEEDS_INFORMATION' ELSE 'WORKSHOP_REVIEW' END;
@@ -217,7 +227,9 @@ BEGIN
       pg_catalog.btrim(p_patch->>'productName') ELSE product_name END,
     product_material=CASE WHEN p_patch?'productMaterial' THEN
       pg_catalog.btrim(p_patch->>'productMaterial') ELSE product_material END,
-    requested_quantity=v_qty,current_batch_quantity=v_batch,
+    requested_quantity=v_qty,
+    incoming_material_quantity=v_incoming,
+    current_batch_quantity=v_batch,
     customer_acceptance_standard=CASE WHEN p_patch?'customerAcceptanceStandard'
       THEN pg_catalog.btrim(p_patch->>'customerAcceptanceStandard')
       ELSE customer_acceptance_standard END,
@@ -248,6 +260,7 @@ BEGIN
       'productName',v_order.product_name,
       'productMaterial',v_order.product_material,
       'requestedQuantity',v_order.requested_quantity,
+      'incomingMaterialQuantity',v_order.incoming_material_quantity,
       'currentBatchQuantity',v_order.current_batch_quantity,
       'customerAcceptanceStandard',v_order.customer_acceptance_standard,
       'positionReference',v_order.position_reference),
@@ -256,6 +269,7 @@ BEGIN
       'productName',v_after.product_name,
       'productMaterial',v_after.product_material,
       'requestedQuantity',v_after.requested_quantity,
+      'incomingMaterialQuantity',v_after.incoming_material_quantity,
       'currentBatchQuantity',v_after.current_batch_quantity,
       'customerAcceptanceStandard',v_after.customer_acceptance_standard,
       'positionReference',v_after.position_reference),

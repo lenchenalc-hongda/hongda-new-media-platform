@@ -21,6 +21,7 @@ files=(
   supabase/migrations/20261129133000_wos_worker_role_catalog.sql
   supabase/migrations/20261129170000_wos_manufacturing_project_library.sql
   supabase/migrations/20261129193000_wos_v1_auto_order_business_version.sql
+  supabase/migrations/20261129200000_wos_v1_incoming_material_and_spec_ux.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ACTIVATION_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_DEACTIVATE_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ROLLBACK_NOT_AUTHORIZED.sql
@@ -55,8 +56,11 @@ files=(
   docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKER_ROLE_CATALOG_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_AUTO_ORDER_BUSINESS_VERSION_ROLLBACK_NOT_AUTHORIZED.sql
+  docs/workshop-order-system/production-readiness/sql/WOS_V1_INCOMING_MATERIAL_AND_SPEC_UX_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_ROLLBACK_NOT_AUTHORIZED.sql
+  docs/workshop-order-system/nonproduction-only/wos_p2_office_revision_resubmit_QA_ONLY_NOT_INSTALLED.sql
+  docs/workshop-order-system/nonproduction-only/wos_p1_cpc_draft_revision_QA_ONLY_NOT_INSTALLED.sql
   src/app/api/workshop-orders/v1/route.ts
   src/app/api/workshop-orders/v1-qa/route.ts
   src/app/api/workshop-orders/v1-qa/m2/route.ts
@@ -65,6 +69,8 @@ files=(
   src/app/api/workshop-orders/v1-qa/assignment/route.ts
   src/app/api/workshop-orders/v1/cpc-options/route.ts
   src/app/api/workshop-orders/v1/manufacturing-projects/route.ts
+  src/app/api/workshop-orders/p2/returns/route.ts
+  src/app/api/workshop-orders/production/cpc-drafts/route.ts
   src/app/workshop-orders/inbox/page.tsx
   src/app/workshop-orders/production/new/page.tsx
   src/app/workshop-orders/production/projects/page.tsx
@@ -73,10 +79,12 @@ files=(
   src/components/layout/AppLayout.tsx
   src/components/layout/Sidebar.tsx
   src/components/workshop-orders/ProductionOfficeOrders.tsx
+  src/components/workshop-orders/LiveQaReturnedOrders.tsx
   src/components/workshop-orders/ProductionM2Workbench.tsx
   src/components/workshop-orders/ProductionAssignmentPanel.tsx
   src/components/workshop-orders/ProductionOfficeWorkflow.tsx
   src/components/workshop-orders/ProductionOrderForm.tsx
+  src/components/workshop-orders/ProductionSpareRateNotice.tsx
   src/components/workshop-orders/ProductionManufacturingSelector.tsx
   src/components/workshop-orders/ManufacturingProjectLibrary.tsx
   src/components/workshop-orders/ManufacturingProjectDetailView.tsx
@@ -86,6 +94,7 @@ files=(
   src/lib/workshop-orders/production-app-contract.ts
   src/lib/workshop-orders/production-app-handler.ts
   src/lib/workshop-orders/production-app-server.ts
+  src/lib/workshop-orders/production-quantity.ts
   src/lib/workshop-orders/office-business-version.ts
   src/lib/workshop-orders/manufacturing-projects.ts
   src/lib/workshop-orders/production-m2-client.ts
@@ -105,9 +114,13 @@ files=(
   supabase/functions/wos-v1-verify-image/index.ts
   tests/unit/workshop-order-production-app-contract.test.ts
   tests/unit/workshop-order-auto-business-version.test.ts
+  tests/unit/wos-v1-production-quantity-template-ux.test.ts
   tests/unit/workshop-order-cpc-search.test.ts
   tests/unit/workshop-order-manufacturing-projects.test.ts
+  tests/unit/workshop-order-order-lifecycle-ui.test.ts
+  tests/unit/workshop-order-p1-qa-revision-sql-contract.test.ts
   tests/unit/workshop-order-production-app-http.test.ts
+  tests/unit/workshop-order-p2-office-revision-contract.test.ts
   tests/unit/workshop-order-production-current-proof-renewal.test.ts
   tests/unit/workshop-order-production-edge-core.test.ts
   tests/unit/workshop-order-production-m2-contract.test.ts
@@ -143,6 +156,7 @@ files=(
   tests/sql/run-wos-v1-worker-roles-pg17.sh
   tests/sql/run-wos-v1-manufacturing-project-library-pg17.sh
   tests/sql/run-wos-v1-auto-order-business-version-pg17.sh
+  tests/sql/run-wos-v1-incoming-material-spec-ux-pg17.sh
   tests/sql/wos-v1-workshop-assignment-pg17-assertions.sql
   tests/sql/wos-v1-worker-roles-pg17-assertions.sql
   tests/sql/wos-v1-manufacturing-project-library-pg17-assertions.sql
@@ -150,6 +164,11 @@ files=(
   tests/sql/wos-v1-manufacturing-project-spec-concurrent-b.sql
   tests/sql/wos-v1-auto-order-business-version-pg17-assertions.sql
   tests/sql/wos-v1-auto-order-concurrent.sql
+  tests/sql/wos-v1-incoming-material-create-concurrent.sql
+  tests/sql/wos-v1-incoming-material-spec-concurrent-a.sql
+  tests/sql/wos-v1-incoming-material-spec-concurrent-b.sql
+  tests/sql/wos-v1-incoming-material-spec-same-request.sql
+  tests/sql/wos-v1-incoming-material-spec-ux-pg17-assertions.sql
   tests/sql/wos-v1-rc04-storage-api-smoke.mjs
   tests/sql/wos-v1-uat006-continuity-pg17.sql
   tests/sql/wos-v1-uat006-resume-pg17.sql
@@ -206,6 +225,13 @@ files=(
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_SOURCE_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_AUTO_ORDER_BUSINESS_VERSION_INDEPENDENT_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_PR295_QA_UAT_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_QUANTITY_TEMPLATE_UX_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-normal-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-warning-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-critical-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-shortfall-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-warning-390.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-shortfall-360.png
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md

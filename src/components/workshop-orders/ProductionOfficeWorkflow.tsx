@@ -104,6 +104,7 @@ function draftMatchesOrder(
     && row.priority === draft.priority
     && row.is_urgent === draft.isUrgent
     && row.requested_quantity === draft.requestedQuantity
+    && row.incoming_material_quantity === draft.incomingMaterialQuantity
     && row.current_batch_quantity === draft.currentBatchQuantity
     && nullable(row.planned_ship_date) === nullable(draft.plannedShipDate)
     && row.split_delivery === draft.splitDelivery
@@ -190,8 +191,10 @@ export default function ProductionOfficeWorkflow({
     setMessage('');
     const priority = draft.priority;
     const requestedQuantity = draft.requestedQuantity;
+    const incomingMaterialQuantity = draft.incomingMaterialQuantity;
     const currentBatchQuantity = draft.currentBatchQuantity;
-    if (!valid || !priority || !requestedQuantity || !currentBatchQuantity) {
+    if (!valid || !priority || !requestedQuantity
+      || incomingMaterialQuantity === null || !currentBatchQuantity) {
       setMessage('请先完成生产订单必填资料检查。');
       return;
     }
@@ -385,6 +388,7 @@ export default function ProductionOfficeWorkflow({
               priority,
               isUrgent: draft.isUrgent,
               requestedQuantity,
+              incomingMaterialQuantity,
               currentBatchQuantity,
               plannedShipDate: draft.plannedShipDate ?? undefined,
               splitDelivery: draft.splitDelivery,

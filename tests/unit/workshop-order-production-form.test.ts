@@ -30,10 +30,11 @@ function completeDraft(
     isUrgent: true,
     versionLabel: 'V3',
     requestedQuantity: '12000',
-    currentBatchQuantity: '6000',
+    incomingMaterialQuantity: '12360',
+    currentBatchQuantity: '12000',
     plannedShipDate: '2026-11-15',
-    splitDelivery: true,
-    followUpBatchPlan: '第二批 6000 只，2026-11-30 出货',
+    splitDelivery: false,
+    followUpBatchPlan: '',
     productMaterial: '食品级 PP',
     surfaceTreatment: '外表面哑光',
     patternScope: 'FULL',
@@ -59,6 +60,7 @@ const expectedKeys = [
   'isUrgent',
   'versionLabel',
   'requestedQuantity',
+  'incomingMaterialQuantity',
   'currentBatchQuantity',
   'plannedShipDate',
   'splitDelivery',
@@ -137,7 +139,8 @@ assert.equal(complete.completedRequiredCount, complete.requiredFieldCount);
 assert.deepEqual(complete.fieldErrors, {});
 assert.deepEqual(complete.missingRequired, []);
 assert.equal(complete.normalized.requestedQuantity, 12000);
-assert.equal(complete.normalized.currentBatchQuantity, 6000);
+assert.equal(complete.normalized.incomingMaterialQuantity, 12360);
+assert.equal(complete.normalized.currentBatchQuantity, 12000);
 assert.equal(complete.normalized.cartonQuantity, 48);
 assert.equal(complete.normalized.priority, 'HIGH');
 assert.equal(complete.normalized.patternScope, 'FULL');
@@ -150,7 +153,7 @@ assert.equal(
   true,
   'formal identity and business version are assigned by the database',
 );
-assert.equal(complete.normalized.splitDelivery, true);
+assert.equal(complete.normalized.splitDelivery, false);
 assert.equal(
   complete.normalized.customerAcceptanceStandard,
   '按 V3 签样验收，色差 ΔE ≤ 2.0，无露底、无重影',
@@ -167,31 +170,21 @@ assert(withoutBatch.missingRequired.includes('customerName'));
 assert.equal(withoutBatch.fieldErrors.customerName, '请填写客户名称');
 assert(withoutBatch.completenessPercent < 100);
 
-const overBatch = validateProductionOrderDraft(
-  completeDraft({ currentBatchQuantity: '12001' }),
-);
-assert.equal(overBatch.ok, false);
-assert.equal(
-  overBatch.fieldErrors.currentBatchQuantity,
-  '当前批次数量不能大于总生产数量',
-);
-assert(overBatch.completenessPercent < 100);
-
 const invalidQuantities = validateProductionOrderDraft(
   completeDraft({
     requestedQuantity: '0',
-    currentBatchQuantity: '2.5',
+    incomingMaterialQuantity: '-1',
     cartonQuantity: '0',
   }),
 );
 assert.equal(invalidQuantities.ok, false);
 assert.equal(
   invalidQuantities.fieldErrors.requestedQuantity,
-  '总生产数量必须是正整数',
+  '订单数量（件）必须是正整数',
 );
 assert.equal(
-  invalidQuantities.fieldErrors.currentBatchQuantity,
-  '当前批次数量必须是正整数',
+  invalidQuantities.fieldErrors.incomingMaterialQuantity,
+  '来料数量必须是非负整数',
 );
 assert.equal(invalidQuantities.fieldErrors.cartonQuantity, '装箱量必须是正整数');
 
@@ -214,10 +207,9 @@ const splitWithoutPlan = validateProductionOrderDraft(
   completeDraft({ splitDelivery: true, followUpBatchPlan: '' }),
 );
 assert.equal(splitWithoutPlan.ok, false);
-assert(splitWithoutPlan.missingRequired.includes('followUpBatchPlan'));
 assert.equal(
-  splitWithoutPlan.fieldErrors.followUpBatchPlan,
-  '选择分批交付后，请填写后续批次日期/数量',
+  splitWithoutPlan.fieldErrors.splitDelivery,
+  '当前正式流程暂不支持分批交付',
 );
 assert.equal(
   splitWithoutPlan.requiredFieldCount,
@@ -252,6 +244,7 @@ const schemaRecord = productionOrderCreateSchema.parse({
   isUrgent: normalized.isUrgent,
   versionLabel: normalized.versionLabel,
   requestedQuantity: normalized.requestedQuantity,
+  incomingMaterialQuantity: normalized.incomingMaterialQuantity,
   currentBatchQuantity: normalized.currentBatchQuantity,
   plannedShipDate: normalized.plannedShipDate,
   splitDelivery: normalized.splitDelivery,
@@ -271,7 +264,8 @@ const schemaRecord = productionOrderCreateSchema.parse({
 });
 assert.equal(schemaRecord.customerNameSnapshot, '宏达测试客户');
 assert.equal(schemaRecord.requestedQuantity, 12000);
-assert.equal(schemaRecord.currentBatchQuantity, 6000);
+assert.equal(schemaRecord.incomingMaterialQuantity, 12360);
+assert.equal(schemaRecord.currentBatchQuantity, 12000);
 assert.equal(schemaRecord.patternScope, 'FULL');
 
 assert.deepEqual(
