@@ -9,6 +9,9 @@ import {
   parseWosV1M2Capability,
   type WosV1M2Capability,
 } from '@/lib/workshop-orders/production-m2-client';
+import ProductionAssignmentPanel, {
+  WorkshopRosterManager,
+} from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
 
 interface OperatorOrder {
@@ -357,7 +360,9 @@ export default function ProductionWorkshopInbox() {
     <section className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-slate-300 bg-white p-4">
         <div>
-          <h2 className="text-sm font-semibold text-slate-950">正式车间 Inbox</h2>
+          <h2 className="text-sm font-semibold text-slate-950">
+            车间主管工作台 · 正式车间 Inbox
+          </h2>
           <p className="mt-1 text-xs leading-5 text-slate-700">
             从真实组织 RLS 与正式事务 RPC 读取订单；四类图片 Proof 未开放历史复验，因此保持 UNVERIFIED。
           </p>
@@ -367,6 +372,12 @@ export default function ProductionWorkshopInbox() {
           {loading ? '读取中...' : '刷新正式 Inbox'}
         </button>
       </header>
+      {!loading && (
+        <WorkshopRosterManager
+          writeEnabled={writeEnabled}
+          onChanged={() => { void refresh(); }}
+        />
+      )}
       {message && <p role="alert" className="rounded-md bg-red-50 p-3 text-xs text-red-800">{message}</p>}
       {!loading && !message && items.length === 0 && (
         <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-xs text-slate-600">
@@ -476,6 +487,12 @@ export default function ProductionWorkshopInbox() {
                       onSuccess={() => { void refresh(); }}
                     />
                   )}
+                  <ProductionAssignmentPanel
+                    order={order}
+                    surface="workshop"
+                    writeEnabled={writeEnabled}
+                    onChanged={() => { void refresh(); }}
+                  />
                   <OperatorActions
                     order={order}
                     detail={detail}

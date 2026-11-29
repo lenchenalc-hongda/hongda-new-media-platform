@@ -17,6 +17,7 @@ import {
   inspectWosOfficeCorrectionImages,
 } from '@/lib/workshop-orders/production-office-correction';
 import { createClient } from '@/lib/supabase/client';
+import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
@@ -555,6 +556,12 @@ export default function ProductionOfficeOrders() {
                     当前私有图片 Proof：{detail.currentPrivateProofState}；
                     当前图片记录 {detail.images.length} 条；canStart=false。
                   </p>
+                  <ProductionAssignmentPanel
+                    order={order}
+                    surface="office"
+                    writeEnabled={writeEnabled}
+                    onChanged={() => { void refresh(); }}
+                  />
                   {m2 && ['WAITING_MATERIAL', 'READINESS_CHECK'].includes(
                     order.workflow_status,
                   ) && (
