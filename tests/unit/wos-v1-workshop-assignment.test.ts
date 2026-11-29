@@ -28,6 +28,14 @@ const inbox = readFileSync(
   'src/components/workshop-orders/ProductionWorkshopInbox.tsx',
   'utf8',
 );
+const rosterPage = readFileSync(
+  'src/app/workshop-orders/workers/page.tsx',
+  'utf8',
+);
+const navigation = readFileSync(
+  'src/lib/constants/navigation.ts',
+  'utf8',
+);
 const office = readFileSync(
   'src/components/workshop-orders/ProductionOfficeOrders.tsx',
   'utf8',
@@ -178,9 +186,13 @@ assert(!migration.includes('UPDATE public.wos_v1_start_releases'));
 assert(!migration.includes('DROP TABLE'));
 assert(rollback.includes('DROP FUNCTION IF EXISTS'));
 assert(!rollback.includes('DROP TABLE'));
-assert(inbox.includes('WorkshopRosterManager'));
+assert(!inbox.includes('WorkshopRosterManager'));
 assert(inbox.includes('ProductionAssignmentPanel'));
 assert(inbox.includes('车间主管工作台'));
+assert(rosterPage.includes('WorkshopRosterManager'));
+assert(rosterPage.includes('车间人员管理'));
+assert(rosterPage.includes("['admin', 'manager', 'operator']"));
+assert(navigation.includes("'/workshop-orders/workers'"));
 assert(office.includes('ProductionAssignmentPanel'));
 assert(panel.includes('生产人员分派'));
 assert(panel.includes('查看分派历史'));
