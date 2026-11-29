@@ -26,6 +26,8 @@ export default function Sidebar() {
   const canAccessCustomerProjectTeam = useCanAccessCustomerProjectTeam();
   const canAccessCustomerProjectSettings = useCanAccessCustomerProjectSettings();
   const currentUserRole = useCurrentUserRole();
+  const workshopOnly = currentUserRole === 'operator';
+  const homePath = workshopOnly ? '/workshop-orders' : '/workspace-home';
 
   // Determine which portal is active based on current path
   const baseGroups = getVisiblePortalGroups({
@@ -120,7 +122,7 @@ export default function Sidebar() {
     setMobileOpen(false);
   };
 
-  const isHome = pathname === '/workspace-home';
+  const isHome = pathname === homePath;
   const portalColors: Record<string, string> = {
     media: 'border-l-blue-500 bg-blue-50 text-blue-700',
     official: 'border-l-emerald-500 bg-emerald-50 text-emerald-700',
@@ -149,7 +151,7 @@ export default function Sidebar() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <Link href="/workspace-home" className="flex min-w-0 items-center gap-2 no-underline">
+        <Link href={homePath} className="flex min-w-0 items-center gap-2 no-underline">
           <img src="/hongda-os-original-emblem.png" alt="" className="h-7 w-7 shrink-0 object-contain" width={28} height={28} />
           <span className="truncate text-sm font-bold text-gray-800">Hongda OS</span>
         </Link>
@@ -180,7 +182,7 @@ export default function Sidebar() {
         >
       {/* Brand */}
       <div className="flex items-center border-b border-gray-200 px-4 py-3">
-        <Link href="/workspace-home" onClick={closeMobileNav} className="flex items-center gap-2 no-underline">
+        <Link href={homePath} onClick={closeMobileNav} className="flex items-center gap-2 no-underline">
           <img src="/hongda-os-original-emblem.png" alt="宏达印业 Logo" className="w-7 h-7 object-contain shrink-0" width={28} height={28} />
           <div>
             <p className="text-sm font-bold text-gray-800 leading-tight">Hongda OS</p>
@@ -202,16 +204,19 @@ export default function Sidebar() {
 
       {/* Portal Groups */}
       <nav className="flex-1 overflow-y-auto py-1">
-        {/* Home link */}
-        <Link href="/workspace-home"
-          onClick={closeMobileNav}
-          className={cn('flex items-center gap-2 px-4 py-2 text-sm transition-colors no-underline mx-2 rounded-lg',
-            isHome ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50')}>
-          <span className="text-base">🏠</span>
-          <span>首页</span>
-        </Link>
+        {!workshopOnly && (
+          <>
+            <Link href={homePath}
+              onClick={closeMobileNav}
+              className={cn('flex items-center gap-2 px-4 py-2 text-sm transition-colors no-underline mx-2 rounded-lg',
+                isHome ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50')}>
+              <span className="text-base">🏠</span>
+              <span>首页</span>
+            </Link>
 
-        <div className="h-px bg-gray-100 mx-4 my-1" />
+            <div className="h-px bg-gray-100 mx-4 my-1" />
+          </>
+        )}
 
         {enabledGroups.map(portal => {
           const isActiveGroup = activePortal === portal.id;
@@ -278,7 +283,9 @@ export default function Sidebar() {
       <div className="px-4 py-2 border-t border-gray-200 text-[10px] text-gray-400 flex items-center justify-between">
         <span>宏达印业</span>
         <div className="flex items-center gap-2">
-          <Link href="/workspace-home" onClick={closeMobileNav} className="hover:text-blue-600 no-underline text-gray-400">首页</Link>
+          <Link href={homePath} onClick={closeMobileNav} className="hover:text-blue-600 no-underline text-gray-400">
+            {workshopOnly ? '车间总览' : '首页'}
+          </Link>
           <button
             type="button"
             onClick={async () => {

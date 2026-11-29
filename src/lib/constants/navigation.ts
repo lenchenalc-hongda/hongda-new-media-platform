@@ -229,6 +229,14 @@ export function getVisiblePortalGroups({
   workshopOrdersEnabled = process.env.NEXT_PUBLIC_FEATURE_WORKSHOP_ORDERS === 'true',
   currentRole = null,
 }: PortalVisibilityOptions): PortalGroup[] {
+  if (currentRole === 'operator') {
+    return workshopOrdersEnabled
+      ? PORTAL_GROUPS
+        .filter(group => group.id === 'workshop')
+        .map(group => ({ ...group, items: [...group.items] }))
+      : [];
+  }
+
   const groups = PORTAL_GROUPS.filter(group => {
     if (group.id === 'review') return projectReviewCenterEnabled;
     if (group.id === 'workshop') return workshopOrdersEnabled;
