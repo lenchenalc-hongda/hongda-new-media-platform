@@ -46,8 +46,11 @@ export const wosV1CreateOrderPayloadSchema = z.object({
   orderNumber: z.string().trim().min(1).max(80),
   customerId: uuid,
   customerNameSnapshot: z.string().trim().min(1).max(300),
-  projectId: uuid,
+  projectId: uuid.optional(),
   projectNameSnapshot: z.string().trim().min(1).max(300),
+  manufacturingProjectId: uuid.optional(),
+  manufacturingVariantId: uuid.optional(),
+  manufacturingSpecRevisionId: uuid.optional(),
   productName: z.string().trim().min(1).max(300),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
   isUrgent: z.boolean().optional(),
@@ -61,10 +64,37 @@ export const wosV1CreateOrderPayloadSchema = z.object({
   seamTolerance: z.string().trim().max(200).optional(),
   positionReference: z.string().trim().max(2000).optional(),
   customerAcceptanceStandard: z.string().trim().max(2000).optional(),
+  materialNotes: z.string().trim().max(2000).optional(),
+  filmSpecNotes: z.string().trim().max(2000).optional(),
+  fixtureNotes: z.string().trim().max(2000).optional(),
   packagingMethod: z.string().trim().max(300).optional(),
   cartonQuantity: z.number().int().positive().max(2147483647).optional(),
   labelMarkingRule: z.string().trim().max(1000).optional(),
 }).strict().superRefine((payload, ctx) => {
+  const manufacturingLink = Boolean(
+    payload.manufacturingProjectId && payload.manufacturingVariantId,
+  );
+  if (!manufacturingLink && !payload.projectId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['manufacturingProjectId'],
+      message: 'PRODUCTION_PROJECT_LINK_REQUIRED',
+    });
+  }
+  if (payload.manufacturingSpecRevisionId && !manufacturingLink) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['manufacturingSpecRevisionId'],
+      message: 'MANUFACTURING_VARIANT_REQUIRED',
+    });
+  }
+  if (manufacturingLink && payload.projectId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['projectId'],
+      message: 'AMBIGUOUS_PRODUCTION_PROJECT_LINK',
+    });
+  }
   if (payload.currentBatchQuantity > payload.requestedQuantity) {
     ctx.addIssue({
       code: 'custom',

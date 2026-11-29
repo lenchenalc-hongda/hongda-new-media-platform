@@ -40,6 +40,9 @@ function completeDraft(
     seamTolerance: '接缝限距 ≤ 1.0mm',
     positionReference: '距杯口 12mm 起印，底部避开 3mm',
     customerAcceptanceStandard: '按 V3 签样验收，色差 ΔE ≤ 2.0，无露底、无重影',
+    materialNotes: '食品接触材料批次需随货附检验报告',
+    filmSpecNotes: '花膜宽度 420mm，按确认版距生产',
+    fixtureNotes: '使用 3 号专用夹具',
     packagingMethod: '单只 OPP 袋 + 五层瓦楞外箱',
     cartonQuantity: '48',
     labelMarkingRule: '外箱唛头标注订单号、版本、数量、批次；杯底喷码版本号',
@@ -66,6 +69,9 @@ const expectedKeys = [
   'seamTolerance',
   'positionReference',
   'customerAcceptanceStandard',
+  'materialNotes',
+  'filmSpecNotes',
+  'fixtureNotes',
   'packagingMethod',
   'cartonQuantity',
   'labelMarkingRule',
@@ -138,6 +144,9 @@ assert.equal(
   complete.normalized.customerAcceptanceStandard,
   '按 V3 签样验收，色差 ΔE ≤ 2.0，无露底、无重影',
 );
+assert.equal(complete.normalized.materialNotes, '食品接触材料批次需随货附检验报告');
+assert.equal(complete.normalized.filmSpecNotes, '花膜宽度 420mm，按确认版距生产');
+assert.equal(complete.normalized.fixtureNotes, '使用 3 号专用夹具');
 
 const withoutBatch = validateProductionOrderDraft(
   completeDraft({ customerName: '   ' }),
@@ -241,6 +250,9 @@ const schemaRecord = productionOrderCreateSchema.parse({
   seamTolerance: normalized.seamTolerance,
   positionReference: normalized.positionReference,
   customerAcceptanceStandard: normalized.customerAcceptanceStandard,
+  materialNotes: normalized.materialNotes,
+  filmSpecNotes: normalized.filmSpecNotes,
+  fixtureNotes: normalized.fixtureNotes,
   packagingMethod: normalized.packagingMethod,
   cartonQuantity: normalized.cartonQuantity,
   labelMarkingRule: normalized.labelMarkingRule,

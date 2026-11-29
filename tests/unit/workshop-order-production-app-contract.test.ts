@@ -224,7 +224,9 @@ const create = parseWosV1AppRequest({
     orderNumber: 'WOS-PROD-001',
     customerId: '81000000-0000-4000-8000-000000000001',
     customerNameSnapshot: 'Synthetic Customer',
-    projectId: '82000000-0000-4000-8000-000000000001',
+    manufacturingProjectId: '82000000-0000-4000-8000-000000000001',
+    manufacturingVariantId: '83000000-0000-4000-8000-000000000001',
+    manufacturingSpecRevisionId: '84000000-0000-4000-8000-000000000001',
     projectNameSnapshot: 'Synthetic Project',
     productName: 'Synthetic cup',
     priority: 'MEDIUM',
@@ -269,12 +271,16 @@ assert.equal(parseWosV1AppRequest({
     productMaterial: 'PP',
   },
 }), null, 'client may not choose owner profiles');
-assert.equal(parseWosV1AppRequest({
+assert(parseWosV1AppRequest({
   operation: 'CREATE_ORDER',
   requestId,
   payload: {
-    orderNumber: 'WOS-PROD-NO-CPC',
+    orderNumber: 'WOS-PROD-MANUFACTURING-WITHOUT-CPC',
+    customerId: '81000000-0000-4000-8000-000000000001',
     customerNameSnapshot: 'Synthetic Customer',
+    manufacturingProjectId: '82000000-0000-4000-8000-000000000001',
+    manufacturingVariantId: '83000000-0000-4000-8000-000000000001',
+    manufacturingSpecRevisionId: '84000000-0000-4000-8000-000000000001',
     projectNameSnapshot: 'Synthetic Project',
     productName: 'Synthetic cup',
     priority: 'MEDIUM',
@@ -282,7 +288,7 @@ assert.equal(parseWosV1AppRequest({
     currentBatchQuantity: 80,
     productMaterial: 'PP',
   },
-}), null, 'production create requires an actual CPC customer and project');
+}), 'manufacturing project path does not require a CPC sales project');
 assert.equal(parseWosV1AppRequest({
   operation: 'CREATE_ORDER',
   requestId,
@@ -400,7 +406,7 @@ const officeWorkflow = readFileSync(
   'utf8',
 );
 const cpcSelector = readFileSync(
-  'src/components/workshop-orders/ProductionCpcSelector.tsx',
+  'src/components/workshop-orders/ProductionManufacturingSelector.tsx',
   'utf8',
 );
 const workshopInbox = readFileSync(
@@ -432,23 +438,26 @@ for (const marker of [
   'WOS_V1_DETAIL_VERSION_CHANGED',
   "return ['DRAFT', ...ACTIVE_ORDER_STATUSES]",
   'salesOwnerProfileId: auth.actor.profileId',
-  'CPC_LINK_DENIED',
+  'PRODUCTION_PROJECT_LINK_DENIED',
+  'MANUFACTURING_PROJECT_LINK_DENIED',
   'PROJECT_CUSTOMER_MISMATCH',
 ]) assert(server.includes(marker), 'production app server missing ' + marker);
 assert(!server.includes('service_role'));
 assert(!route.includes('service_role'));
 assert(!qaRoute.includes('service_role'));
 for (const marker of [
-  'customerId: cpcSelection.customerId',
-  'projectId: cpcSelection.projectId',
+  'customerId: manufacturingSelection.customerId',
+  'manufacturingProjectId: manufacturingSelection.projectId',
+  'manufacturingVariantId: manufacturingSelection.variantId',
+  'manufacturingSpecRevisionId:',
   "persisted.workflow_status !== 'DRAFT'",
 ]) assert(officeWorkflow.includes(marker),
   'production office workflow missing ' + marker);
 for (const marker of [
   'searchWosV1CpcCustomers',
-  'loadWosV1CpcProjects',
+  'fetchManufacturingProjects',
   'CPC 客户搜索结果',
-  '项目名称',
+  '加工项目',
 ]) assert(cpcSelector.includes(marker), 'CPC selector missing ' + marker);
 for (const marker of [
   'createWosV1QaHandlerDependencies',
