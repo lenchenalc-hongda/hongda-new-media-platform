@@ -14,9 +14,9 @@ import {
   uploadAndVerifyWosV1Image,
 } from '@/lib/workshop-orders/production-app-client';
 import {
-  isWosCpcSelectionConsistent,
-  type WosV1CpcSelection,
-} from '@/lib/workshop-orders/production-cpc-options';
+  isWosManufacturingSelectionConsistent,
+  type WosManufacturingProjectSelection,
+} from '@/lib/workshop-orders/manufacturing-projects';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
 const categoryLabels: Record<WosV1ImageCategory, string> = {
@@ -29,6 +29,7 @@ const categoryLabels: Record<WosV1ImageCategory, string> = {
 function draftMatchesOrder(
   row: Record<string, unknown>,
   draft: NormalizedProductionOrderDraft,
+  selection: WosManufacturingProjectSelection | null,
 ): boolean {
   const nullable = (value: unknown) =>
     value === undefined || value === null || value === '' ? null : value;
@@ -36,6 +37,12 @@ function draftMatchesOrder(
     && row.customer_name_snapshot === draft.customerName
     && nullable(row.project_name_snapshot) === nullable(draft.projectName)
     && row.product_name === draft.productName
+    && nullable(row.manufacturing_project_id)
+      === selection?.projectId
+    && nullable(row.manufacturing_variant_id)
+      === selection?.variantId
+    && nullable(row.manufacturing_spec_revision_id)
+      === selection?.specRevisionId
     && row.priority === draft.priority
     && row.is_urgent === draft.isUrgent
     && row.requested_quantity === draft.requestedQuantity
@@ -49,6 +56,9 @@ function draftMatchesOrder(
     && nullable(row.position_reference) === nullable(draft.positionReference)
     && nullable(row.customer_acceptance_standard)
       === nullable(draft.customerAcceptanceStandard)
+    && nullable(row.material_notes) === nullable(draft.materialNotes)
+    && nullable(row.film_spec_notes) === nullable(draft.filmSpecNotes)
+    && nullable(row.fixture_notes) === nullable(draft.fixtureNotes)
     && nullable(row.packaging_method) === nullable(draft.packagingMethod)
     && nullable(row.carton_quantity) === nullable(draft.cartonQuantity)
     && nullable(row.label_marking_rule) === nullable(draft.labelMarkingRule);
@@ -58,12 +68,12 @@ export default function ProductionOfficeWorkflow({
   draft,
   valid,
   writeEnabled,
-  cpcSelection,
+  manufacturingSelection,
 }: {
   readonly draft: NormalizedProductionOrderDraft;
   readonly valid: boolean;
   readonly writeEnabled: boolean;
-  readonly cpcSelection: WosV1CpcSelection | null;
+  readonly manufacturingSelection: WosManufacturingProjectSelection | null;
 }) {
   const [files, setFiles] = useState<
     Partial<Record<WosV1ImageCategory, File>>
@@ -108,11 +118,12 @@ export default function ProductionOfficeWorkflow({
       setMessage('请先完成生产订单必填资料检查。');
       return;
     }
-    if (!cpcSelection
-      || !isWosCpcSelectionConsistent(cpcSelection)
-      || draft.customerName !== cpcSelection.customerName
-      || draft.projectName !== cpcSelection.projectName) {
-      setMessage('请先选择有效的 CPC 客户和项目。');
+    if (!manufacturingSelection
+      || !isWosManufacturingSelectionConsistent(manufacturingSelection)
+      || draft.customerName !== manufacturingSelection.customerName
+      || draft.projectName !== manufacturingSelection.projectName
+      || draft.productName !== manufacturingSelection.variantName) {
+      setMessage('请先选择有效的 CPC 客户、独立加工项目、产品款式和已确认规格。');
       return;
     }
     if (draft.versionLabel !== 'V1') {
@@ -164,7 +175,8 @@ export default function ProductionOfficeWorkflow({
               const row = value && typeof value === 'object'
                 ? value as Record<string, unknown>
                 : null;
-              return row !== null && draftMatchesOrder(row, draft);
+              return row !== null
+                && draftMatchesOrder(row, draft, manufacturingSelection);
             }) as Record<string, unknown>[]
           : [];
         const existingItems = Array.isArray(existingData?.items)
@@ -245,10 +257,13 @@ export default function ProductionOfficeWorkflow({
             requestId: requestRef.current.createRequestId,
             payload: {
               orderNumber: draft.orderNumber,
-              customerId: cpcSelection.customerId,
-              customerNameSnapshot: cpcSelection.customerName,
-              projectId: cpcSelection.projectId,
-              projectNameSnapshot: cpcSelection.projectName,
+              customerId: manufacturingSelection.customerId,
+              customerNameSnapshot: manufacturingSelection.customerName,
+              projectNameSnapshot: manufacturingSelection.projectName,
+              manufacturingProjectId: manufacturingSelection.projectId,
+              manufacturingVariantId: manufacturingSelection.variantId,
+              manufacturingSpecRevisionId:
+                manufacturingSelection.specRevisionId,
               productName: draft.productName,
               priority,
               isUrgent: draft.isUrgent,
@@ -263,6 +278,9 @@ export default function ProductionOfficeWorkflow({
               positionReference: draft.positionReference ?? undefined,
               customerAcceptanceStandard:
                 draft.customerAcceptanceStandard ?? undefined,
+              materialNotes: draft.materialNotes ?? undefined,
+              filmSpecNotes: draft.filmSpecNotes ?? undefined,
+              fixtureNotes: draft.fixtureNotes ?? undefined,
               packagingMethod: draft.packagingMethod ?? undefined,
               cartonQuantity: draft.cartonQuantity ?? undefined,
               labelMarkingRule: draft.labelMarkingRule ?? undefined,

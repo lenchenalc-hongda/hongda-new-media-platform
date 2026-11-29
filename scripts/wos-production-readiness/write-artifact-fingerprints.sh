@@ -19,6 +19,7 @@ files=(
   supabase/migrations/20261128162000_wos_v1_proof_renewal_v2plus.sql
   supabase/migrations/20261129110000_wos_workshop_worker_assignment.sql
   supabase/migrations/20261129133000_wos_worker_role_catalog.sql
+  supabase/migrations/20261129170000_wos_manufacturing_project_library.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ACTIVATION_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_DEACTIVATE_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_M2_ROLLBACK_NOT_AUTHORIZED.sql
@@ -51,6 +52,7 @@ files=(
   docs/workshop-order-system/production-readiness/sql/WOS_V1_PROOF_RENEWAL_V2PLUS_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKSHOP_ASSIGNMENT_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_WORKER_ROLE_CATALOG_ROLLBACK_NOT_AUTHORIZED.sql
+  docs/workshop-order-system/production-readiness/sql/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_ROLLBACK_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_NOT_AUTHORIZED.sql
   docs/workshop-order-system/production-readiness/sql/WOS_V1_HOSTED_QA_DEPENDENCIES_ROLLBACK_NOT_AUTHORIZED.sql
   src/app/api/workshop-orders/v1/route.ts
@@ -60,8 +62,12 @@ files=(
   src/app/api/workshop-orders/v1/assignment/route.ts
   src/app/api/workshop-orders/v1-qa/assignment/route.ts
   src/app/api/workshop-orders/v1/cpc-options/route.ts
+  src/app/api/workshop-orders/v1/manufacturing-projects/route.ts
   src/app/workshop-orders/inbox/page.tsx
   src/app/workshop-orders/production/new/page.tsx
+  src/app/workshop-orders/production/projects/page.tsx
+  src/app/workshop-orders/production/projects/[projectId]/page.tsx
+  src/app/workshop-orders/production/orders/[orderId]/page.tsx
   src/components/layout/AppLayout.tsx
   src/components/layout/Sidebar.tsx
   src/components/workshop-orders/ProductionOfficeOrders.tsx
@@ -69,11 +75,16 @@ files=(
   src/components/workshop-orders/ProductionAssignmentPanel.tsx
   src/components/workshop-orders/ProductionOfficeWorkflow.tsx
   src/components/workshop-orders/ProductionOrderForm.tsx
+  src/components/workshop-orders/ProductionManufacturingSelector.tsx
+  src/components/workshop-orders/ManufacturingProjectLibrary.tsx
+  src/components/workshop-orders/ManufacturingProjectDetailView.tsx
+  src/components/workshop-orders/ManufacturingOrderOverviewDetail.tsx
   src/components/workshop-orders/ProductionWorkshopInbox.tsx
   src/lib/workshop-orders/production-app-client.ts
   src/lib/workshop-orders/production-app-contract.ts
   src/lib/workshop-orders/production-app-handler.ts
   src/lib/workshop-orders/production-app-server.ts
+  src/lib/workshop-orders/manufacturing-projects.ts
   src/lib/workshop-orders/production-m2-client.ts
   src/lib/workshop-orders/production-m2-handler.ts
   src/lib/workshop-orders/production-assignment-contract.ts
@@ -91,6 +102,7 @@ files=(
   supabase/functions/wos-v1-verify-image/index.ts
   tests/unit/workshop-order-production-app-contract.test.ts
   tests/unit/workshop-order-cpc-search.test.ts
+  tests/unit/workshop-order-manufacturing-projects.test.ts
   tests/unit/workshop-order-production-app-http.test.ts
   tests/unit/workshop-order-production-current-proof-renewal.test.ts
   tests/unit/workshop-order-production-edge-core.test.ts
@@ -125,8 +137,12 @@ files=(
   tests/sql/run-wos-v1-workshop-assignment-pg17.sh
   tests/sql/run-wos-v1-workshop-assignment-concurrency-pg17.sh
   tests/sql/run-wos-v1-worker-roles-pg17.sh
+  tests/sql/run-wos-v1-manufacturing-project-library-pg17.sh
   tests/sql/wos-v1-workshop-assignment-pg17-assertions.sql
   tests/sql/wos-v1-worker-roles-pg17-assertions.sql
+  tests/sql/wos-v1-manufacturing-project-library-pg17-assertions.sql
+  tests/sql/wos-v1-manufacturing-project-spec-concurrent-a.sql
+  tests/sql/wos-v1-manufacturing-project-spec-concurrent-b.sql
   tests/sql/wos-v1-rc04-storage-api-smoke.mjs
   tests/sql/wos-v1-uat006-continuity-pg17.sql
   tests/sql/wos-v1-uat006-resume-pg17.sql
@@ -178,6 +194,8 @@ files=(
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKSHOP_ASSIGNMENT_INDEPENDENT_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_WORKER_ROLE_CATALOG_SOURCE_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/evidence/WOS_V1_ORDER_CPC_CUSTOMER_SEARCH_REVIEW_20261129.md
+  docs/workshop-order-system/production-readiness/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_IMPLEMENTATION_20261129.md
+  docs/workshop-order-system/production-readiness/evidence/WOS_V1_MANUFACTURING_PROJECT_LIBRARY_SOURCE_REVIEW_20261129.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md

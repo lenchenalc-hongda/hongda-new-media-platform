@@ -12,8 +12,14 @@ const entries = [
   {
     href: '/workshop-orders/production/new',
     title: '生产下单',
-    description: '办公室录入大货生产单资料，检查完整性并进入受控提交流程。',
+    description: '按 CPC 客户选择独立加工项目、产品款式并复用已确认生产资料。',
     label: '办公室',
+  },
+  {
+    href: '/workshop-orders/production/projects',
+    title: '生产加工项目库',
+    description: '查看加工项目、款式、规格版本、历史订单和变更记录。',
+    label: '档案',
   },
   {
     href: '/workshop-orders/inbox',

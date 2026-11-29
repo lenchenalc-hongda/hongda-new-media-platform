@@ -104,7 +104,7 @@ const form = readFileSync(
   'utf8',
 );
 const selector = readFileSync(
-  'src/components/workshop-orders/ProductionCpcSelector.tsx',
+  'src/components/workshop-orders/ProductionManufacturingSelector.tsx',
   'utf8',
 );
 const workflow = readFileSync(
@@ -121,20 +121,20 @@ const client = readFileSync(
 );
 
 assert.equal(
-  (form.match(/<ProductionCpcSelector/g) ?? []).length,
+  (form.match(/<ProductionManufacturingSelector/g) ?? []).length,
   1,
-  'production form must have one authoritative CPC selector',
+  'production form must have one authoritative manufacturing selector',
 );
 assert(form.includes('field.key === \'customerName\''));
 assert(form.includes('field.key === \'projectName\''));
-assert(form.includes('handleCpcBindingChange'));
+assert(form.includes('handleManufacturingBindingChange'));
 assert(!form.includes('CPC 客户与项目'));
 for (const marker of [
   'setTimeout',
   '280',
   'AbortController',
-  'customerRequestSequence',
-  'projectRequestSequence',
+  'customerSequence',
+  'projectSequence',
   'ArrowDown',
   'ArrowUp',
   'Escape',
@@ -142,13 +142,16 @@ for (const marker of [
   'role="combobox"',
   'aria-expanded',
   'max-h-64',
-  '已关联客户池',
+  '已关联 CPC 客户池',
   '没有匹配客户',
   '前往 CPC 客户管理',
-  '该客户没有有效项目',
-  '前往新建项目',
+  '+ 新建项目',
+  '+ 新建款式',
+  '已引用历史生产资料：版本',
+  '保存本次资料为新规格版本',
+  '无需先建立 CPC 销售项目',
 ]) {
-  assert(selector.includes(marker), 'CPC selector missing ' + marker);
+  assert(selector.includes(marker), 'manufacturing selector missing ' + marker);
 }
 assert(client.includes("'/api/workshop-orders/v1/cpc-options'"));
 assert(client.includes('searchWosV1CpcCustomers'));
@@ -172,9 +175,10 @@ assert(!route.includes('.update('));
 assert(!route.includes('.delete('));
 assert(!route.includes('SUPABASE_SERVICE_ROLE_KEY'));
 assert(!route.includes('service_role'));
-assert(workflow.includes('isWosCpcSelectionConsistent'));
-assert(workflow.includes('draft.customerName !== cpcSelection.customerName'));
-assert(workflow.includes('draft.projectName !== cpcSelection.projectName'));
+assert(workflow.includes('isWosManufacturingSelectionConsistent'));
+assert(workflow.includes('draft.customerName !== manufacturingSelection.customerName'));
+assert(workflow.includes('draft.projectName !== manufacturingSelection.projectName'));
+assert(workflow.includes('draft.productName !== manufacturingSelection.variantName'));
 
 const productionMarkup = renderToStaticMarkup(
   React.createElement(ProductionOrderForm, {
@@ -182,7 +186,7 @@ const productionMarkup = renderToStaticMarkup(
     productionWritesEnabled: false,
   }),
 );
-assert(productionMarkup.includes('输入客户名称搜索现有客户池'));
+assert(productionMarkup.includes('输入客户名称搜索现有 CPC 客户'));
 assert(productionMarkup.includes('请先选择客户'));
 assert(!productionMarkup.includes('CPC 客户与项目</h2>'));
 

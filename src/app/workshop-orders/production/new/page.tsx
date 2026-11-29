@@ -15,13 +15,22 @@ import {
   resolveWosV1AppRuntime,
   resolveWosV1QaAppRuntime,
 } from '@/lib/workshop-orders/production-app-contract';
+import { getCurrentUserReadOnly } from '@/lib/auth/current-user';
 
 export const metadata: Metadata = {
   title: '生产下单 | 宏达车间',
   description: '办公室录入大货生产单资料并执行本地完整性检查。',
 };
 
-export default function WorkshopProductionOrderNewPage() {
+export default async function WorkshopProductionOrderNewPage({
+  searchParams,
+}: {
+  searchParams?: {
+    readonly manufacturingProjectId?: string;
+    readonly variantId?: string;
+  };
+}) {
+  const viewer = await getCurrentUserReadOnly();
   const qaLive = process.env.VERCEL_ENV === 'preview'
     && isWosNonproductionApiEnabled({
       vercelEnv: process.env.VERCEL_ENV,
@@ -55,6 +64,10 @@ export default function WorkshopProductionOrderNewPage() {
   const businessWritesEnabled = productionLive
     ? productionRuntime.writesEnabled
     : qaRuntime.writesEnabled;
+  const officeWriteRole = Boolean(
+    viewer
+    && ['admin', 'manager', 'sales'].includes(viewer.role),
+  );
   return (
     <AppLayout>
       <PageHeader
@@ -95,7 +108,9 @@ export default function WorkshopProductionOrderNewPage() {
       <ProductionOrderForm
         qaLive={qaLive && !qaRuntime.readsEnabled}
         productionLive={businessLive}
-        productionWritesEnabled={businessWritesEnabled}
+        productionWritesEnabled={businessWritesEnabled && officeWriteRole}
+        initialManufacturingProjectId={searchParams?.manufacturingProjectId}
+        initialManufacturingVariantId={searchParams?.variantId}
       />
       {businessLive && (
         <div className="mt-6">

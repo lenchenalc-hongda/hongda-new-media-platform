@@ -48,6 +48,9 @@ export const PRODUCTION_ORDER_ENTRY_FIELD_KEYS = [
   'seamTolerance',
   'positionReference',
   'customerAcceptanceStandard',
+  'materialNotes',
+  'filmSpecNotes',
+  'fixtureNotes',
   'packagingMethod',
   'cartonQuantity',
   'labelMarkingRule',
@@ -234,6 +237,27 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
         required: true,
         placeholder: '例如：按 V3 签样验收，色差 ΔE ≤ 2.0，无露底、无重影',
       },
+      {
+        key: 'materialNotes',
+        label: '材料补充说明',
+        kind: 'textarea',
+        required: false,
+        placeholder: '例如：来料规格、材料批次或客户特别要求',
+      },
+      {
+        key: 'filmSpecNotes',
+        label: '花膜规格说明',
+        kind: 'textarea',
+        required: false,
+        placeholder: '例如：花膜宽度、版距、套色或拼接要求',
+      },
+      {
+        key: 'fixtureNotes',
+        label: '夹具要求',
+        kind: 'textarea',
+        required: false,
+        placeholder: '例如：专用夹具编号、安装方式或注意事项',
+      },
     ],
   },
   {
@@ -298,6 +322,9 @@ export interface ProductionOrderDraft {
   seamTolerance: string;
   positionReference: string;
   customerAcceptanceStandard: string;
+  materialNotes: string;
+  filmSpecNotes: string;
+  fixtureNotes: string;
   packagingMethod: string;
   cartonQuantity: string;
   labelMarkingRule: string;
@@ -322,6 +349,9 @@ export interface NormalizedProductionOrderDraft {
   seamTolerance: string | null;
   positionReference: string | null;
   customerAcceptanceStandard: string | null;
+  materialNotes: string | null;
+  filmSpecNotes: string | null;
+  fixtureNotes: string | null;
   packagingMethod: string | null;
   cartonQuantity: number | null;
   labelMarkingRule: string | null;
@@ -364,6 +394,9 @@ export function createEmptyProductionOrderDraft(): ProductionOrderDraft {
     seamTolerance: '',
     positionReference: '',
     customerAcceptanceStandard: '',
+    materialNotes: '',
+    filmSpecNotes: '',
+    fixtureNotes: '',
     packagingMethod: '',
     cartonQuantity: '',
     labelMarkingRule: '',
@@ -511,6 +544,9 @@ export function validateProductionOrderDraft(
       seamTolerance: nullableText(draft.seamTolerance),
       positionReference: nullableText(draft.positionReference),
       customerAcceptanceStandard: nullableText(draft.customerAcceptanceStandard),
+      materialNotes: nullableText(draft.materialNotes),
+      filmSpecNotes: nullableText(draft.filmSpecNotes),
+      fixtureNotes: nullableText(draft.fixtureNotes),
       packagingMethod: nullableText(draft.packagingMethod),
       cartonQuantity,
       labelMarkingRule: nullableText(draft.labelMarkingRule),

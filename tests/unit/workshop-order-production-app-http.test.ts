@@ -618,7 +618,7 @@ try {
     },
   });
   assert.equal(cpcDenied.status, 403);
-  assert.equal(cpcDenied.json.code, 'CPC_LINK_DENIED');
+  assert.equal(cpcDenied.json.code, 'PRODUCTION_PROJECT_LINK_DENIED');
 
   const createRequestId = '52345678-1234-4234-8234-123456789012';
   const create = await call({

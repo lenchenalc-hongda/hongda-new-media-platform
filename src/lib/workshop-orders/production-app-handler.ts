@@ -77,11 +77,17 @@ interface OrderRow {
   readonly created_by_profile_id: string;
   readonly sales_owner_profile_id: string;
   readonly project_owner_profile_id: string;
+  readonly manufacturing_project_id?: string | null;
+  readonly manufacturing_variant_id?: string | null;
+  readonly manufacturing_spec_revision_id?: string | null;
   readonly order_number: string;
   readonly customer_name_snapshot: string;
   readonly project_name_snapshot: string | null;
   readonly product_name: string;
   readonly product_material: string;
+  readonly material_notes?: string | null;
+  readonly film_spec_notes?: string | null;
+  readonly fixture_notes?: string | null;
   readonly requested_quantity: number;
   readonly current_batch_quantity: number;
   readonly priority: string;
@@ -387,7 +393,7 @@ async function handleGet(
     return json(403, 'FORBIDDEN');
   }
 
-  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,requested_quantity,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,submitted_at,updated_at';
+  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,submitted_at,updated_at';
   let orderQuery = auth.client.from('wos_production_orders')
     .select(columns)
     .eq('organization_id', auth.actor.organizationId)
@@ -462,8 +468,12 @@ function rpcErrorResponse(error: unknown): Response {
     'CUSTOMER_ORGANIZATION_MISMATCH',
     'PROJECT_CUSTOMER_MISMATCH',
     'INVALID_PROJECT_OWNER',
+    'PRODUCTION_PROJECT_LINK_REQUIRED',
+    'MANUFACTURING_PROJECT_LINK_DENIED',
+    'MANUFACTURING_VARIANT_LINK_DENIED',
+    'MANUFACTURING_SPEC_LINK_DENIED',
   ].includes(message)) {
-    return json(403, 'CPC_LINK_DENIED');
+    return json(403, 'PRODUCTION_PROJECT_LINK_DENIED');
   }
   if (code === '42501') return json(403, 'FORBIDDEN');
   if (code === 'PT409' || code === '23505') {

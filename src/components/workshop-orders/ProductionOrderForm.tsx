@@ -4,7 +4,9 @@ import React, { useState, type ChangeEvent } from 'react';
 import LiveQaProductionSubmit from './LiveQaProductionSubmit';
 import LiveQaCpcDraft from './LiveQaCpcDraft';
 import ProductionOfficeWorkflow from './ProductionOfficeWorkflow';
-import ProductionCpcSelector from './ProductionCpcSelector';
+import ProductionManufacturingSelector, {
+  type ManufacturingBindingChange,
+} from './ProductionManufacturingSelector';
 import {
   PRODUCTION_ORDER_ENTRY_SECTIONS,
   createEmptyProductionOrderDraft,
@@ -13,10 +15,11 @@ import {
   type ProductionOrderDraft,
   type ProductionOrderEntryFieldKey,
 } from '../../lib/workshop-orders/office-entry';
-import type {
-  WosV1CpcCustomerOption,
-  WosV1CpcSelection,
-} from '../../lib/workshop-orders/production-cpc-options';
+import {
+  isWosManufacturingSelectionConsistent,
+  manufacturingSpecFormValues,
+  type WosManufacturingProjectSelection,
+} from '../../lib/workshop-orders/manufacturing-projects';
 
 const inputClassName =
   'mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
@@ -25,19 +28,29 @@ export default function ProductionOrderForm({
   qaLive = false,
   productionLive = false,
   productionWritesEnabled = false,
+  initialManufacturingProjectId,
+  initialManufacturingVariantId,
 }: {
   qaLive?: boolean;
   productionLive?: boolean;
   productionWritesEnabled?: boolean;
+  initialManufacturingProjectId?: string;
+  initialManufacturingVariantId?: string;
 }) {
   const [draft, setDraft] = useState<ProductionOrderDraft>(
     createEmptyProductionOrderDraft,
   );
   const [hasValidated, setHasValidated] = useState(false);
-  const [cpcSelection, setCpcSelection] = useState<WosV1CpcSelection | null>(null);
+  const [manufacturingSelection, setManufacturingSelection] =
+    useState<WosManufacturingProjectSelection | null>(null);
 
   const validation = validateProductionOrderDraft(draft);
   const errorCount = Object.keys(validation.fieldErrors).length;
+  const manufacturingSelectionValid =
+    isWosManufacturingSelectionConsistent(manufacturingSelection)
+    && manufacturingSelection.customerName === validation.normalized.customerName
+    && manufacturingSelection.projectName === validation.normalized.projectName
+    && manufacturingSelection.variantName === validation.normalized.productName;
 
   function updateFieldValue(
     key: ProductionOrderEntryFieldKey,
@@ -50,31 +63,66 @@ export default function ProductionOrderForm({
     setHasValidated(true);
   }
 
-  function handleCpcBindingChange(
-    customer: WosV1CpcCustomerOption | null,
-    selection: WosV1CpcSelection | null,
+  function handleManufacturingBindingChange(
+    change: ManufacturingBindingChange,
   ): void {
-    setCpcSelection(selection);
-    setDraft(current => ({
-      ...current,
-      customerName: customer?.name ?? '',
-      projectName: selection?.projectName ?? '',
-    }));
+    setManufacturingSelection(change.selection);
+    setDraft(current => {
+      const template = change.applyTemplate
+        ? manufacturingSpecFormValues(change.applyTemplate)
+        : null;
+      return {
+        ...current,
+        customerName: change.customer?.name ?? '',
+        projectName: change.project?.projectName ?? '',
+        productName: change.variant?.productName ?? '',
+        ...(template ?? {}),
+      };
+    });
   }
 
   function renderField(field: OfficeEntryFieldDefinition) {
     if (productionLive && field.key === 'customerName') {
       return (
-        <ProductionCpcSelector
-          key="cpc-customer-project"
+        <ProductionManufacturingSelector
+          key="manufacturing-project-variant"
           disabled={!productionWritesEnabled}
-          selection={cpcSelection}
+          selection={manufacturingSelection}
           showErrors={hasValidated}
-          onBindingChange={handleCpcBindingChange}
+          currentSpecValues={manufacturingSpecFormValues({
+            id: '',
+            variantId: '',
+            revisionNumber: 0,
+            status: 'DRAFT',
+            productMaterial: draft.productMaterial,
+            surfaceTreatment: draft.surfaceTreatment || null,
+            patternScope: draft.patternScope || null,
+            seamTolerance: draft.seamTolerance || null,
+            positionReference: draft.positionReference || null,
+            customerAcceptanceStandard:
+              draft.customerAcceptanceStandard || null,
+            packagingMethod: draft.packagingMethod || null,
+            cartonQuantity: draft.cartonQuantity
+              ? Number(draft.cartonQuantity)
+              : null,
+            labelMarkingRule: draft.labelMarkingRule || null,
+            materialNotes: draft.materialNotes || null,
+            filmSpecNotes: draft.filmSpecNotes || null,
+            fixtureNotes: draft.fixtureNotes || null,
+            changeReason: '',
+            confirmedAt: null,
+            createdAt: '',
+          })}
+          initialProjectId={initialManufacturingProjectId}
+          initialVariantId={initialManufacturingVariantId}
+          onBindingChange={handleManufacturingBindingChange}
         />
       );
     }
-    if (productionLive && field.key === 'projectName') return null;
+    if (productionLive
+      && (field.key === 'projectName' || field.key === 'productName')) {
+      return null;
+    }
 
     const error = hasValidated ? validation.fieldErrors[field.key] : undefined;
     const errorId = `${field.key}-error`;
@@ -239,7 +287,14 @@ export default function ProductionOrderForm({
           />
         </div>
 
-        {hasValidated && validation.ok && (
+        {hasValidated && validation.ok && productionLive
+          && !manufacturingSelectionValid && (
+          <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            请选择已确认的 CPC 客户、独立加工项目、产品款式和生产规格版本。
+          </div>
+        )}
+        {hasValidated && validation.ok
+          && (!productionLive || manufacturingSelectionValid) && (
           <div
             role="status"
             className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
@@ -288,9 +343,9 @@ export default function ProductionOrderForm({
       {productionLive && (
         <ProductionOfficeWorkflow
           draft={validation.normalized}
-          valid={validation.ok}
+          valid={validation.ok && manufacturingSelectionValid}
           writeEnabled={productionWritesEnabled}
-          cpcSelection={cpcSelection}
+          manufacturingSelection={manufacturingSelection}
         />
       )}
 
