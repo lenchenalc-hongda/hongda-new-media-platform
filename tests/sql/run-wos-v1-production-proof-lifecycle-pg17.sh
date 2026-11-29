@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTAINER="${WOS_PG_DOCKER_CONTAINER:-}"
-DB="${WOS_PG_PROOF_LIFECYCLE_DATABASE:-wos_v1_proof_lifecycle_ci}"
+DB="${WOS_PG_PROOF_LIFECYCLE_DATABASE:-wos_v1_proof_lifecycle_v1_ci}"
 VERSION_LABEL="${WOS_PG_PROOF_LIFECYCLE_VERSION_LABEL:-V2}"
 
 fail() {
