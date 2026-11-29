@@ -14,6 +14,7 @@ import {
   isWorkshopOperatorOnlyPath,
   OPERATOR_WORKSPACE_HOME,
 } from '@/lib/auth/workshop-operator-access';
+import { isPublicStaticAssetPath } from '@/lib/http/public-static-assets';
 
 const PUBLIC_ROUTES = [
   '/login',
@@ -35,7 +36,10 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Skip public routes
-  if (PUBLIC_ROUTES.some(prefix => pathname.startsWith(prefix))) {
+  if (
+    PUBLIC_ROUTES.some(prefix => pathname.startsWith(prefix))
+    || isPublicStaticAssetPath(pathname)
+  ) {
     return NextResponse.next();
   }
 
@@ -57,6 +61,7 @@ export async function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/_next')
     || pathname === '/favicon.ico'
+    || isPublicStaticAssetPath(pathname)
     || SELF_AUTHENTICATED_API_PREFIXES.some(prefix => pathname.startsWith(prefix))
   ) {
     return NextResponse.next();
