@@ -41,6 +41,7 @@ export default function ProductionOrderForm({
     createEmptyProductionOrderDraft,
   );
   const [hasValidated, setHasValidated] = useState(false);
+  const [createdOrderNumber, setCreatedOrderNumber] = useState('');
   const [manufacturingSelection, setManufacturingSelection] =
     useState<WosManufacturingProjectSelection | null>(null);
 
@@ -122,6 +123,32 @@ export default function ProductionOrderForm({
     if (productionLive
       && (field.key === 'projectName' || field.key === 'productName')) {
       return null;
+    }
+    if (productionLive && field.key === 'orderNumber') {
+      return (
+        <div key={field.key}>
+          <p className="text-xs font-medium text-gray-700">订单编号</p>
+          <div className="mt-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900">
+            {createdOrderNumber || '创建订单时由系统自动生成'}
+          </div>
+          <p className="mt-1 text-xs text-gray-500">
+            正式编号创建成功后生成，不能手工修改。
+          </p>
+        </div>
+      );
+    }
+    if (productionLive && field.key === 'versionLabel') {
+      return (
+        <div key={field.key}>
+          <p className="text-xs font-medium text-gray-700">当前生产版本</p>
+          <div className="mt-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900">
+            V1
+          </div>
+          <p className="mt-1 text-xs text-gray-500">
+            生产资料或图稿实际变更后，系统自动升级版本。
+          </p>
+        </div>
+      );
     }
 
     const error = hasValidated ? validation.fieldErrors[field.key] : undefined;
@@ -346,6 +373,7 @@ export default function ProductionOrderForm({
           valid={validation.ok && manufacturingSelectionValid}
           writeEnabled={productionWritesEnabled}
           manufacturingSelection={manufacturingSelection}
+          onOrderNumberCreated={setCreatedOrderNumber}
         />
       )}
 

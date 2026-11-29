@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchWosV1,
   isWosV1VerifiedOperation,
+  sha256File,
   uploadAndVerifyWosV1Image,
 } from '@/lib/workshop-orders/production-app-client';
 import {
@@ -16,6 +17,9 @@ import {
 import {
   inspectWosOfficeCorrectionImages,
 } from '@/lib/workshop-orders/production-office-correction';
+import {
+  didWosVerifiedImageHashesChange,
+} from '@/lib/workshop-orders/office-business-version';
 import { createClient } from '@/lib/supabase/client';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
@@ -29,10 +33,22 @@ interface OfficeOrder {
   readonly project_name_snapshot: string | null;
   readonly product_name: string;
   readonly product_material: string;
+  readonly planned_ship_date: string | null;
+  readonly priority: string;
+  readonly is_urgent: boolean;
+  readonly surface_treatment: string | null;
+  readonly pattern_scope: string | null;
+  readonly seam_tolerance: string | null;
   readonly requested_quantity: number;
   readonly current_batch_quantity: number;
   readonly customer_acceptance_standard: string | null;
   readonly position_reference: string | null;
+  readonly material_notes: string | null;
+  readonly film_spec_notes: string | null;
+  readonly fixture_notes: string | null;
+  readonly packaging_method: string | null;
+  readonly carton_quantity: number | null;
+  readonly label_marking_rule: string | null;
   readonly version: number;
   readonly version_label: string;
   readonly workflow_status: string;
@@ -82,20 +98,69 @@ interface OfficeDetail {
   readonly canStart: false;
 }
 
-type PatchField = 'productName' | 'productMaterial' | 'requestedQuantity'
-  | 'currentBatchQuantity' | 'customerAcceptanceStandard' | 'positionReference';
+type PatchField =
+  | 'productName'
+  | 'productMaterial'
+  | 'requestedQuantity'
+  | 'currentBatchQuantity'
+  | 'priority'
+  | 'isUrgent'
+  | 'plannedShipDate'
+  | 'surfaceTreatment'
+  | 'patternScope'
+  | 'seamTolerance'
+  | 'positionReference'
+  | 'customerAcceptanceStandard'
+  | 'materialNotes'
+  | 'filmSpecNotes'
+  | 'fixtureNotes'
+  | 'packagingMethod'
+  | 'cartonQuantity'
+  | 'labelMarkingRule';
 
 const correctionFields: readonly {
   readonly key: PatchField;
   readonly label: string;
-  readonly numeric?: boolean;
+  readonly kind?: 'text' | 'number' | 'date' | 'select' | 'checkbox';
+  readonly options?: readonly { readonly value: string; readonly label: string }[];
 }[] = [
   { key: 'productName', label: '产品名称' },
   { key: 'productMaterial', label: '产品材质' },
-  { key: 'requestedQuantity', label: '订单总数量', numeric: true },
-  { key: 'currentBatchQuantity', label: '本批生产数量', numeric: true },
+  { key: 'requestedQuantity', label: '订单总数量', kind: 'number' },
+  { key: 'currentBatchQuantity', label: '本批生产数量', kind: 'number' },
+  {
+    key: 'priority',
+    label: '优先级',
+    kind: 'select',
+    options: [
+      { value: 'LOW', label: '低' },
+      { value: 'MEDIUM', label: '普通' },
+      { value: 'HIGH', label: '高' },
+      { value: 'CRITICAL', label: '特急' },
+    ],
+  },
+  { key: 'isUrgent', label: '加急订单', kind: 'checkbox' },
+  { key: 'plannedShipDate', label: '计划出货日期', kind: 'date' },
+  { key: 'surfaceTreatment', label: '表面处理' },
+  {
+    key: 'patternScope',
+    label: '图案范围',
+    kind: 'select',
+    options: [
+      { value: 'FULL', label: '满版' },
+      { value: 'PARTIAL', label: '局部图案' },
+      { value: 'MIXED', label: '满版 + 局部' },
+    ],
+  },
+  { key: 'seamTolerance', label: '接缝限距' },
   { key: 'customerAcceptanceStandard', label: '客户验收标准' },
   { key: 'positionReference', label: '印刷定位 / 位置说明' },
+  { key: 'materialNotes', label: '材料补充说明' },
+  { key: 'filmSpecNotes', label: '花膜规格说明' },
+  { key: 'fixtureNotes', label: '夹具要求' },
+  { key: 'packagingMethod', label: '包装方式' },
+  { key: 'cartonQuantity', label: '装箱量', kind: 'number' },
+  { key: 'labelMarkingRule', label: '唛头 / 标签规则' },
 ];
 
 function valuesFor(order: OfficeOrder): Record<PatchField, string> {
@@ -104,8 +169,22 @@ function valuesFor(order: OfficeOrder): Record<PatchField, string> {
     productMaterial: order.product_material,
     requestedQuantity: String(order.requested_quantity),
     currentBatchQuantity: String(order.current_batch_quantity),
+    priority: order.priority,
+    isUrgent: String(order.is_urgent),
+    plannedShipDate: order.planned_ship_date ?? '',
+    surfaceTreatment: order.surface_treatment ?? '',
+    patternScope: order.pattern_scope ?? '',
+    seamTolerance: order.seam_tolerance ?? '',
     customerAcceptanceStandard: order.customer_acceptance_standard ?? '',
     positionReference: order.position_reference ?? '',
+    materialNotes: order.material_notes ?? '',
+    filmSpecNotes: order.film_spec_notes ?? '',
+    fixtureNotes: order.fixture_notes ?? '',
+    packagingMethod: order.packaging_method ?? '',
+    cartonQuantity: order.carton_quantity === null
+      ? ''
+      : String(order.carton_quantity),
+    labelMarkingRule: order.label_marking_rule ?? '',
   };
 }
 
@@ -219,10 +298,16 @@ function CorrectionEditor({
   readonly onSaved: () => void;
 }) {
   const [values, setValues] = useState(() => valuesFor(order));
+  const [replacementFiles, setReplacementFiles] = useState<
+    Partial<Record<WosV1ImageCategory, File>>
+  >({});
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const requests = useRef(new Map<string, string>());
+  const replacementImageIds = useRef<
+    Partial<Record<WosV1ImageCategory, string>>
+  >({});
   const currentImagesReady = inspectWosOfficeCorrectionImages(
     images,
     order.version_label,
@@ -231,25 +316,103 @@ function CorrectionEditor({
   async function submit(action: 'SAVE_CORRECTION' | 'RESUBMIT_ORDER'): Promise<void> {
     if (busy || !writeEnabled) return;
     const before = valuesFor(order);
-    const patch: Record<string, string | number> = {};
+    const patch: Record<string, string | number | boolean> = {};
     for (const field of correctionFields) {
       const next = values[field.key].trim();
       if (next !== before[field.key]) {
-        patch[field.key] = field.numeric ? Number(next) : next;
+        patch[field.key] = field.kind === 'number'
+          ? Number(next)
+          : field.kind === 'checkbox' ? next === 'true' : next;
       }
     }
-    if (action === 'SAVE_CORRECTION' && Object.keys(patch).length === 0) {
-      setMessage('至少修改六项资料中的一项后才能保存修订。');
+    const selectedFiles = WOS_V1_IMAGE_CATEGORIES
+      .map(category => replacementFiles[category])
+      .filter((file): file is File => file instanceof File);
+    if (selectedFiles.length > 0
+      && WOS_V1_IMAGE_CATEGORIES.some(category =>
+        replacementFiles[category]?.type !== 'image/png')) {
+      setMessage('更换图稿时必须同时选择四类 PNG。');
       return;
     }
     const fingerprint = JSON.stringify({
-      action, orderId: order.id, version: order.version, patch, reason: reason.trim(),
+      action,
+      orderId: order.id,
+      version: order.version,
+      patch,
+      reason: reason.trim(),
+      replacementNames: WOS_V1_IMAGE_CATEGORIES.map(category =>
+        replacementFiles[category]?.name ?? ''),
     });
     const requestId = requests.current.get(fingerprint) ?? crypto.randomUUID();
     requests.current.set(fingerprint, requestId);
     setBusy(true);
     setMessage('等待数据库事务回执。');
     try {
+      let imageChanged = false;
+      let client = action === 'SAVE_CORRECTION' ? createClient() : null;
+      let profileOrgId = '';
+      let profileId = '';
+      if (action === 'SAVE_CORRECTION' && selectedFiles.length > 0) {
+        if (!client) throw new Error('DATABASE_UNAVAILABLE');
+        const auth = await client.auth.getUser();
+        if (auth.error || !auth.data.user?.id) throw new Error('UNAUTHENTICATED');
+        const profile = await client.from('profiles')
+          .select('id,org_id,role,is_active')
+          .eq('user_id', auth.data.user.id)
+          .eq('is_active', true)
+          .maybeSingle();
+        if (profile.error || !profile.data
+          || typeof profile.data.id !== 'string'
+          || typeof profile.data.org_id !== 'string'
+          || !['admin', 'manager', 'sales'].includes(profile.data.role)) {
+          throw new Error('FORBIDDEN');
+        }
+        profileId = profile.data.id;
+        profileOrgId = profile.data.org_id;
+        const currentIdentities = await client.rpc(
+          'wos_v1_office_current_image_identities',
+          { p_order_id: order.id },
+        );
+        const identityRows = currentIdentities.data
+          && typeof currentIdentities.data === 'object'
+          && Array.isArray((currentIdentities.data as Record<string, unknown>).images)
+          ? (currentIdentities.data as { images: unknown[] }).images
+          : null;
+        if (currentIdentities.error || !identityRows) {
+          throw new Error('CURRENT_IMAGE_IDENTITIES_UNAVAILABLE');
+        }
+        const currentHashes = new Map<string, string>();
+        for (const value of identityRows) {
+          if (!value || typeof value !== 'object') continue;
+          const row = value as Record<string, unknown>;
+          if (typeof row.category === 'string'
+            && (typeof row.verifiedSha256 === 'string'
+              || typeof row.verified_sha256 === 'string')) {
+            currentHashes.set(
+              row.category,
+              String(row.verifiedSha256 ?? row.verified_sha256),
+            );
+          }
+        }
+        if (currentHashes.size !== WOS_V1_IMAGE_CATEGORIES.length) {
+          throw new Error('CURRENT_FOUR_IMAGE_IDENTITIES_REQUIRED');
+        }
+        const replacementHashes = new Map<WosV1ImageCategory, string>();
+        for (const category of WOS_V1_IMAGE_CATEGORIES) {
+          const hash = await sha256File(replacementFiles[category] as File);
+          replacementHashes.set(category, hash);
+        }
+        imageChanged = didWosVerifiedImageHashesChange({
+          currentHashes,
+          replacementHashes,
+        });
+      }
+      if (action === 'SAVE_CORRECTION'
+        && Object.keys(patch).length === 0
+        && !imageChanged) {
+        setMessage('资料和图稿均无实质变化，不生成新版本。');
+        return;
+      }
       const result = await fetchWosV1({
         method: 'POST',
         body: action === 'SAVE_CORRECTION'
@@ -260,6 +423,7 @@ function CorrectionEditor({
               requestId,
               reason: reason.trim(),
               patch,
+              imageChanged,
             }
           : {
               operation: 'RESUBMIT_ORDER',
@@ -275,8 +439,43 @@ function CorrectionEditor({
         return;
       }
       requests.current.delete(fingerprint);
+      if (action === 'SAVE_CORRECTION' && imageChanged && client) {
+        const saved = result.data && typeof result.data === 'object'
+          ? (result.data as { result?: Record<string, unknown> }).result
+          : null;
+        const savedLabel = typeof saved?.versionLabel === 'string'
+          ? saved.versionLabel
+          : '';
+        if (!savedLabel || !profileOrgId || !profileId) {
+          throw new Error('IMAGE_REVISION_RESULT_UNVERIFIED');
+        }
+        for (const category of WOS_V1_IMAGE_CATEGORIES) {
+          const imageId = replacementImageIds.current[category]
+            ?? crypto.randomUUID();
+          replacementImageIds.current[category] = imageId;
+          const verified = await uploadAndVerifyWosV1Image({
+            client,
+            organizationId: profileOrgId,
+            orderId: order.id,
+            versionLabel: savedLabel,
+            imageId,
+            category,
+            file: replacementFiles[category] as File,
+          });
+          if (!verified.ok) throw new Error(verified.code);
+        }
+        replacementImageIds.current = {};
+        setReplacementFiles({});
+      }
+      const responseResult = result.data && typeof result.data === 'object'
+        ? (result.data as { result?: Record<string, unknown> }).result
+        : null;
       setMessage(action === 'SAVE_CORRECTION'
-        ? '修订版本已保存；请核对新版本后再重新提交。'
+        ? (responseResult?.status === 'NO_CHANGE'
+            ? '资料和图稿均无实质变化，生产版本保持不变。'
+            : imageChanged
+              ? '资料或图稿实际变化已生成一个新版本，并完成新版四图验证。'
+              : '修订版本已保存；请核对新版本后再重新提交。')
         : '当前修订已重新提交车间复核。');
       onSaved();
     } catch {
@@ -292,20 +491,78 @@ function CorrectionEditor({
         {correctionFields.map(field => (
           <label key={field.key} className="text-xs font-medium text-gray-800">
             {field.label}
-            <input
-              type={field.numeric ? 'number' : 'text'}
-              min={field.numeric ? 1 : undefined}
-              step={field.numeric ? 1 : undefined}
-              value={values[field.key]}
-              disabled={busy || !writeEnabled}
-              onChange={event => {
-                setValues(current => ({ ...current, [field.key]: event.target.value }));
-                setMessage('');
-              }}
-              className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
-            />
+            {field.kind === 'select' ? (
+              <select
+                value={values[field.key]}
+                disabled={busy || !writeEnabled}
+                onChange={event => {
+                  setValues(current => ({ ...current, [field.key]: event.target.value }));
+                  setMessage('');
+                }}
+                className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+              >
+                <option value="">未填写</option>
+                {field.options?.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            ) : field.kind === 'checkbox' ? (
+              <select
+                value={values[field.key]}
+                disabled={busy || !writeEnabled}
+                onChange={event => {
+                  setValues(current => ({ ...current, [field.key]: event.target.value }));
+                  setMessage('');
+                }}
+                className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+              >
+                <option value="false">否</option>
+                <option value="true">是</option>
+              </select>
+            ) : (
+              <input
+                type={field.kind === 'number'
+                  ? 'number'
+                  : field.kind === 'date' ? 'date' : 'text'}
+                min={field.kind === 'number' ? 1 : undefined}
+                step={field.kind === 'number' ? 1 : undefined}
+                value={values[field.key]}
+                disabled={busy || !writeEnabled}
+                onChange={event => {
+                  setValues(current => ({ ...current, [field.key]: event.target.value }));
+                  setMessage('');
+                }}
+                className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+              />
+            )}
           </label>
         ))}
+      </div>
+      <div className="rounded-md border border-blue-200 bg-blue-50 p-3">
+        <p className="text-xs font-semibold text-blue-950">更换当前图稿（可选）</p>
+        <p className="mt-1 text-xs text-blue-900">
+          四类 PNG 必须一次全部选择。系统会先比较真实 SHA-256，内容相同不会升级版本。
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {WOS_V1_IMAGE_CATEGORIES.map(category => (
+            <label key={category} className="text-xs font-medium text-gray-800">
+              {category}
+              <input
+                type="file"
+                accept="image/png"
+                disabled={busy || !writeEnabled}
+                onChange={event => {
+                  setReplacementFiles(current => ({
+                    ...current,
+                    [category]: event.target.files?.[0],
+                  }));
+                  setMessage('');
+                }}
+                className="mt-1 block w-full"
+              />
+            </label>
+          ))}
+        </div>
       </div>
       <label className="block text-xs font-medium text-gray-800">
         修订原因（10 至 500 字）
@@ -322,7 +579,7 @@ function CorrectionEditor({
         <button type="button" disabled={busy || !writeEnabled}
           onClick={() => { void submit('SAVE_CORRECTION'); }}
           className="min-h-11 rounded-md bg-blue-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
-          保存六字段修订
+          保存实际变更
         </button>
         <button type="button"
           disabled={busy || !writeEnabled || !currentImagesReady}

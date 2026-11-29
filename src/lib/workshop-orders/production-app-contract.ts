@@ -43,7 +43,8 @@ const note = z.string().trim().min(10).max(500);
 const imageCategory = z.enum(WOS_V1_IMAGE_CATEGORIES);
 
 export const wosV1CreateOrderPayloadSchema = z.object({
-  orderNumber: z.string().trim().min(1).max(80),
+  // Accepted only for rolling-deploy compatibility. The database ignores it.
+  orderNumber: z.string().trim().max(80).optional(),
   customerId: uuid,
   customerNameSnapshot: z.string().trim().min(1).max(300),
   projectId: uuid.optional(),
@@ -105,12 +106,24 @@ export const wosV1CreateOrderPayloadSchema = z.object({
 });
 
 const correctionPatch = z.object({
-  productName: z.string().trim().min(1).max(200).optional(),
+  productName: z.string().trim().min(1).max(300).optional(),
   productMaterial: z.string().trim().min(1).max(200).optional(),
   requestedQuantity: z.number().int().positive().max(2147483647).optional(),
   currentBatchQuantity: z.number().int().positive().max(2147483647).optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  isUrgent: z.boolean().optional(),
+  plannedShipDate: z.string().date().optional(),
+  surfaceTreatment: z.string().trim().max(200).optional(),
+  patternScope: z.string().trim().max(200).optional(),
+  seamTolerance: z.string().trim().max(200).optional(),
   customerAcceptanceStandard: z.string().trim().min(1).max(2000).optional(),
   positionReference: z.string().trim().min(1).max(2000).optional(),
+  materialNotes: z.string().trim().max(2000).optional(),
+  filmSpecNotes: z.string().trim().max(2000).optional(),
+  fixtureNotes: z.string().trim().max(2000).optional(),
+  packagingMethod: z.string().trim().max(300).optional(),
+  cartonQuantity: z.number().int().positive().max(2147483647).optional(),
+  labelMarkingRule: z.string().trim().max(1000).optional(),
 }).strict();
 
 const operation = z.discriminatedUnion('operation', [
@@ -155,8 +168,8 @@ const operation = z.discriminatedUnion('operation', [
     expectedVersion: version,
     requestId: uuid,
     reason: note,
-    patch: correctionPatch.refine(value => Object.keys(value).length > 0,
-      'AT_LEAST_ONE_CORRECTION_REQUIRED'),
+    patch: correctionPatch,
+    imageChanged: z.boolean().optional(),
   }).strict(),
   z.object({
     operation: z.literal('RESUBMIT_ORDER'),
@@ -173,6 +186,15 @@ const operation = z.discriminatedUnion('operation', [
     note,
   }).strict(),
 ]).superRefine((value, ctx) => {
+  if (value.operation === 'SAVE_CORRECTION'
+    && Object.keys(value.patch).length === 0
+    && value.imageChanged !== true) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['patch'],
+      message: 'AT_LEAST_ONE_CORRECTION_REQUIRED',
+    });
+  }
   if (value.operation === 'SAVE_CORRECTION'
     && value.patch.requestedQuantity !== undefined
     && value.patch.currentBatchQuantity !== undefined
@@ -432,6 +454,7 @@ export function wosV1RpcInvocation(request: WosV1AppRequest): {
           p_request_id: request.requestId,
           p_patch: request.patch,
           p_reason: request.reason,
+          p_image_change: request.imageChanged === true,
         },
       };
     case 'RESUBMIT_ORDER':
@@ -476,6 +499,7 @@ export function isWosV1RpcResult(
     return ['CREATED', 'REPLAYED'].includes(String(row.status))
       && row.requestId === request.requestId
       && uuid.safeParse(row.orderId).success
+      && /^WOS-\d{8}-[0-9A-F]{12}$/.test(String(row.orderNumber ?? ''))
       && row.version === 1
       && row.versionLabel === 'V1'
       && row.workflowStatus === 'DRAFT';
@@ -506,6 +530,15 @@ export function isWosV1RpcResult(
   if (request.operation === 'SAVE_CORRECTION'
     || request.operation === 'RESUBMIT_ORDER'
     || request.operation === 'REVIEW_CORRECTION') {
+    if (request.operation === 'SAVE_CORRECTION'
+      && row.status === 'NO_CHANGE') {
+      return row.orderId === request.orderId
+        && row.requestId === request.requestId
+        && row.version === request.expectedVersion
+        && typeof row.versionLabel === 'string'
+        && row.workflowStatus === 'NEEDS_INFORMATION'
+        && row.canStart === false;
+    }
     const expectedStatus = request.operation === 'SAVE_CORRECTION'
       ? 'SAVED'
       : request.operation === 'RESUBMIT_ORDER' ? 'RESUBMITTED' : 'REVIEWED';
