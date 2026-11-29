@@ -232,7 +232,17 @@ const create = parseWosV1AppRequest({
     priority: 'MEDIUM',
     requestedQuantity: 100,
     incomingMaterialQuantity: 102,
+    incomingMaterialArrivalDate: '2026-12-01',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: 3.5,
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-12-02',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'ARRIVED',
+    rollerRequired: false,
     currentBatchQuantity: 100,
+    plannedShipDate: '2026-12-06',
+    splitDelivery: false,
     productMaterial: 'PP',
   },
 });
@@ -271,7 +281,17 @@ assert.equal(parseWosV1AppRequest({
     priority: 'MEDIUM',
     requestedQuantity: 100,
     incomingMaterialQuantity: 102,
+    incomingMaterialArrivalDate: '2026-12-01',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: 3.5,
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-12-02',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'ARRIVED',
+    rollerRequired: false,
     currentBatchQuantity: 100,
+    plannedShipDate: '2026-12-06',
+    splitDelivery: false,
     productMaterial: 'PP',
   },
 }), null, 'client may not choose owner profiles');
@@ -290,7 +310,17 @@ assert(parseWosV1AppRequest({
     priority: 'MEDIUM',
     requestedQuantity: 100,
     incomingMaterialQuantity: 102,
+    incomingMaterialArrivalDate: '2026-12-01',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: 3.5,
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-12-02',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'ARRIVED',
+    rollerRequired: false,
     currentBatchQuantity: 100,
+    plannedShipDate: '2026-12-06',
+    splitDelivery: false,
     productMaterial: 'PP',
   },
 }), 'manufacturing project path does not require a CPC sales project');
@@ -307,11 +337,115 @@ assert.equal(parseWosV1AppRequest({
     priority: 'MEDIUM',
     requestedQuantity: 100,
     incomingMaterialQuantity: 102,
+    incomingMaterialArrivalDate: '2026-12-01',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: 3.5,
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-12-02',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'ARRIVED',
+    rollerRequired: false,
     currentBatchQuantity: 100,
+    plannedShipDate: '2026-12-06',
     splitDelivery: true,
     productMaterial: 'PP',
   },
 }), null, 'first release must reject split delivery');
+const splitCreate = parseWosV1AppRequest({
+  operation: 'CREATE_ORDER',
+  requestId,
+  payload: {
+    customerId: '81000000-0000-4000-8000-000000000001',
+    customerNameSnapshot: 'Synthetic Customer',
+    manufacturingProjectId: '82000000-0000-4000-8000-000000000001',
+    manufacturingVariantId: '83000000-0000-4000-8000-000000000001',
+    manufacturingSpecRevisionId: '84000000-0000-4000-8000-000000000001',
+    projectNameSnapshot: 'Synthetic Project',
+    productName: 'Synthetic cup',
+    priority: 'MEDIUM',
+    requestedQuantity: 100,
+    incomingMaterialQuantity: 102,
+    incomingMaterialArrivalDate: '2026-12-01',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: 3.5,
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-12-02',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'EXPECTED',
+    fixtureExpectedDate: '2026-12-01',
+    rollerRequired: true,
+    rollerArrivalStatus: 'EXPECTED',
+    rollerExpectedDate: '2026-12-02',
+    currentBatchQuantity: 60,
+    plannedShipDate: '2026-12-06',
+    splitDelivery: true,
+    followUpBatches: [
+      { quantity: 25, plannedShipDate: '2026-12-08' },
+      { quantity: 15, plannedShipDate: '2026-12-10' },
+    ],
+    productMaterial: 'PP',
+  },
+});
+assert(splitCreate);
+assert.equal(
+  (wosV1RpcInvocation(splitCreate).args as Record<string, unknown>)
+    .p_payload !== null,
+  true,
+);
+assert.equal(parseWosV1AppRequest({
+  operation: 'CREATE_ORDER',
+  requestId,
+  payload: {
+    ...(splitCreate.operation === 'CREATE_ORDER' ? splitCreate.payload : {}),
+    seamTolerance: 'legacy field must be rejected',
+  },
+}), null);
+
+const additionalImage = parseWosV1AppRequest({
+  operation: 'REGISTER_ADDITIONAL_IMAGE',
+  orderId,
+  imageId,
+  requestId,
+  storagePath:
+    `organizations/${organizationId}/wos/production-order/${orderId}`
+    + `/images/other/versions/V1/${imageId}/source.webp`,
+  fileName: 'source.webp',
+  mimeType: 'image/webp',
+  fileSize: 2048,
+  caption: '包装效果说明',
+});
+assert(additionalImage);
+assert.equal(
+  wosV1RpcInvocation(additionalImage).rpc,
+  'wos_v1_register_additional_image',
+);
+assert.equal(isWosV1RpcResult(additionalImage, {
+  status: 'CREATED',
+  orderId,
+  imageId,
+  category: 'OTHER',
+  bucket: 'wos-private',
+}), true);
+assert.equal(wosV1OperationRoleAllowed(additionalImage, 'sales'), true);
+assert.equal(wosV1OperationRoleAllowed(additionalImage, 'operator'), false);
+
+const removeDraftImage = parseWosV1AppRequest({
+  operation: 'REMOVE_DRAFT_IMAGE',
+  orderId,
+  imageId,
+  requestId,
+});
+assert(removeDraftImage);
+assert.equal(wosV1RpcInvocation(removeDraftImage).rpc, 'wos_v1_remove_draft_image');
+assert.equal(isWosV1RpcResult(removeDraftImage, {
+  status: 'REMOVED',
+  orderId,
+  imageId,
+  bucket: 'wos-private',
+  storagePath:
+    `organizations/${organizationId}/wos/production-order/${orderId}`
+    + `/images/other/versions/V1/${imageId}/source.webp`,
+}), true);
 
 const accept = parseWosV1AppRequest({
   operation: 'OPERATOR_ACTION',
@@ -390,6 +524,20 @@ assert.equal(
   (wosV1RpcInvocation(imageOnlySave).args as Record<string, unknown>)
     .p_image_change,
   true,
+);
+const clearOptionalPackaging = parseWosV1AppRequest({
+  operation: 'SAVE_CORRECTION',
+  orderId,
+  expectedVersion: 4,
+  requestId,
+  reason: 'Clear optional carton quantity during a legitimate correction.',
+  patch: { cartonQuantity: null },
+});
+assert(clearOptionalPackaging);
+assert.deepEqual(
+  (wosV1RpcInvocation(clearOptionalPackaging).args as Record<string, unknown>)
+    .p_patch,
+  { cartonQuantity: null },
 );
 
 const review = parseWosV1AppRequest({

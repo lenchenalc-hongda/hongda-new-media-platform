@@ -20,13 +20,23 @@ const draftSchema = z.object({
   productMaterial: z.string().trim().min(1).max(200),
   requestedQuantity: z.number().int().positive(),
   incomingMaterialQuantity: z.number().int().nonnegative(),
+  incomingMaterialArrivalDate: z.string().date(),
+  incomingMaterialArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  filmQuantity: z.number().positive(),
+  filmQuantityUnit: z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']),
+  filmArrivalDate: z.string().date(),
+  filmArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureExpectedDate: z.string().date().nullable(),
+  rollerRequired: z.boolean(),
+  rollerArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']).nullable(),
+  rollerExpectedDate: z.string().date().nullable(),
   currentBatchQuantity: z.number().int().positive(),
   priority,
   versionLabel: z.string().regex(/^V[1-9][0-9]{0,20}$/),
   plannedShipDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   surfaceTreatment: z.string().max(1000).nullable(),
   patternScope: z.enum(['FULL', 'PARTIAL', 'MIXED']).nullable(),
-  seamTolerance: z.string().max(1000).nullable(),
   positionReference: z.string().max(1000).nullable(),
   customerAcceptanceStandard: z.string().max(2000).nullable(),
   packagingMethod: z.string().max(1000).nullable(),
@@ -163,13 +173,23 @@ export async function POST(req: NextRequest) {
       version_label: parsed.versionLabel,
       requested_quantity: parsed.requestedQuantity,
       incoming_material_quantity: parsed.incomingMaterialQuantity,
+      incoming_material_arrival_date: parsed.incomingMaterialArrivalDate,
+      incoming_material_arrival_status: parsed.incomingMaterialArrivalStatus,
+      film_quantity: parsed.filmQuantity,
+      film_quantity_unit: parsed.filmQuantityUnit,
+      film_arrival_date: parsed.filmArrivalDate,
+      film_arrival_status: parsed.filmArrivalStatus,
+      fixture_arrival_status: parsed.fixtureArrivalStatus,
+      fixture_expected_date: parsed.fixtureExpectedDate,
+      roller_required: parsed.rollerRequired,
+      roller_arrival_status: parsed.rollerArrivalStatus,
+      roller_expected_date: parsed.rollerExpectedDate,
       current_batch_quantity: parsed.currentBatchQuantity,
       planned_ship_date: parsed.plannedShipDate,
       split_delivery: parsed.splitDelivery,
       product_material: parsed.productMaterial,
       surface_treatment: parsed.surfaceTreatment,
       pattern_scope: parsed.patternScope,
-      seam_tolerance: parsed.seamTolerance,
       position_reference: parsed.positionReference,
       customer_acceptance_standard: parsed.customerAcceptanceStandard,
       packaging_method: parsed.packagingMethod,
@@ -178,7 +198,7 @@ export async function POST(req: NextRequest) {
     };
     const matchExisting = async () => {
       const existing = await client.from('wos_production_orders')
-        .select('id,organization_id,customer_id,customer_name_snapshot,project_id,project_name_snapshot,order_number,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,workflow_status,version,product_name,product_material,requested_quantity,incoming_material_quantity,current_batch_quantity,priority,is_urgent,version_label,planned_ship_date,split_delivery,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule')
+        .select('id,organization_id,customer_id,customer_name_snapshot,project_id,project_name_snapshot,order_number,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,workflow_status,version,product_name,product_material,requested_quantity,incoming_material_quantity,incoming_material_arrival_date,incoming_material_arrival_status,film_quantity,film_quantity_unit,film_arrival_date,film_arrival_status,fixture_arrival_status,fixture_expected_date,roller_required,roller_arrival_status,roller_expected_date,current_batch_quantity,priority,is_urgent,version_label,planned_ship_date,split_delivery,surface_treatment,pattern_scope,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule')
         .eq('organization_id', actor.org_id)
         .eq('order_number', parsed.orderNumber).maybeSingle();
       if (existing.error) return answer(503, 'QA_DRAFT_READ_UNAVAILABLE');
@@ -195,6 +215,19 @@ export async function POST(req: NextRequest) {
         || row.requested_quantity !== expected.requested_quantity
         || row.incoming_material_quantity
           !== expected.incoming_material_quantity
+        || row.incoming_material_arrival_date
+          !== expected.incoming_material_arrival_date
+        || row.incoming_material_arrival_status
+          !== expected.incoming_material_arrival_status
+        || row.film_quantity !== expected.film_quantity
+        || row.film_quantity_unit !== expected.film_quantity_unit
+        || row.film_arrival_date !== expected.film_arrival_date
+        || row.film_arrival_status !== expected.film_arrival_status
+        || row.fixture_arrival_status !== expected.fixture_arrival_status
+        || row.fixture_expected_date !== expected.fixture_expected_date
+        || row.roller_required !== expected.roller_required
+        || row.roller_arrival_status !== expected.roller_arrival_status
+        || row.roller_expected_date !== expected.roller_expected_date
         || row.current_batch_quantity !== expected.current_batch_quantity
         || row.priority !== expected.priority
         || row.is_urgent !== expected.is_urgent
@@ -203,7 +236,6 @@ export async function POST(req: NextRequest) {
         || row.split_delivery !== expected.split_delivery
         || row.surface_treatment !== expected.surface_treatment
         || row.pattern_scope !== expected.pattern_scope
-        || row.seam_tolerance !== expected.seam_tolerance
         || row.position_reference !== expected.position_reference
         || row.customer_acceptance_standard !== expected.customer_acceptance_standard
         || row.packaging_method !== expected.packaging_method
@@ -249,6 +281,17 @@ const revisionPatchSchema = z.object({
   productMaterial: z.string().trim().min(1).max(200),
   requestedQuantity: z.number().int().positive().max(2147483647),
   incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
+  incomingMaterialArrivalDate: z.string().date(),
+  incomingMaterialArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  filmQuantity: z.number().positive(),
+  filmQuantityUnit: z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']),
+  filmArrivalDate: z.string().date(),
+  filmArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureExpectedDate: z.string().date().nullable(),
+  rollerRequired: z.boolean(),
+  rollerArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']).nullable(),
+  rollerExpectedDate: z.string().date().nullable(),
   currentBatchQuantity: z.number().int().positive().max(2147483647),
   plannedShipDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   priority,
@@ -256,11 +299,10 @@ const revisionPatchSchema = z.object({
   splitDelivery: z.boolean(),
   surfaceTreatment: z.string().max(2000),
   patternScope: z.enum(['FULL','PARTIAL','MIXED']),
-  seamTolerance: z.string().max(2000),
   positionReference: z.string().max(2000),
   customerAcceptanceStandard: z.string().max(2000),
   packagingMethod: z.string().max(2000),
-  cartonQuantity: z.number().int().positive().max(2147483647),
+  cartonQuantity: z.number().int().positive().max(2147483647).nullable(),
   labelMarkingRule: z.string().max(2000),
 }).partial().strict().refine(p => Object.keys(p).length > 0);
 

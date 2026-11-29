@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  buildProductionDeliveryPlan,
   createEmptyProductionOrderDraft,
+  PRODUCTION_ORDER_ENTRY_SECTIONS,
   validateProductionOrderDraft,
 } from '../../src/lib/workshop-orders/office-entry';
 import {
@@ -65,6 +67,14 @@ const draft = {
   productName: 'Synthetic Cup',
   requestedQuantity: '3500',
   incomingMaterialQuantity: '3580',
+  incomingMaterialArrivalDate: '2026-11-28',
+  incomingMaterialArrivalStatus: 'EXPECTED',
+  filmQuantity: '8.5',
+  filmQuantityUnit: 'METER',
+  filmArrivalDate: '2026-11-29',
+  filmArrivalStatus: 'EXPECTED',
+  fixtureArrivalStatus: 'ARRIVED',
+  rollerRequired: false,
   currentBatchQuantity: '9999',
   plannedShipDate: '2026-12-01',
   productMaterial: 'PP',
@@ -85,6 +95,32 @@ assert.equal(validation.normalized.currentBatchQuantity, 3500);
 assert.equal(validateProductionOrderDraft({
   ...draft,
   incomingMaterialQuantity: '-1',
+}).ok, false);
+assert.deepEqual(
+  PRODUCTION_ORDER_ENTRY_SECTIONS.map(section => section.title),
+  ['01 基本信息', '02 数量与交付', '03 来料情况', '04 生产细节', '05 包装与标识'],
+);
+
+const multiBatch = buildProductionDeliveryPlan({
+  requestedQuantity: 10000,
+  splitDelivery: true,
+  firstBatchDate: '2026-12-05',
+  followUpBatches: [
+    { quantity: '3000', plannedShipDate: '2026-12-08' },
+    { quantity: '2000', plannedShipDate: '2026-12-12' },
+  ],
+});
+assert(multiBatch.ok);
+assert.equal(multiBatch.firstBatchQuantity, 5000);
+assert.deepEqual(multiBatch.batches.map(batch => batch.quantity), [5000, 3000, 2000]);
+assert.equal(buildProductionDeliveryPlan({
+  requestedQuantity: 10000,
+  splitDelivery: true,
+  firstBatchDate: '2026-12-05',
+  followUpBatches: [
+    { quantity: '3000', plannedShipDate: '2026-12-08' },
+    { quantity: '2000', plannedShipDate: '2026-12-07' },
+  ],
 }).ok, false);
 
 for (const status of MANUFACTURING_PROJECT_STATUSES) {
@@ -141,6 +177,18 @@ const selector = readFileSync(
   'src/components/workshop-orders/ProductionManufacturingSelector.tsx',
   'utf8',
 );
+const longTermPanel = readFileSync(
+  'src/components/workshop-orders/ProductionLongTermSpecPanel.tsx',
+  'utf8',
+);
+const officeWorkflow = readFileSync(
+  'src/components/workshop-orders/ProductionOfficeWorkflow.tsx',
+  'utf8',
+);
+const appClient = readFileSync(
+  'src/lib/workshop-orders/production-app-client.ts',
+  'utf8',
+);
 const migration = readFileSync(
   'supabase/migrations/20261129200000_wos_v1_incoming_material_and_spec_ux.sql',
   'utf8',
@@ -163,6 +211,23 @@ assert(selector.includes('更新产品标准规格'));
 assert(selector.includes('确认并保存首版产品规格'));
 assert(selector.includes('暂无关联生产订单'));
 assert(!selector.includes('保存本次资料为新规格版本'));
+assert(longTermPanel.includes('06 历史生产规格复用'));
+assert(longTermPanel.includes('bindCurrentOrder'));
+assert(longTermPanel.includes('本次订单原有引用不会被自动改写'));
+assert(form.includes('handleLongTermSpecRevisionCreated'));
+assert(form.includes('if (binding.variant?.currentSpec)'));
+assert(officeWorkflow.includes('07 正式订单图片与原子提交'));
+assert(officeWorkflow.includes('recoverImagesFromDetail'));
+assert(officeWorkflow.includes('deliveryBatchesMatchDraft'));
+assert(officeWorkflow.includes('createSignedUrl'));
+assert(officeWorkflow.includes('registered: true'));
+assert(officeWorkflow.includes('requestId: extra.requestId'));
+assert(officeWorkflow.includes('RECOVERED_IMAGE_REPLACEMENT_REMOVE_FAILED'));
+assert(officeWorkflow.includes('CURRENT_IMAGE_RECOVERY_DOWNLOAD_FAILED'));
+assert(officeWorkflow.includes('uploadAndVerifyWosV1Image'));
+assert(appClient.includes('ADDITIONAL_IMAGE_REGISTRATION_UNCONFIRMED'));
+assert(appClient.includes('sha256File(existing.data)'));
+assert(!appClient.includes('storage.remove([storagePath])'));
 assert(migration.includes('incoming_material_quantity integer'));
 assert(migration.includes("'NO_CHANGE'"));
 assert(migration.includes('FOR UPDATE'));
@@ -172,13 +237,36 @@ assert(migration.includes('wos_v1_new_order_quantities_guard'));
 assert(migration.includes('wos_incoming_material_create_staging'));
 assert(migration.includes('wos_office_no_change_receipts'));
 assert(migration.includes('WOS_PRODUCTION_ORDER_DIRECT_WRITE_NOT_CONTAINED'));
-assert(migration.includes('COALESCE(to_jsonb(v_incoming), \'null\'::jsonb)'));
+assert(migration.includes("'deliveryBatches', v_delivery_batches"));
+assert(migration.includes('wos_production_order_batches'));
+assert(migration.includes('wos_v1_register_additional_image'));
+assert(migration.includes('wos_v1_remove_draft_image'));
 assert(migration.includes('TO authenticated, service_role'));
+assert(migration.includes('wos_production_order_batches'));
+assert(migration.includes('wos_v1_normalize_delivery_batches'));
+assert(migration.includes("'incomingMaterialArrivalStatus'"));
+assert(migration.includes("'filmQuantityUnit'"));
+assert(migration.includes("'fixtureArrivalStatus'"));
+assert(migration.includes("'rollerRequired'"));
+assert(migration.includes('wos_v1_additional_image_insert'));
+assert(migration.includes('wos_v1_draft_image_delete'));
+assert(migration.includes('wos_v1_register_additional_image'));
+assert(migration.includes('wos_v1_remove_draft_image'));
+assert(migration.includes('wos_v1_order_batch_readable'));
+assert(migration.includes("profile.role <> 'sales'"));
+assert(migration.includes('production_order.created_by_profile_id'));
+assert(migration.includes('production_order.sales_owner_profile_id'));
+assert(migration.includes('wos_additional_image_receipts'));
+assert(migration.includes('ADDITIONAL_IMAGE_LIMIT_REACHED'));
+assert(migration.includes('WOS_REFERENCE_IMAGE_DIRECT_WRITE_NOT_CONTAINED'));
 assert(rollback.includes(
   'WOS_INCOMING_MATERIAL_ROLLBACK_REQUIRES_DATA_RETENTION_DECISION',
 ));
 assert(rollback.includes('wos_incoming_material_migration_snapshots'));
 assert(rollback.includes('wos_office_no_change_receipts'));
+assert(rollback.includes('DROP POLICY wos_production_order_batches_select_same_org'));
+assert(rollback.includes('DROP FUNCTION public.wos_v1_order_batch_readable'));
+assert(rollback.includes('DROP TABLE public.wos_additional_image_receipts'));
 
 console.log('wos-v1-production-quantity-template-ux.test.ts: PASS');
 console.log('SPARE_RATE_FORMULA_AND_THRESHOLDS=PASS');

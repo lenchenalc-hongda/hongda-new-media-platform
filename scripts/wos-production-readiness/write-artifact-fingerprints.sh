@@ -79,22 +79,31 @@ files=(
   src/components/layout/AppLayout.tsx
   src/components/layout/Sidebar.tsx
   src/components/workshop-orders/ProductionOfficeOrders.tsx
+  src/components/workshop-orders/LiveQaCpcDraft.tsx
+  src/components/workshop-orders/LiveQaProductionSubmit.tsx
   src/components/workshop-orders/LiveQaReturnedOrders.tsx
   src/components/workshop-orders/ProductionM2Workbench.tsx
   src/components/workshop-orders/ProductionAssignmentPanel.tsx
   src/components/workshop-orders/ProductionOfficeWorkflow.tsx
   src/components/workshop-orders/ProductionOrderForm.tsx
+  src/components/workshop-orders/ProductionDeliveryPlanEditor.tsx
+  src/components/workshop-orders/ProductionLongTermSpecPanel.tsx
+  src/components/workshop-orders/ProductionMaterialRequirements.tsx
   src/components/workshop-orders/ProductionSpareRateNotice.tsx
   src/components/workshop-orders/ProductionManufacturingSelector.tsx
   src/components/workshop-orders/ManufacturingProjectLibrary.tsx
   src/components/workshop-orders/ManufacturingProjectDetailView.tsx
   src/components/workshop-orders/ManufacturingOrderOverviewDetail.tsx
   src/components/workshop-orders/ProductionWorkshopInbox.tsx
+  src/lib/workshop-orders/api-contract.ts
+  src/lib/workshop-orders/api-server.ts
   src/lib/workshop-orders/production-app-client.ts
   src/lib/workshop-orders/production-app-contract.ts
   src/lib/workshop-orders/production-app-handler.ts
   src/lib/workshop-orders/production-app-server.ts
   src/lib/workshop-orders/production-quantity.ts
+  src/lib/workshop-orders/office-entry.ts
+  src/lib/workshop-orders/schemas.ts
   src/lib/workshop-orders/office-business-version.ts
   src/lib/workshop-orders/manufacturing-projects.ts
   src/lib/workshop-orders/production-m2-client.ts
@@ -113,6 +122,8 @@ files=(
   supabase/functions/wos-v1-verify-image/core.ts
   supabase/functions/wos-v1-verify-image/index.ts
   tests/unit/workshop-order-production-app-contract.test.ts
+  tests/unit/workshop-order-foundation.test.ts
+  tests/unit/workshop-order-production-form.test.ts
   tests/unit/workshop-order-auto-business-version.test.ts
   tests/unit/wos-v1-production-quantity-template-ux.test.ts
   tests/unit/workshop-order-cpc-search.test.ts
@@ -232,6 +243,13 @@ files=(
   docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-shortfall-1280.png
   docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-warning-390.png
   docs/workshop-order-system/production-readiness/evidence/wos-v1-quantity-template-ux-20261129/quantity-shortfall-360.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/form-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/multibatch-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/multibatch-390.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/multibatch-360.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/material-roller-1280.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/material-roller-390.png
+  docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/material-roller-360.png
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_OPERATOR_AND_OFFICE_PILOT_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_OFFICE_PILOT_EMPLOYEE_GUIDE_20261128.md
   docs/workshop-order-system/production-readiness/WOS_V1_PRODUCTION_M2_RELEASE_READINESS_20261128.md

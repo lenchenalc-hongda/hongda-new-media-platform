@@ -1,6 +1,6 @@
-# WOS V1 Quantity and Long-Term Specification UX Readiness
+# WOS V1.1 Quantity, Material and Long-Term Specification UX Readiness
 
-Date: 2026-11-29
+Date: 2026-11-30
 
 ## Scope
 
@@ -10,14 +10,27 @@ Date: 2026-11-29
 - Production SQL: not installed
 - Production business records: not modified
 - Merged: no
+- Final branch HEAD, CI, Preview and fingerprints are appended after the
+  reviewed commit; no Production approval is implied by this evidence.
 
 ## Business Contract
 
 - `requested_quantity` is the customer order quantity.
 - `incoming_material_quantity` is the agreed incoming quantity and is required
   for orders created after installation.
-- The current single-batch contract is
-  `current_batch_quantity = requested_quantity`.
+- The delivery plan is stored atomically in `wos_production_order_batches`.
+- A single-batch order stores one batch whose quantity equals the total order
+  quantity.
+- A split order derives the first-batch quantity as
+  `requested_quantity - sum(follow-up batches)`, requires at least one follow-up
+  batch, enforces chronological dates, and stores each order version separately.
+- The current batch quantity always equals the computed first batch quantity.
+- Customer incoming material records quantity, date and status separately from
+  the order quantity and current batch quantity.
+- Film records quantity plus unit, date and status. Fixture and roller states are
+  exclusive and conditional dates are validated by both browser and database.
+- Roller defaults to not required and never changes the core M2 four-category
+  material contract when not needed.
 - The spare rate is derived only in the UI:
   `(incomingMaterialQuantity - requestedQuantity) / requestedQuantity * 100`.
 - Rates at or above 3% are normal.
@@ -34,6 +47,10 @@ Date: 2026-11-29
 - Editing only the current order does not change the long-term template.
 - Updating the long-term template requires an explicit operator action and a
   change reason.
+- Updating an existing long-term template does not rebind the current order.
+  The order keeps its reviewed revision until the user explicitly reloads it.
+- A first confirmed specification for a new variant is bound to that new order
+  so the order can proceed without duplicate entry.
 - Repeating an unchanged save returns `NO_CHANGE` and does not create a new
   revision.
 - `NO_CHANGE` requests are bound to their request ID and reject a different
@@ -41,6 +58,11 @@ Date: 2026-11-29
 - Existing long-term revisions remain immutable and available.
 - Quantity, incoming quantity, delivery date, images, and order version are not
   stored in the long-term specification template.
+- The “接缝限距” field is absent from new-order input, required-field checks and
+  create/correction payloads. The database column remains only for historical
+  compatibility.
+- Carton quantity and label marking rule are optional. Carton quantity can be
+  cleared to `NULL` during an authorized Office correction.
 
 ## SQL Safety
 
@@ -49,14 +71,22 @@ Date: 2026-11-29
 - Rollback:
   `docs/workshop-order-system/production-readiness/sql/WOS_V1_INCOMING_MATERIAL_AND_SPEC_UX_ROLLBACK_NOT_AUTHORIZED.sql`
 - Forward SHA-256:
-  `8e43ccba38bb1ca77c54b02591de06b46881fb50f97a2a3c3ec0872e1770861e`
+  `cd891e33619927d200c83344378a778a1eaca5b33a3f48b102dd51d3ea174032`
 - Rollback SHA-256:
-  `1f9d8e08aa07ac1805ff9a69734e75b243ce9a5bc13549c96cda96674fcad634`
+  `314b80659a8ec5de86453647adfbaaf984111ad46d892efdf1dffef26760a14d`
 - The Forward SQL requires transaction-local authorization:
   `wos_v1.incoming_material_migration_authorized=YES`.
 - The rollback requires:
   `wos_v1.incoming_material_rollback_authorized=YES`.
-- Rollback is blocked when any order contains a recorded incoming quantity.
+- The batch table is immutable. Sales direct-read access is limited by a
+  security-definer ownership predicate to the orders they created or own;
+  Admin/Manager/Operator retain organization-scoped access.
+- Additional image policies are limited to private `wos-private` objects,
+  current order/version paths, Office roles and editable draft/revision states.
+- Additional images use category `OTHER` and cannot become a fifth mandatory M2
+  image.
+- Rollback is blocked when any order contains recorded incoming/material data,
+  any delivery batch, or any no-change correction receipt.
 - Existing null incoming quantities remain null and produce the legacy digest,
   preserving existing M2 evidence compatibility.
 - No Production SQL was installed or modified in this task.
@@ -70,13 +100,14 @@ Date: 2026-11-29
   `tests/sql/run-wos-v1-incoming-material-spec-ux-pg17.sh`: PASS
 - Existing auto-order PG17 regression:
   `tests/sql/run-wos-v1-auto-order-business-version-pg17.sh`: PASS
-- QA P2 gate scope PG17 suite: PASS
 - `git diff --check`: PASS
 
 The new PG17 suite verifies:
 
 - unapproved Forward execution fails before schema changes
 - incoming quantity persistence
+- split delivery creation and atomic batch persistence
+- first-batch calculation and correction to the material/batch plan
 - direct INSERT rejection when incoming quantity is absent
 - direct INSERT rejection when batch quantity differs from order quantity
 - JSON null rejection for create and correction
@@ -87,21 +118,26 @@ The new PG17 suite verifies:
 - different-request and same-request CAS conflict behavior
 - legacy null incoming quantity detail reads
 - legacy M2 digest compatibility
+- Sales own-order batch read, same-organization foreign Sales denial, and
+  Operator organization-scoped batch read under real PostgreSQL RLS
+- additional private image registration/archive and proof removal
 - exact function and ACL restoration after rollback
 - rollback blocking with retained data
 - exact reinstall after a clean rollback
 
 ## Browser Evidence
 
-- 1280px normal, yellow, red, and quantity-shortfall states captured.
-- 390px yellow state captured.
-- 360px red shortfall state captured.
+- 1280px full form, split-delivery plan, yellow spare-rate warning, fixture
+  expected-date and roller conditional state captured.
+- 390px and 360px split-delivery and material/roller states captured.
+- Evidence directory:
+  `docs/workshop-order-system/production-readiness/evidence/wos-v1.1-quantity-material-ux-20261130/`
 - The local page intentionally does not expose authenticated WOS live records, so
   the long-term-template panel requires a real authenticated Vercel Preview
   session for visual acceptance.
 
 ## Open Release Gate
 
-This branch is ready for Draft PR review only. Production migration, merge,
-Preview promotion, and Production deployment require a separate Owner approval
-bound to the final HEAD and file fingerprints.
+This branch is being finalized as Draft PR review/release-preparation only.
+Production migration, merge, Preview promotion, and Production deployment
+require a separate Owner approval bound to the final HEAD and file fingerprints.

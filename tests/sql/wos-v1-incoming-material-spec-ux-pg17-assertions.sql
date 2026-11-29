@@ -11,6 +11,7 @@ CREATE TEMP TABLE incoming_material_test_ids (
   key text PRIMARY KEY,
   id uuid NOT NULL
 ) ON COMMIT PRESERVE ROWS;
+GRANT SELECT ON incoming_material_test_ids TO authenticated;
 
 INSERT INTO incoming_material_test_ids(key, id)
 SELECT 'project', id
@@ -234,12 +235,24 @@ BEGIN
     'isUrgent', false,
     'requestedQuantity', 120,
     'incomingMaterialQuantity', 123,
-    'currentBatchQuantity', 120,
-    'plannedShipDate', '2026-12-31',
+    'incomingMaterialArrivalDate', '2026-12-03',
+    'incomingMaterialArrivalStatus', 'EXPECTED',
+    'filmQuantity', 8.5,
+    'filmQuantityUnit', 'METER',
+    'filmArrivalDate', '2026-12-04',
+    'filmArrivalStatus', 'EXPECTED',
+    'fixtureArrivalStatus', 'ARRIVED',
+    'rollerRequired', false,
+    'currentBatchQuantity', 70,
+    'plannedShipDate', '2026-12-10',
+    'splitDelivery', true,
+    'followUpBatches', jsonb_build_array(
+      jsonb_build_object('quantity', 20, 'plannedShipDate', '2026-12-20'),
+      jsonb_build_object('quantity', 30, 'plannedShipDate', '2026-12-30')
+    ),
     'productMaterial', 'Food-grade PP',
     'surfaceTreatment', 'Matte',
     'patternScope', 'Full wrap',
-    'seamTolerance', '0.8 mm',
     'positionReference', '10 mm below rim',
     'customerAcceptanceStandard', 'Synthetic acceptance V3',
     'packagingMethod', 'OPP bag + reinforced carton - long-term V3',
@@ -261,6 +274,36 @@ BEGIN
   IF v_incoming <> 123 THEN
     RAISE EXCEPTION 'INCOMING_MATERIAL_NOT_PERSISTED';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.wos_production_orders production_order
+    WHERE production_order.id = (v_created->>'orderId')::uuid
+      AND production_order.incoming_material_arrival_date = '2026-12-03'
+      AND production_order.incoming_material_arrival_status = 'EXPECTED'
+      AND production_order.film_quantity = 8.5
+      AND production_order.film_quantity_unit = 'METER'
+      AND production_order.film_arrival_date = '2026-12-04'
+      AND production_order.fixture_arrival_status = 'ARRIVED'
+      AND production_order.roller_required = false
+      AND production_order.current_batch_quantity = 70
+      AND production_order.split_delivery = true
+  ) THEN
+    RAISE EXCEPTION 'V1_1_MATERIAL_OR_BATCH_HEADER_MISSING';
+  END IF;
+  IF (
+    SELECT count(*)
+    FROM public.wos_production_order_batches batch
+    WHERE batch.order_id = (v_created->>'orderId')::uuid
+      AND batch.version_label = 'V1'
+  ) <> 3 OR NOT EXISTS (
+    SELECT 1
+    FROM public.wos_production_order_batches batch
+    WHERE batch.order_id = (v_created->>'orderId')::uuid
+      AND batch.batch_number = 1
+      AND batch.batch_quantity = 70
+  ) THEN
+    RAISE EXCEPTION 'V1_1_DELIVERY_BATCH_PLAN_INVALID';
+  END IF;
 
   BEGIN
     PERFORM public.wos_create_production_order(
@@ -277,6 +320,33 @@ BEGIN
       v_payload || '{"incomingMaterialQuantity":null}'::jsonb
     );
     RAISE EXCEPTION 'NULL_INCOMING_MATERIAL_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_create_production_order(
+      '58100000-0000-4000-8000-000000000005',
+      v_payload - 'incomingMaterialArrivalDate'
+    );
+    RAISE EXCEPTION 'MISSING_INCOMING_DATE_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_create_production_order(
+      '58100000-0000-4000-8000-000000000006',
+      v_payload - 'filmQuantity'
+    );
+    RAISE EXCEPTION 'MISSING_FILM_QUANTITY_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_create_production_order(
+      '58100000-0000-4000-8000-000000000007',
+      v_payload - 'fixtureArrivalStatus'
+    );
+    RAISE EXCEPTION 'MISSING_FIXTURE_STATUS_ACCEPTED';
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
@@ -323,7 +393,16 @@ BEGIN
     (v_created->>'orderId')::uuid,
     5,
     '58200000-0000-4000-8000-000000000001',
-    jsonb_build_object('incomingMaterialQuantity', 100),
+    jsonb_build_object(
+      'incomingMaterialQuantity', 100,
+      'filmQuantity', 9.0,
+      'splitDelivery', true,
+      'currentBatchQuantity', 70,
+      'followUpBatches', jsonb_build_array(
+        jsonb_build_object('quantity', 25, 'plannedShipDate', '2026-12-18'),
+        jsonb_build_object('quantity', 25, 'plannedShipDate', '2026-12-28')
+      )
+    ),
     'Customer confirms the incoming quantity is below the order quantity',
     false
   );
@@ -332,6 +411,21 @@ BEGIN
     OR (v_replay->>'incomingMaterialQuantity')::integer <> 100
   THEN
     RAISE EXCEPTION 'INCOMING_CORRECTION_VERSION_FAILED';
+  END IF;
+  IF (
+    SELECT count(*)
+    FROM public.wos_production_order_batches batch
+    WHERE batch.order_id = (v_created->>'orderId')::uuid
+      AND batch.version_label = 'V2'
+  ) <> 3 OR NOT EXISTS (
+    SELECT 1
+    FROM public.wos_production_order_batches batch
+    WHERE batch.order_id = (v_created->>'orderId')::uuid
+      AND batch.version_label = 'V2'
+      AND batch.batch_number = 1
+      AND batch.batch_quantity = 70
+  ) THEN
+    RAISE EXCEPTION 'INCOMING_CORRECTION_BATCH_PLAN_FAILED';
   END IF;
   v_digest_after := public.wos_v1_m2_spec_digest(
     (v_created->>'orderId')::uuid
@@ -397,6 +491,12 @@ BEGIN
   THEN
     RAISE EXCEPTION 'ORDER_DETAIL_INCOMING_MISSING';
   END IF;
+  IF jsonb_array_length(public.wos_v1_manufacturing_order_get(
+    (v_created->>'orderId')::uuid
+  )->'order'->'deliveryBatches') <> 3
+  THEN
+    RAISE EXCEPTION 'ORDER_DETAIL_DELIVERY_BATCHES_MISSING';
+  END IF;
   IF public.wos_v1_manufacturing_project_get(
     (SELECT id FROM incoming_material_test_ids WHERE key = 'project')
   )->'recentOrders'->0->>'incomingMaterialQuantity' <> '100'
@@ -435,6 +535,221 @@ BEGIN
   END;
 END;
 $create$;
+
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '21000000-0000-4000-8000-000000000001',
+  true
+);
+SET LOCAL ROLE authenticated;
+DO $batch_owner_rls$
+DECLARE
+  v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.wos_production_order_batches
+  WHERE order_id = (
+    SELECT id FROM incoming_material_test_ids WHERE key = 'order'
+  );
+  IF v_count <> 6 THEN
+    RAISE EXCEPTION 'SALES_OWN_ORDER_BATCHES_NOT_READABLE';
+  END IF;
+END;
+$batch_owner_rls$;
+ROLLBACK;
+
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '21000000-0000-4000-8000-000000000006',
+  true
+);
+SET LOCAL ROLE authenticated;
+DO $batch_foreign_sales_rls$
+DECLARE
+  v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.wos_production_order_batches
+  WHERE order_id = (
+    SELECT id FROM incoming_material_test_ids WHERE key = 'order'
+  );
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'SALES_CAN_READ_FOREIGN_ORDER_BATCHES';
+  END IF;
+END;
+$batch_foreign_sales_rls$;
+ROLLBACK;
+
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '21000000-0000-4000-8000-000000000002',
+  true
+);
+SET LOCAL ROLE authenticated;
+DO $batch_operator_rls$
+DECLARE
+  v_count integer;
+BEGIN
+  SELECT count(*) INTO v_count
+  FROM public.wos_production_order_batches
+  WHERE order_id = (
+    SELECT id FROM incoming_material_test_ids WHERE key = 'order'
+  );
+  IF v_count <> 6 THEN
+    RAISE EXCEPTION 'OPERATOR_BATCHES_NOT_READABLE';
+  END IF;
+END;
+$batch_operator_rls$;
+ROLLBACK;
+
+DO $additional_image$
+DECLARE
+  v_order_id uuid := (SELECT id FROM incoming_material_test_ids WHERE key = 'order');
+  v_org_id uuid := '10000000-0000-4000-8000-000000000001';
+  v_image_id uuid := '58900000-0000-4000-8000-000000000001';
+  v_request_id uuid := '58900000-0000-4000-8000-000000000002';
+  v_path text;
+  v_registered jsonb;
+  v_replayed jsonb;
+  v_removed jsonb;
+  v_extra_image uuid;
+  v_extra_request uuid;
+  v_extra_path text;
+BEGIN
+  SELECT format(
+    'organizations/%s/wos/production-order/%s/images/other/versions/V2/%s/source.png',
+    v_org_id, v_order_id, v_image_id
+  ) INTO v_path;
+  INSERT INTO storage.objects (
+    id, bucket_id, name, version, updated_at, owner, metadata
+  ) VALUES (
+    '58900000-0000-4000-8000-000000000003',
+    'wos-private', v_path, 'v1', clock_timestamp(),
+    '21000000-0000-4000-8000-000000000001',
+    jsonb_build_object('mimetype', 'image/png', 'size', 128)
+  );
+  v_registered := public.wos_v1_register_additional_image(
+    v_order_id, v_image_id, v_request_id, v_path,
+    'source.png', 'image/png', 128, 'Synthetic additional image'
+  );
+  IF v_registered->>'status' <> 'CREATED'
+    OR v_registered->>'category' <> 'OTHER'
+    OR NOT EXISTS (
+      SELECT 1 FROM public.wos_reference_images image
+      WHERE image.id = v_image_id
+        AND image.entity_id = v_order_id
+        AND image.category = 'OTHER'
+        AND image.version_label = 'V2'
+        AND image.image_status = 'READY'
+        AND image.caption = 'Synthetic additional image'
+    )
+  THEN
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_REGISTER_FAILED';
+  END IF;
+  v_replayed := public.wos_v1_register_additional_image(
+    v_order_id, v_image_id, v_request_id, v_path,
+    'source.png', 'image/png', 128, 'Synthetic additional image'
+  );
+  IF v_replayed->>'status' <> 'REPLAYED' THEN
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_IDEMPOTENCY_REPLAY_FAILED';
+  END IF;
+  BEGIN
+    PERFORM public.wos_v1_register_additional_image(
+      v_order_id,
+      '58900000-0000-4000-8000-000000000005',
+      v_request_id,
+      v_path,
+      'source.png',
+      'image/png',
+      128,
+      'Synthetic additional image'
+    );
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_IDEMPOTENCY_CONFLICT_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '23505' THEN NULL;
+  END;
+  v_removed := public.wos_v1_remove_draft_image(
+    v_order_id, v_image_id,
+    '58900000-0000-4000-8000-000000000004'
+  );
+  IF v_removed->>'status' <> 'REMOVED'
+    OR v_removed->>'storagePath' <> v_path
+    OR NOT EXISTS (
+      SELECT 1 FROM public.wos_reference_images image
+      WHERE image.id = v_image_id
+        AND image.image_status = 'ARCHIVED'
+        AND image.superseded_at IS NOT NULL
+    )
+  THEN
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_REMOVE_FAILED';
+  END IF;
+  v_replayed := public.wos_v1_remove_draft_image(
+    v_order_id, v_image_id,
+    '58900000-0000-4000-8000-000000000004'
+  );
+  IF v_replayed->>'status' <> 'REPLAYED' THEN
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_REMOVE_REPLAY_FAILED';
+  END IF;
+  BEGIN
+    PERFORM public.wos_v1_remove_draft_image(
+      v_order_id,
+      '58900000-0000-4000-8000-000000000005',
+      '58900000-0000-4000-8000-000000000004'
+    );
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_REMOVE_IDEMPOTENCY_CONFLICT_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '23505' THEN NULL;
+  END;
+
+  FOR i IN 1..12 LOOP
+    v_extra_image := format(
+      '58910000-0000-4000-8000-%s', lpad(i::text, 12, '0')
+    )::uuid;
+    v_extra_request := format(
+      '58920000-0000-4000-8000-%s', lpad(i::text, 12, '0')
+    )::uuid;
+    v_extra_path := format(
+      'organizations/%s/wos/production-order/%s/images/other/versions/V2/%s/source.png',
+      v_org_id, v_order_id, v_extra_image
+    );
+    INSERT INTO storage.objects (
+      id, bucket_id, name, version, updated_at, owner, metadata
+    ) VALUES (
+      format('58930000-0000-4000-8000-%s', lpad(i::text, 12, '0'))::uuid,
+      'wos-private', v_extra_path, 'v1', clock_timestamp(),
+      '21000000-0000-4000-8000-000000000001',
+      jsonb_build_object('mimetype', 'image/png', 'size', 128)
+    );
+    PERFORM public.wos_v1_register_additional_image(
+      v_order_id, v_extra_image, v_extra_request, v_extra_path,
+      'source.png', 'image/png', 128, 'Synthetic additional image ' || i::text
+    );
+  END LOOP;
+  BEGIN
+    v_extra_image := '58910000-0000-4000-8000-000000000013';
+    v_extra_request := '58920000-0000-4000-8000-000000000013';
+    v_extra_path := format(
+      'organizations/%s/wos/production-order/%s/images/other/versions/V2/%s/source.png',
+      v_org_id, v_order_id, v_extra_image
+    );
+    INSERT INTO storage.objects (
+      id, bucket_id, name, version, updated_at, owner, metadata
+    ) VALUES (
+      '58930000-0000-4000-8000-000000000013',
+      'wos-private', v_extra_path, 'v1', clock_timestamp(),
+      '21000000-0000-4000-8000-000000000001',
+      jsonb_build_object('mimetype', 'image/png', 'size', 128)
+    );
+    PERFORM public.wos_v1_register_additional_image(
+      v_order_id, v_extra_image, v_extra_request, v_extra_path,
+      'source.png', 'image/png', 128, 'Synthetic additional image 13'
+    );
+    RAISE EXCEPTION 'ADDITIONAL_IMAGE_LIMIT_NOT_ENFORCED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+END;
+$additional_image$;
 
 BEGIN;
 

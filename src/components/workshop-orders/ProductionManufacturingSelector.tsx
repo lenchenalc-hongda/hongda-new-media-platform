@@ -117,6 +117,7 @@ export default function ProductionManufacturingSelector({
   currentSpecValues,
   initialProjectId,
   initialVariantId,
+  showSpecWorkflow = true,
   onBindingChange,
 }: {
   readonly disabled: boolean;
@@ -125,6 +126,7 @@ export default function ProductionManufacturingSelector({
   readonly currentSpecValues: TemplateValues;
   readonly initialProjectId?: string;
   readonly initialVariantId?: string;
+  readonly showSpecWorkflow?: boolean;
   readonly onBindingChange: (change: ManufacturingBindingChange) => void;
 }) {
   const [customerQuery, setCustomerQuery] = useState('');
@@ -996,7 +998,7 @@ export default function ProductionManufacturingSelector({
         </section>
       )}
 
-      {selectedProject && detail && (
+      {showSpecWorkflow && selectedProject && detail && (
         <section className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>

@@ -34,13 +34,27 @@ export const productionOrderCreateSchema = z.object({
   versionLabel: nonEmpty.max(120),
   requestedQuantity: positiveInt,
   incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
+  incomingMaterialArrivalDate: z.string().date(),
+  incomingMaterialArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  filmQuantity: z.number().positive().max(999999999.999),
+  filmQuantityUnit: z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']),
+  filmArrivalDate: z.string().date(),
+  filmArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']),
+  fixtureExpectedDate: z.string().date().nullable().optional(),
+  rollerRequired: z.boolean(),
+  rollerArrivalStatus: z.enum(['EXPECTED', 'ARRIVED']).nullable().optional(),
+  rollerExpectedDate: z.string().date().nullable().optional(),
   currentBatchQuantity: positiveInt,
-  plannedShipDate: z.string().date().nullable().optional(),
+  plannedShipDate: z.string().date(),
   splitDelivery: z.boolean().default(false),
+  followUpBatches: z.array(z.object({
+    quantity: positiveInt,
+    plannedShipDate: z.string().date(),
+  }).strict()).max(19).optional(),
   productMaterial: nonEmpty.max(200),
   surfaceTreatment: z.string().trim().min(1).max(300).nullable().optional(),
   patternScope: z.string().trim().min(1).max(300).nullable().optional(),
-  seamTolerance: z.string().trim().min(1).max(300).nullable().optional(),
   positionReference: z.string().trim().min(1).max(500).nullable().optional(),
   customerAcceptanceStandard: z.string().trim().min(1).max(2000).nullable().optional(),
   materialNotes: z.string().trim().min(1).max(2000).nullable().optional(),
@@ -51,18 +65,50 @@ export const productionOrderCreateSchema = z.object({
   labelMarkingRule: z.string().trim().min(1).max(1000).nullable().optional(),
   createdByProfileId: uuid,
 }).strict().superRefine((value, ctx) => {
-  if (value.currentBatchQuantity > value.requestedQuantity) {
+  const followUps = value.followUpBatches ?? [];
+  const followUpTotal = followUps.reduce((sum, batch) => sum + batch.quantity, 0);
+  const firstBatchQuantity = value.requestedQuantity - followUpTotal;
+  if ((value.splitDelivery && followUps.length === 0)
+    || (!value.splitDelivery && followUps.length > 0)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['currentBatchQuantity'],
-      message: 'current batch quantity cannot exceed requested quantity',
+      path: ['followUpBatches'],
+      message: 'delivery plan must match split delivery',
     });
   }
-  if (value.currentBatchQuantity !== value.requestedQuantity) {
+  if (firstBatchQuantity <= 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['followUpBatches'],
+      message: 'first batch quantity must be positive',
+    });
+  } else if (value.currentBatchQuantity !== firstBatchQuantity) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['currentBatchQuantity'],
-      message: 'single batch quantity must equal order quantity',
+      message: 'current batch quantity must equal computed first batch',
+    });
+  }
+  if (value.fixtureArrivalStatus === 'EXPECTED' && !value.fixtureExpectedDate) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['fixtureExpectedDate'],
+      message: 'fixture expected date is required',
+    });
+  }
+  if (value.rollerRequired && !value.rollerArrivalStatus) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['rollerArrivalStatus'],
+      message: 'roller status is required',
+    });
+  }
+  if (value.rollerRequired && value.rollerArrivalStatus === 'EXPECTED'
+    && !value.rollerExpectedDate) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['rollerExpectedDate'],
+      message: 'roller expected date is required',
     });
   }
 });

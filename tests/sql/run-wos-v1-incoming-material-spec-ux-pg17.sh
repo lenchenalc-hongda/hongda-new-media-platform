@@ -178,6 +178,18 @@ AFTER_LEGACY_DIGEST="$(psql_db "$DATABASE" -qAt -c "
   )
 ")" = 't' ]] || fail 'CREATE_ORDER_ACL_MISMATCH'
 [[ "$(psql_db "$DATABASE" -qAt -c "
+  SELECT NOT (
+      has_table_privilege('authenticated', 'public.wos_reference_images', 'INSERT')
+      OR has_table_privilege('authenticated', 'public.wos_reference_images', 'UPDATE')
+      OR has_table_privilege('authenticated', 'public.wos_reference_images', 'DELETE')
+      OR has_table_privilege('authenticated', 'public.wos_reference_images', 'TRUNCATE')
+      OR has_table_privilege('anon', 'public.wos_reference_images', 'INSERT')
+      OR has_table_privilege('anon', 'public.wos_reference_images', 'UPDATE')
+      OR has_table_privilege('anon', 'public.wos_reference_images', 'DELETE')
+      OR has_table_privilege('anon', 'public.wos_reference_images', 'TRUNCATE')
+    )
+")" = 't' ]] || fail 'REFERENCE_IMAGE_DIRECT_WRITE_NOT_CONTAINED'
+[[ "$(psql_db "$DATABASE" -qAt -c "
   SELECT NOT has_table_privilege(
     'authenticated',
     'public.wos_production_orders',
@@ -347,7 +359,24 @@ NO_CHANGE_ORDER_ID="$(psql_db "$DATABASE" -qAt -c "
 psql_db "$DATABASE" -q -c "
   UPDATE public.wos_production_orders
   SET incoming_material_quantity = NULL
+      ,incoming_material_arrival_date = NULL
+      ,incoming_material_arrival_status = NULL
+      ,film_quantity = NULL
+      ,film_quantity_unit = NULL
+      ,film_arrival_date = NULL
+      ,film_arrival_status = NULL
+      ,fixture_arrival_status = NULL
+      ,fixture_expected_date = NULL
+      ,roller_required = false
+      ,roller_arrival_status = NULL
+      ,roller_expected_date = NULL
   WHERE incoming_material_quantity IS NOT NULL;
+  ALTER TABLE public.wos_production_order_batches
+    DISABLE TRIGGER wos_production_order_batches_no_update;
+  DELETE FROM public.wos_production_order_batches;
+  ALTER TABLE public.wos_production_order_batches
+    ENABLE TRIGGER wos_production_order_batches_no_update;
+  DELETE FROM public.wos_additional_image_receipts;
 " >/dev/null
 set +e
 psql_db "$DATABASE" -q \
