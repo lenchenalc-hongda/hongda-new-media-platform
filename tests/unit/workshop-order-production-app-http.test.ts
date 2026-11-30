@@ -173,6 +173,7 @@ class FakeClient implements WosV1DataClient {
   readonly baselines: Row[] = [];
   readonly history: Row[] = [];
   readonly confirmations: Row[] = [];
+  readonly productionBatches: Row[] = [];
   readonly cpcCustomers: Row[] = [{
     id: cpcCustomerId,
     org_id: organizationId,
@@ -206,6 +207,7 @@ class FakeClient implements WosV1DataClient {
       if (table === 'wos_visual_baselines') return this.baselines;
       if (table === 'wos_status_history') return this.history;
       if (table === 'wos_confirmations') return this.confirmations;
+      if (table === 'wos_production_order_batches') return this.productionBatches;
       if (table === 'cpc_customer_references') return this.cpcCustomers;
       if (table === 'cpc_projects') return this.cpcProjects;
       return [];
@@ -909,6 +911,41 @@ try {
   assert.equal(fake.submissions.size, 1);
   assert.equal(fake.revisions.size, 2);
   assert.equal(fake.reviews.size, 1);
+
+  const completedOrderId = 'c3456789-1234-4234-8234-123456789012';
+  fake.orders.push({
+    ...finalOrder!,
+    id: completedOrderId,
+    order_number: 'WOS-COMPLETED-HISTORY',
+    workflow_status: 'COMPLETED',
+    version: 8,
+  });
+  fake.productionBatches.push({
+    id: 'd3456789-1234-4234-8234-123456789012',
+    organization_id: organizationId,
+    order_id: completedOrderId,
+    version_label: finalOrder!.version_label,
+    batch_number: 1,
+    batch_quantity: 100,
+    planned_ship_date: '2026-12-06',
+    created_at: '2026-11-23T00:00:06.000Z',
+  });
+  const historicalDetail = await call({
+    userId: officeUserId,
+    path: `/api/workshop-orders/v1?view=office&orderId=${completedOrderId}`,
+  });
+  assert.equal(
+    historicalDetail.status,
+    200,
+    'Sales must be able to open an exact historical order detail',
+  );
+  assert.equal(
+    ((((historicalDetail.json.data as Row).detail as Row)
+      .deliveryBatches as Row[]).length),
+    1,
+    'Structured delivery batches must retain their order_id scope contract: '
+      + JSON.stringify(historicalDetail.json),
+  );
 
   for (let index = 0; index < 55; index++) {
     fake.orders.push({

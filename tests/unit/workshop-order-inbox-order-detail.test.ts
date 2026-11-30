@@ -6,6 +6,7 @@ import {
   fixtureMaterialLabel,
   imageCategoryLabel,
   incomingMaterialLabel,
+  isAllowedWosPrivateImagePath,
   materialGapLabels,
   materialOverallStatus,
   productionOrderTitle,
@@ -19,6 +20,7 @@ import {
 
 const baseOrder: WosInboxOrder = {
   id: '22222222-2222-4222-8222-222222222222',
+  organization_id: '77777777-7777-4777-8777-777777777777',
   order_number: 'WOS-20261129-5D4ADC73FBDF',
   customer_name_snapshot: '厦门灵溪山茗韵茶叶有限公司',
   project_name_snapshot: '旧 CPC 销售项目',
@@ -155,6 +157,18 @@ assert.match(filmMaterialLabel(legacyOrder), /办公室未登记/);
 const resourceType = 'INCOMING_MATERIAL';
 assert.equal(imageCategoryLabel('FILM_PATTERN'), '花膜图案');
 assert.equal(imageCategoryLabel('OTHER'), '其他说明图片');
+assert.equal(isAllowedWosPrivateImagePath(baseOrder, {
+  storage_bucket: 'wos-private',
+  storage_path:
+    `organizations/${baseOrder.organization_id}/wos/production-order/`
+      + `${baseOrder.id}/images/product/versions/V1/id/source.png`,
+}), true);
+assert.equal(isAllowedWosPrivateImagePath(baseOrder, {
+  storage_bucket: 'public',
+  storage_path:
+    `organizations/${baseOrder.organization_id}/wos/production-order/`
+      + `${baseOrder.id}/images/product/versions/V1/id/source.png`,
+}), false);
 const gaps = materialGapLabels(legacyOrder, []);
 assert(gaps.includes('客户来料数量未记录'));
 assert(gaps.includes('夹具状态未登记'));
@@ -180,10 +194,6 @@ const detailBase: WosInboxDetail = {
   baselines: [],
   history: [],
   confirmations: [],
-  officeRevisions: [],
-  m2Receipts: [],
-  startReleases: [],
-  manufacturingSpecRevision: null,
   currentPrivateProofState: 'UNVERIFIED',
   reviewReady: false,
   canStart: false,
@@ -214,28 +224,35 @@ const route = readFileSync(
   'src/app/workshop-orders/production/orders/[orderId]/page.tsx',
   'utf8',
 );
+const manufacturingRoute = readFileSync(
+  'src/app/api/workshop-orders/v1/manufacturing-projects/route.ts',
+  'utf8',
+);
 
 assert(inbox.includes('查看完整订单'));
 assert(inbox.includes('?from=inbox'));
 assert(inbox.includes('图片、签样与安全检查'));
 assert(inbox.includes('ProductionAssignmentPanel'));
 assert(inbox.includes('OperatorActions'));
-assert(detail.includes("query: '?view=inbox&orderId='"));
+assert(detail.includes("from === 'inbox' ? 'inbox' : 'office'"));
 assert(detail.includes('fetchManufacturingOrderDetail'));
 assert(detail.includes('createSignedUrl'));
 assert(detail.includes('不展示底层文件路径'));
 assert(detail.includes('未自动开工 · canStart=false'));
 assert(!detail.includes('service_role'));
 assert(handler.includes('manufacturing_project_name'));
-assert(handler.includes("'wos_manufacturing_projects'"));
+assert(handler.includes("'wos_v1_manufacturing_order_list'"));
 assert(handler.includes("queryRows(client, 'wos_production_order_batches'"));
 assert(handler.includes("queryRows(client, 'wos_resource_readiness'"));
-assert(handler.includes("queryRows(client, 'wos_office_revisions'"));
-assert(handler.includes("queryRows(client, 'wos_v1_m2_receipts'"));
-assert(handler.includes("queryRows(client, 'wos_v1_start_releases'"));
-assert(handler.includes('manufacturingSpecRevision'));
+assert(!handler.includes("queryRows(client, 'wos_office_revisions'"));
+assert(!handler.includes("queryRows(client, 'wos_v1_m2_receipts'"));
+assert(!handler.includes("queryRows(client, 'wos_v1_start_releases'"));
+assert(!handler.includes("from('wos_manufacturing_spec_revisions')"));
 assert(handler.includes('row.order_id !== order.id'));
 assert(handler.includes('row.version_label !== order.version_label'));
+assert(handler.includes('if (!exactLookup)'));
+assert(manufacturingRoute.includes('manufacturingSpecRevision'));
+assert(manufacturingRoute.includes("'wos_v1_manufacturing_project_get'"));
 assert(route.includes("searchParams?.from === 'inbox'"));
 assert(!route.includes('service_role'));
 

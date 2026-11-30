@@ -516,7 +516,11 @@ export default function ProductionWorkshopInbox() {
                   <section className="rounded-md border border-slate-200 bg-white p-3">
                     <h4 className="text-sm font-semibold text-slate-950">交付批次</h4>
                     {detail.deliveryBatches.length === 0 ? (
-                      <p className="mt-1 text-xs text-slate-600">整单交付；该订单未记录结构化批次。</p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {order.split_delivery
+                          ? '分批交付；当前订单尚未记录结构化批次。'
+                          : '整单交付；该订单未记录结构化批次。'}
+                      </p>
                     ) : (
                       <div className="mt-2 overflow-x-auto">
                         <table className="min-w-[36rem] divide-y divide-slate-200 text-left text-xs">

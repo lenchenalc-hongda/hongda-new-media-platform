@@ -19,6 +19,7 @@ import {
   formatDateTime,
   imageCategoryLabel,
   incomingMaterialLabel,
+  isAllowedWosPrivateImagePath,
   materialGapLabels,
   materialOverallStatus,
   materialOverallToneClass,
@@ -190,7 +191,8 @@ export default function ProductionOrderDetailView({
     void Promise.all([
       fetchWosV1({
         method: 'GET',
-        query: '?view=inbox&orderId=' + encodeURIComponent(orderId),
+        query: `?view=${from === 'inbox' ? 'inbox' : 'office'}&orderId=`
+          + encodeURIComponent(orderId),
         signal: controller.signal,
       }),
       fetchManufacturingOrderDetail(orderId, controller.signal),
@@ -225,7 +227,7 @@ export default function ProductionOrderDetailView({
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [orderId]);
+  }, [from, orderId]);
 
   const currentImages = useMemo(() => {
     if (!operational) return [];
@@ -244,7 +246,7 @@ export default function ProductionOrderDetailView({
     const client = createClient();
     if (!client) return () => { active = false; };
     void Promise.all(currentImages.map(async image => {
-      if (!image.storage_bucket || !image.storage_path) {
+      if (!isAllowedWosPrivateImagePath(operational.order, image)) {
         return [image.id, ''] as const;
       }
       const signed = await client.storage
@@ -300,6 +302,10 @@ export default function ProductionOrderDetailView({
   const currentBaseline = operational.baselines.find(baseline =>
     baseline.version_label === order.version_label
     && baseline.status === 'CURRENT') ?? null;
+  const versionHistory = operational.history.filter(event =>
+    typeof event.metadata?.newVersion === 'number'
+    || event.reason_code.includes('REVISION')
+    || event.reason_code.includes('RESUBMIT'));
   const requiredImages = currentImages.filter(image =>
     ['PRODUCT', 'FILM_PATTERN', 'CUSTOMER_APPROVED_SAMPLE', 'SIGNED_SAMPLE']
       .includes(image.category));
@@ -357,7 +363,9 @@ export default function ProductionOrderDetailView({
       >
         {operational.deliveryBatches.length === 0 ? (
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
-            <p className="font-semibold">整单交付</p>
+            <p className="font-semibold">
+              {order.split_delivery ? '分批交付 · 批次待记录' : '整单交付'}
+            </p>
             <p className="mt-1 text-xs text-slate-600">
               总数量 {order.requested_quantity} 件 · 计划出货 {formatDateOnly(order.planned_ship_date)}
             </p>
@@ -495,16 +503,16 @@ export default function ProductionOrderDetailView({
         description="长期产品模板版本与本张生产订单业务版本独立记录。"
       >
         <FactGrid values={[
-          ['长期规格模板', operational.manufacturingSpecRevision
-            ? `V${operational.manufacturingSpecRevision.revision_number} · ${operational.manufacturingSpecRevision.status}`
+          ['长期规格模板', manufacturing?.manufacturingSpecRevision
+            ? `V${manufacturing.manufacturingSpecRevision.revisionNumber} · ${manufacturing.manufacturingSpecRevision.status}`
             : '未记录'],
           ['当前订单版本', `${order.version_label} / v${order.version}`],
-          ['规格确认时间', operational.manufacturingSpecRevision
-            ? formatDateTime(operational.manufacturingSpecRevision.confirmed_at)
+          ['规格确认时间', manufacturing?.manufacturingSpecRevision
+            ? formatDateTime(manufacturing.manufacturingSpecRevision.confirmedAt)
             : '未记录'],
-          ['Office 修订记录', `${operational.officeRevisions?.length ?? 0} 条`],
+          ['Office 修订记录', `${versionHistory.length} 条`],
         ]} />
-        {(operational.officeRevisions?.length ?? 0) > 0 && (
+        {versionHistory.length > 0 && (
           <div className="mt-3 overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead className="text-slate-500">
@@ -516,11 +524,15 @@ export default function ProductionOrderDetailView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {operational.officeRevisions?.map(revision => (
-                  <tr key={revision.request_id}>
-                    <td className="py-2 pr-4">{revision.action}</td>
-                    <td className="py-2 pr-4">v{revision.expected_version} → v{revision.new_version}</td>
-                    <td className="py-2 pr-4">{revision.reason || '未填写'}</td>
+                {versionHistory.map((revision, index) => (
+                  <tr key={revision.created_at + ':' + index}>
+                    <td className="py-2 pr-4">{revision.reason_code}</td>
+                    <td className="py-2 pr-4">
+                      {typeof revision.metadata?.newVersion === 'number'
+                        ? `v${revision.metadata.previousVersion ?? '?'} → v${revision.metadata.newVersion}`
+                        : `${revision.previous_status || '开始'} → ${revision.next_status}`}
+                    </td>
+                    <td className="py-2 pr-4">{revision.note || '未填写'}</td>
                     <td className="py-2">{formatDateTime(revision.created_at)}</td>
                   </tr>
                 ))}
@@ -540,8 +552,10 @@ export default function ProductionOrderDetailView({
             ['物料齐套', settled ? '当前版本已验收' : '尚未完成'],
             ['Office 签认', currentBaseline?.office_confirmed_at ? formatDateTime(currentBaseline.office_confirmed_at) : '待完成'],
             ['Workshop 签认', currentBaseline?.workshop_confirmed_at ? formatDateTime(currentBaseline.workshop_confirmed_at) : '待完成'],
-            ['M2 回执', `${operational.m2Receipts?.length ?? 0} 条`],
-            ['Manager 放行', `${operational.startReleases?.length ?? 0} 条`],
+            ['M2 物料核验', settled ? '当前版本已核验' : '尚未完成'],
+            ['Manager 放行', ['READY_TO_START', 'IN_PRODUCTION', 'COMPLETED'].includes(order.workflow_status)
+              ? `已进入 ${workflowStatusLabel(order.workflow_status)}`
+              : '尚未进入已放行状态'],
             ['CURRENT Baseline', currentBaseline ? '已建立' : '未建立'],
             ['开工状态', '未自动开工 · canStart=false'],
           ].map(([label, value]) => (
@@ -590,13 +604,9 @@ export default function ProductionOrderDetailView({
                 <p className="mt-1 text-slate-600">{operational.confirmations?.length ?? 0} 条</p>
               </div>
               <div className="rounded-md border border-slate-200 p-3 text-xs">
-                <p className="font-semibold text-slate-900">Manager 放行摘要</p>
+                <p className="font-semibold text-slate-900">M2 / Manager 回执</p>
                 <p className="mt-1 text-slate-600">
-                  {(operational.startReleases?.length ?? 0) > 0
-                    ? operational.startReleases
-                      ?.map(release => formatDateTime(release.created_at))
-                      .join('、')
-                    : '尚未放行'}
+                  M2 与放行内部回执表不向浏览器直读；本页以当前订单状态、Baseline 与双方签认字段为准。
                 </p>
               </div>
             </div>

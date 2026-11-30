@@ -163,6 +163,62 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       p_order_id: orderId,
     });
     if (result.error) return rpcFailure(result.error);
+    const orderData = result.data && typeof result.data === 'object'
+      ? result.data as Record<string, unknown>
+      : null;
+    const orderRow = orderData?.order && typeof orderData.order === 'object'
+      ? orderData.order as Record<string, unknown>
+      : null;
+    const projectId = typeof orderRow?.projectId === 'string'
+      ? orderRow.projectId
+      : null;
+    if (projectId && uuidPattern.test(projectId)) {
+      const projectResult = await client.rpc(
+        'wos_v1_manufacturing_project_get',
+        { p_project_id: projectId },
+      );
+      const projectData = projectResult.data && typeof projectResult.data === 'object'
+        ? projectResult.data as Record<string, unknown>
+        : null;
+      const recentOrders = Array.isArray(projectData?.recentOrders)
+        ? projectData.recentOrders
+        : [];
+      const specRevisions = Array.isArray(projectData?.specRevisions)
+        ? projectData.specRevisions
+        : [];
+      const orderSummary = recentOrders.find(value => {
+        const row = value && typeof value === 'object'
+          ? value as Record<string, unknown>
+          : null;
+        return row?.id === orderId;
+      });
+      const specRevisionId = orderSummary && typeof orderSummary === 'object'
+        ? (orderSummary as Record<string, unknown>).specRevisionId
+        : null;
+      const specRevision = typeof specRevisionId === 'string'
+        ? specRevisions.find(value => {
+            const row = value && typeof value === 'object'
+              ? value as Record<string, unknown>
+              : null;
+            return row?.id === specRevisionId;
+          })
+        : null;
+      if (orderRow) {
+        orderRow.manufacturingSpecRevisionId =
+          typeof specRevisionId === 'string' ? specRevisionId : null;
+        if (specRevision && typeof specRevision === 'object') {
+          const revision = specRevision as Record<string, unknown>;
+          orderRow.manufacturingSpecRevision = {
+            revisionNumber: revision.revisionNumber,
+            status: revision.status,
+            confirmedAt: revision.confirmedAt,
+            createdAt: revision.createdAt,
+          };
+        } else {
+          orderRow.manufacturingSpecRevision = null;
+        }
+      }
+    }
     return respond(200, 'OK', result.data);
   }
   if (view === 'orders') {

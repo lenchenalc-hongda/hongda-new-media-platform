@@ -19,6 +19,7 @@ export interface WosInboxResourceSummary {
 
 export interface WosInboxOrder {
   readonly id: string;
+  readonly organization_id: string;
   readonly order_number: string;
   readonly customer_name_snapshot: string;
   readonly project_name_snapshot: string | null;
@@ -110,41 +111,6 @@ export interface WosInboxHistory {
   readonly metadata: Record<string, unknown>;
 }
 
-export interface WosInboxOfficeRevision {
-  readonly request_id: string;
-  readonly action: string;
-  readonly expected_version: number;
-  readonly new_version: number;
-  readonly reason: string | null;
-  readonly created_at: string;
-}
-
-export interface WosInboxM2Receipt {
-  readonly request_id: string;
-  readonly action: string;
-  readonly expected_version: number;
-  readonly production_version_label: string;
-  readonly receipt_digest: string;
-  readonly created_at: string;
-}
-
-export interface WosInboxStartRelease {
-  readonly request_id: string;
-  readonly baseline_id: string;
-  readonly actor_profile_id: string;
-  readonly expected_version: number;
-  readonly proof_set_digest: string;
-  readonly created_at: string;
-}
-
-export interface WosInboxSpecRevision {
-  readonly id: string;
-  readonly revision_number: number;
-  readonly status: string;
-  readonly confirmed_at: string | null;
-  readonly created_at: string;
-}
-
 export interface WosInboxDetail {
   readonly order: WosInboxOrder;
   readonly blockers: readonly {
@@ -180,10 +146,6 @@ export interface WosInboxDetail {
   readonly baselines: readonly WosInboxBaseline[];
   readonly history: readonly WosInboxHistory[];
   readonly confirmations?: readonly WosInboxConfirmation[];
-  readonly officeRevisions?: readonly WosInboxOfficeRevision[];
-  readonly m2Receipts?: readonly WosInboxM2Receipt[];
-  readonly startReleases?: readonly WosInboxStartRelease[];
-  readonly manufacturingSpecRevision?: WosInboxSpecRevision | null;
   readonly currentPrivateProofState: 'UNVERIFIED';
   readonly reviewReady: false;
   readonly canStart: false;
@@ -475,4 +437,15 @@ export function imageCategoryLabel(category: string): string {
   if (category === 'SIGNED_SAMPLE') return '大货签样';
   if (category === 'OTHER') return '其他说明图片';
   return category;
+}
+
+export function isAllowedWosPrivateImagePath(
+  order: Pick<WosInboxOrder, 'id' | 'organization_id'>,
+  image: Pick<WosInboxImage, 'storage_bucket' | 'storage_path'>,
+): boolean {
+  const prefix = `organizations/${order.organization_id}/wos/production-order/`
+    + `${order.id}/images/`;
+  return image.storage_bucket === 'wos-private'
+    && image.storage_path.startsWith(prefix)
+    && !image.storage_path.includes('..');
 }
