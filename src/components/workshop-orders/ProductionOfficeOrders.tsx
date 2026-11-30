@@ -21,8 +21,19 @@ import {
   didWosVerifiedImageHashesChange,
 } from '@/lib/workshop-orders/office-business-version';
 import { createClient } from '@/lib/supabase/client';
+import { calculateProductionSpareRate } from '@/lib/workshop-orders/production-quantity';
+import {
+  buildProductionDeliveryPlan,
+  createEmptyProductionOrderDraft,
+  PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+  PRODUCTION_FILM_UNIT_OPTIONS,
+  type DeliveryFollowUpBatchDraft,
+} from '@/lib/workshop-orders/office-entry';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
+import ProductionSpareRateNotice from './ProductionSpareRateNotice';
+import ProductionDeliveryPlanEditor from './ProductionDeliveryPlanEditor';
+import ProductionMaterialRequirements from './ProductionMaterialRequirements';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
 
@@ -40,6 +51,18 @@ interface OfficeOrder {
   readonly pattern_scope: string | null;
   readonly seam_tolerance: string | null;
   readonly requested_quantity: number;
+  readonly incoming_material_quantity: number | null;
+  readonly incoming_material_arrival_date: string | null;
+  readonly incoming_material_arrival_status: string | null;
+  readonly film_quantity: number | null;
+  readonly film_quantity_unit: string | null;
+  readonly film_arrival_date: string | null;
+  readonly film_arrival_status: string | null;
+  readonly fixture_arrival_status: string | null;
+  readonly fixture_expected_date: string | null;
+  readonly roller_required: boolean;
+  readonly roller_arrival_status: string | null;
+  readonly roller_expected_date: string | null;
   readonly current_batch_quantity: number;
   readonly customer_acceptance_standard: string | null;
   readonly position_reference: string | null;
@@ -60,6 +83,8 @@ interface OfficeImage {
   readonly category: string;
   readonly image_status: string;
   readonly version_label: string;
+  readonly storage_path?: string;
+  readonly caption?: string | null;
 }
 
 interface OfficeDetail {
@@ -69,6 +94,13 @@ interface OfficeDetail {
     readonly openedAt: string;
   }[];
   readonly images: readonly OfficeImage[];
+  readonly deliveryBatches: readonly {
+    readonly id: string;
+    readonly batch_number: number;
+    readonly batch_quantity: number;
+    readonly planned_ship_date: string;
+    readonly version_label: string;
+  }[];
   readonly resources: readonly {
     readonly resource_type: string;
     readonly status: string;
@@ -102,13 +134,25 @@ type PatchField =
   | 'productName'
   | 'productMaterial'
   | 'requestedQuantity'
+  | 'incomingMaterialQuantity'
+  | 'incomingMaterialArrivalDate'
+  | 'incomingMaterialArrivalStatus'
+  | 'filmQuantity'
+  | 'filmQuantityUnit'
+  | 'filmArrivalDate'
+  | 'filmArrivalStatus'
+  | 'fixtureArrivalStatus'
+  | 'fixtureExpectedDate'
+  | 'rollerRequired'
+  | 'rollerArrivalStatus'
+  | 'rollerExpectedDate'
   | 'currentBatchQuantity'
   | 'priority'
   | 'isUrgent'
   | 'plannedShipDate'
+  | 'splitDelivery'
   | 'surfaceTreatment'
   | 'patternScope'
-  | 'seamTolerance'
   | 'positionReference'
   | 'customerAcceptanceStandard'
   | 'materialNotes'
@@ -118,7 +162,7 @@ type PatchField =
   | 'cartonQuantity'
   | 'labelMarkingRule';
 
-const correctionFields: readonly {
+const baseCorrectionFields: readonly {
   readonly key: PatchField;
   readonly label: string;
   readonly kind?: 'text' | 'number' | 'date' | 'select' | 'checkbox';
@@ -126,8 +170,6 @@ const correctionFields: readonly {
 }[] = [
   { key: 'productName', label: '产品名称' },
   { key: 'productMaterial', label: '产品材质' },
-  { key: 'requestedQuantity', label: '订单总数量', kind: 'number' },
-  { key: 'currentBatchQuantity', label: '本批生产数量', kind: 'number' },
   {
     key: 'priority',
     label: '优先级',
@@ -140,7 +182,6 @@ const correctionFields: readonly {
     ],
   },
   { key: 'isUrgent', label: '加急订单', kind: 'checkbox' },
-  { key: 'plannedShipDate', label: '计划出货日期', kind: 'date' },
   { key: 'surfaceTreatment', label: '表面处理' },
   {
     key: 'patternScope',
@@ -152,7 +193,6 @@ const correctionFields: readonly {
       { value: 'MIXED', label: '满版 + 局部' },
     ],
   },
-  { key: 'seamTolerance', label: '接缝限距' },
   { key: 'customerAcceptanceStandard', label: '客户验收标准' },
   { key: 'positionReference', label: '印刷定位 / 位置说明' },
   { key: 'materialNotes', label: '材料补充说明' },
@@ -163,18 +203,77 @@ const correctionFields: readonly {
   { key: 'labelMarkingRule', label: '唛头 / 标签规则' },
 ];
 
+const materialCorrectionFields: typeof baseCorrectionFields = [
+  { key: 'incomingMaterialQuantity', label: '客户来料数量', kind: 'number' },
+  { key: 'incomingMaterialArrivalDate', label: '客户来料到位日期', kind: 'date' },
+  {
+    key: 'incomingMaterialArrivalStatus',
+    label: '客户来料到位状态',
+    kind: 'select',
+    options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+  },
+  { key: 'filmQuantity', label: '花膜数量', kind: 'number' },
+  {
+    key: 'filmQuantityUnit',
+    label: '花膜数量单位',
+    kind: 'select',
+    options: PRODUCTION_FILM_UNIT_OPTIONS,
+  },
+  { key: 'filmArrivalDate', label: '花膜到位日期', kind: 'date' },
+  {
+    key: 'filmArrivalStatus',
+    label: '花膜到位状态',
+    kind: 'select',
+    options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+  },
+  {
+    key: 'fixtureArrivalStatus',
+    label: '夹具到位状态',
+    kind: 'select',
+    options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+  },
+  { key: 'fixtureExpectedDate', label: '夹具预计到位日期', kind: 'date' },
+  { key: 'rollerRequired', label: '需要胶轮', kind: 'checkbox' },
+  {
+    key: 'rollerArrivalStatus',
+    label: '胶轮到位状态',
+    kind: 'select',
+    options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+  },
+  { key: 'rollerExpectedDate', label: '胶轮预计到位日期', kind: 'date' },
+];
+
+const correctionFields = [
+  ...baseCorrectionFields,
+  ...materialCorrectionFields,
+] as const;
+
 function valuesFor(order: OfficeOrder): Record<PatchField, string> {
   return {
     productName: order.product_name,
     productMaterial: order.product_material,
     requestedQuantity: String(order.requested_quantity),
+    incomingMaterialQuantity: order.incoming_material_quantity === null
+      ? ''
+      : String(order.incoming_material_quantity),
+    incomingMaterialArrivalDate: order.incoming_material_arrival_date ?? '',
+    incomingMaterialArrivalStatus: order.incoming_material_arrival_status ?? '',
+    filmQuantity: order.film_quantity === null ? '' : String(order.film_quantity),
+    filmQuantityUnit: order.film_quantity_unit ?? '',
+    filmArrivalDate: order.film_arrival_date ?? '',
+    filmArrivalStatus: order.film_arrival_status ?? '',
+    fixtureArrivalStatus: order.fixture_arrival_status ?? '',
+    fixtureExpectedDate: order.fixture_expected_date ?? '',
+    rollerRequired: String(order.roller_required),
+    rollerArrivalStatus: order.roller_arrival_status ?? '',
+    rollerExpectedDate: order.roller_expected_date ?? '',
     currentBatchQuantity: String(order.current_batch_quantity),
     priority: order.priority,
     isUrgent: String(order.is_urgent),
     plannedShipDate: order.planned_ship_date ?? '',
+    splitDelivery: String(false),
     surfaceTreatment: order.surface_treatment ?? '',
     patternScope: order.pattern_scope ?? '',
-    seamTolerance: order.seam_tolerance ?? '',
     customerAcceptanceStandard: order.customer_acceptance_standard ?? '',
     positionReference: order.position_reference ?? '',
     materialNotes: order.material_notes ?? '',
@@ -289,15 +388,29 @@ function CorrectionImageUploader({
 function CorrectionEditor({
   order,
   images,
+  deliveryBatches,
   writeEnabled,
   onSaved,
 }: {
   readonly order: OfficeOrder;
   readonly images: readonly OfficeImage[];
+  readonly deliveryBatches: OfficeDetail['deliveryBatches'];
   readonly writeEnabled: boolean;
   readonly onSaved: () => void;
 }) {
   const [values, setValues] = useState(() => valuesFor(order));
+  const [splitDelivery, setSplitDelivery] = useState(
+    deliveryBatches.length > 1,
+  );
+  const [followUpBatches, setFollowUpBatches] = useState<
+    DeliveryFollowUpBatchDraft[]
+  >(deliveryBatches
+    .filter(batch => batch.batch_number > 1)
+    .sort((a, b) => a.batch_number - b.batch_number)
+    .map(batch => ({
+      quantity: String(batch.batch_quantity),
+      plannedShipDate: batch.planned_ship_date,
+    })));
   const [replacementFiles, setReplacementFiles] = useState<
     Partial<Record<WosV1ImageCategory, File>>
   >({});
@@ -312,18 +425,98 @@ function CorrectionEditor({
     images,
     order.version_label,
   ).ready;
+  const liveOrderQuantity = /^[1-9]\d*$/.test(values.requestedQuantity.trim())
+    ? Number(values.requestedQuantity)
+    : null;
+  const liveIncomingQuantity = /^(0|[1-9]\d*)$/.test(
+    values.incomingMaterialQuantity.trim(),
+  )
+    ? Number(values.incomingMaterialQuantity)
+    : null;
+  const spareRate = calculateProductionSpareRate(
+    liveOrderQuantity,
+    liveIncomingQuantity,
+  );
+  const deliveryPlanDraft = {
+    ...createEmptyProductionOrderDraft(),
+    requestedQuantity: values.requestedQuantity,
+    plannedShipDate: values.plannedShipDate,
+    splitDelivery,
+    followUpBatches,
+  };
+  const deliveryPlan = buildProductionDeliveryPlan({
+    requestedQuantity: liveOrderQuantity,
+    splitDelivery,
+    firstBatchDate: values.plannedShipDate,
+    followUpBatches,
+  });
 
   async function submit(action: 'SAVE_CORRECTION' | 'RESUBMIT_ORDER'): Promise<void> {
     if (busy || !writeEnabled) return;
     const before = valuesFor(order);
-    const patch: Record<string, string | number | boolean> = {};
+    const patch: Record<
+      string,
+      string | number | boolean | null | readonly unknown[]
+    > = {};
     for (const field of correctionFields) {
       const next = values[field.key].trim();
       if (next !== before[field.key]) {
+        if (field.kind === 'number' && next === '') {
+          if (field.key === 'cartonQuantity') {
+            patch[field.key] = null;
+            continue;
+          }
+          setMessage(`${field.label}不能为空。`);
+          return;
+        }
+        if (field.kind === 'date' && next === ''
+          && (field.key === 'fixtureExpectedDate'
+            || field.key === 'rollerExpectedDate')) {
+          patch[field.key] = null;
+          continue;
+        }
+        if (field.kind === 'date' && next === '') {
+          setMessage(`${field.label}不能为空。`);
+          return;
+        }
         patch[field.key] = field.kind === 'number'
           ? Number(next)
           : field.kind === 'checkbox' ? next === 'true' : next;
       }
+    }
+    const plan = buildProductionDeliveryPlan({
+      requestedQuantity: /^[1-9]\d*$/.test(values.requestedQuantity.trim())
+        ? Number(values.requestedQuantity)
+        : null,
+      splitDelivery,
+      firstBatchDate: values.plannedShipDate,
+      followUpBatches,
+    });
+    if (!plan.ok) {
+      setMessage('交付计划不完整：' + plan.code);
+      return;
+    }
+    if (Number(values.requestedQuantity) !== order.requested_quantity) {
+      patch.requestedQuantity = Number(values.requestedQuantity);
+    }
+    if (values.plannedShipDate !== (order.planned_ship_date ?? '')) {
+      patch.plannedShipDate = values.plannedShipDate;
+    }
+    if (splitDelivery !== (deliveryBatches.length > 1)) {
+      patch.splitDelivery = splitDelivery;
+    }
+    const originalFollowUps = deliveryBatches
+      .filter(batch => batch.batch_number > 1)
+      .sort((a, b) => a.batch_number - b.batch_number)
+      .map(batch => ({
+        quantity: String(batch.batch_quantity),
+        plannedShipDate: batch.planned_ship_date,
+      }));
+    if (JSON.stringify(followUpBatches) !== JSON.stringify(originalFollowUps)) {
+      patch.followUpBatches = plan.followUpBatches;
+    }
+    if (Number(values.currentBatchQuantity) !== plan.firstBatchQuantity) {
+      patch.currentBatchQuantity = plan.firstBatchQuantity;
     }
     const selectedFiles = WOS_V1_IMAGE_CATEGORIES
       .map(category => replacementFiles[category])
@@ -487,8 +680,25 @@ function CorrectionEditor({
 
   return (
     <section className="mt-3 space-y-3 border-t border-amber-200 pt-3">
+      <div className="rounded-md border border-blue-200 bg-blue-50 p-3">
+        <h4 className="mb-3 text-xs font-semibold text-blue-950">数量与交付修订</h4>
+        <ProductionDeliveryPlanEditor
+          draft={deliveryPlanDraft}
+          errors={deliveryPlan.ok ? {} : { deliveryBatches: deliveryPlan.code }}
+          disabled={busy || !writeEnabled}
+          onChange={(key, value) => {
+            if (key === 'splitDelivery') {
+              setSplitDelivery(Boolean(value));
+              if (!value) setFollowUpBatches([]);
+            } else {
+              setValues(current => ({ ...current, [key]: String(value) }));
+            }
+          }}
+          onFollowUpBatchesChange={batches => setFollowUpBatches([...batches])}
+        />
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {correctionFields.map(field => (
+        {baseCorrectionFields.map(field => (
           <label key={field.key} className="text-xs font-medium text-gray-800">
             {field.label}
             {field.kind === 'select' ? (
@@ -524,7 +734,9 @@ function CorrectionEditor({
                 type={field.kind === 'number'
                   ? 'number'
                   : field.kind === 'date' ? 'date' : 'text'}
-                min={field.kind === 'number' ? 1 : undefined}
+                min={field.kind === 'number'
+                  ? field.key === 'incomingMaterialQuantity' ? 0 : 1
+                  : undefined}
                 step={field.kind === 'number' ? 1 : undefined}
                 value={values[field.key]}
                 disabled={busy || !writeEnabled}
@@ -538,6 +750,101 @@ function CorrectionEditor({
           </label>
         ))}
       </div>
+      <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+        <h4 className="mb-3 text-xs font-semibold text-slate-950">来料情况修订</h4>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {materialCorrectionFields.map(field => (
+            <label key={field.key} className="text-xs font-medium text-gray-800">
+              {field.label}
+              {field.kind === 'select' ? (
+                <select
+                  value={values[field.key]}
+                  disabled={busy || !writeEnabled}
+                  onChange={event => {
+                    if ((field.key === 'fixtureArrivalStatus'
+                      || field.key === 'rollerArrivalStatus')
+                      && event.target.value === 'ARRIVED') {
+                      const dateKey = field.key === 'fixtureArrivalStatus'
+                        ? 'fixtureExpectedDate'
+                        : 'rollerExpectedDate';
+                      setValues(current => ({
+                        ...current,
+                        [field.key]: event.target.value,
+                        [dateKey]: '',
+                      }));
+                      setMessage('');
+                      return;
+                    }
+                    setValues(current => ({
+                      ...current,
+                      [field.key]: event.target.value,
+                    }));
+                    setMessage('');
+                  }}
+                  className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+                >
+                  <option value="">未填写</option>
+                  {field.options?.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              ) : field.kind === 'checkbox' ? (
+                <select
+                  value={values[field.key]}
+                  disabled={busy || !writeEnabled}
+                  onChange={event => {
+                    if (field.key === 'rollerRequired'
+                      && event.target.value === 'false') {
+                      setValues(current => ({
+                        ...current,
+                        rollerRequired: 'false',
+                        rollerArrivalStatus: '',
+                        rollerExpectedDate: '',
+                      }));
+                      setMessage('');
+                      return;
+                    }
+                    setValues(current => ({
+                      ...current,
+                      [field.key]: event.target.value,
+                    }));
+                    setMessage('');
+                  }}
+                  className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+                >
+                  <option value="false">否</option>
+                  <option value="true">是</option>
+                </select>
+              ) : (
+                <input
+                  type={field.kind === 'number'
+                    ? 'number'
+                    : field.kind === 'date' ? 'date' : 'text'}
+                  min={field.kind === 'number'
+                    ? field.key === 'incomingMaterialQuantity'
+                      ? 0
+                      : field.key === 'filmQuantity' ? '0.001' : 1
+                    : undefined}
+                  step={field.kind === 'number'
+                    ? field.key === 'filmQuantity' ? '0.001' : 1
+                    : undefined}
+                  value={values[field.key]}
+                  disabled={busy || !writeEnabled}
+                  onChange={event => {
+                    setValues(current => ({
+                      ...current,
+                      [field.key]: event.target.value,
+                    }));
+                    setMessage('');
+                  }}
+                  className="mt-1 w-full rounded-md border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"
+                />
+              )}
+            </label>
+          ))}
+        </div>
+      </div>
+      <ProductionSpareRateNotice result={spareRate} />
       <div className="rounded-md border border-blue-200 bg-blue-50 p-3">
         <p className="text-xs font-semibold text-blue-950">更换当前图稿（可选）</p>
         <p className="mt-1 text-xs text-blue-900">
@@ -779,6 +1086,10 @@ export default function ProductionOfficeOrders() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
+          const spareRate = calculateProductionSpareRate(
+            order.requested_quantity,
+            order.incoming_material_quantity,
+          );
           return (
             <article key={key} className="rounded-md border border-gray-200 p-3 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -788,6 +1099,32 @@ export default function ProductionOfficeOrders() {
                   </p>
                   <p className="mt-1 text-gray-600">
                     {order.customer_name_snapshot} · {order.version_label} / v{order.version}
+                  </p>
+                  <p className="mt-1 text-gray-600">
+                    订单 {order.requested_quantity} 件 ·
+                    {' '}来料 {order.incoming_material_quantity === null
+                      ? '历史订单未记录来料数量'
+                      : `${order.incoming_material_quantity} 件`}
+                  </p>
+                  {spareRate && (
+                    <p className={`mt-1 font-medium ${
+                      spareRate.status === 'NORMAL'
+                        ? 'text-emerald-700'
+                        : spareRate.status === 'WARNING'
+                          ? 'text-yellow-800'
+                          : 'text-red-700'
+                    }`}>
+                      额外备品率 {spareRate.ratePercent}%
+                    </p>
+                  )}
+                  <p className="mt-1 text-gray-600">
+                    花膜 {order.film_quantity ?? '未记录'}
+                    {' '}{order.film_quantity_unit ?? ''} ·
+                    {' '}夹具 {order.fixture_arrival_status === 'ARRIVED'
+                      ? '已到位' : order.fixture_arrival_status === 'EXPECTED'
+                        ? `预计 ${order.fixture_expected_date ?? '日期未记录'}`
+                        : '未记录'} ·
+                    {' '}胶轮 {order.roller_required ? '需要' : '不需要'}
                   </p>
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
@@ -835,6 +1172,7 @@ export default function ProductionOfficeOrders() {
                     <CorrectionEditor
                       order={order}
                       images={detail.images}
+                      deliveryBatches={detail.deliveryBatches}
                       writeEnabled={writeEnabled}
                       onSaved={() => { void refresh(); }}
                     />

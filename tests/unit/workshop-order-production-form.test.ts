@@ -30,10 +30,23 @@ function completeDraft(
     isUrgent: true,
     versionLabel: 'V3',
     requestedQuantity: '12000',
-    currentBatchQuantity: '6000',
+    incomingMaterialQuantity: '12360',
+    incomingMaterialArrivalDate: '2026-11-10',
+    incomingMaterialArrivalStatus: 'EXPECTED',
+    filmQuantity: '42.5',
+    filmQuantityUnit: 'METER',
+    filmArrivalDate: '2026-11-12',
+    filmArrivalStatus: 'EXPECTED',
+    fixtureArrivalStatus: 'ARRIVED',
+    fixtureExpectedDate: '',
+    rollerRequired: false,
+    rollerArrivalStatus: '',
+    rollerExpectedDate: '',
+    currentBatchQuantity: '12000',
     plannedShipDate: '2026-11-15',
-    splitDelivery: true,
-    followUpBatchPlan: '第二批 6000 只，2026-11-30 出货',
+    splitDelivery: false,
+    followUpBatchPlan: '',
+    followUpBatches: [],
     productMaterial: '食品级 PP',
     surfaceTreatment: '外表面哑光',
     patternScope: 'FULL',
@@ -63,10 +76,21 @@ const expectedKeys = [
   'plannedShipDate',
   'splitDelivery',
   'followUpBatchPlan',
+  'incomingMaterialQuantity',
+  'incomingMaterialArrivalDate',
+  'incomingMaterialArrivalStatus',
+  'filmQuantity',
+  'filmQuantityUnit',
+  'filmArrivalDate',
+  'filmArrivalStatus',
+  'fixtureArrivalStatus',
+  'fixtureExpectedDate',
+  'rollerRequired',
+  'rollerArrivalStatus',
+  'rollerExpectedDate',
   'productMaterial',
   'surfaceTreatment',
   'patternScope',
-  'seamTolerance',
   'positionReference',
   'customerAcceptanceStandard',
   'materialNotes',
@@ -84,10 +108,9 @@ assert.deepEqual(
 );
 assert.deepEqual(
   PRODUCTION_ORDER_ENTRY_SECTIONS.map((section) => section.title),
-  ['基本信息', '数量与交付', '生产细节', '包装与标识'],
+  ['01 基本信息', '02 数量与交付', '03 来料情况', '04 生产细节', '05 包装与标识'],
 );
 assert.equal(getProductionOrderEntryFieldLabel('labelMarkingRule'), '唛头/标签规则');
-assert.equal(getProductionOrderEntryFieldLabel('seamTolerance'), '接缝限距');
 assert.equal(getProductionOrderEntryFieldLabel('customerAcceptanceStandard'), '客户验收标准');
 
 const forbiddenProfileKeys = [
@@ -137,11 +160,29 @@ assert.equal(complete.completedRequiredCount, complete.requiredFieldCount);
 assert.deepEqual(complete.fieldErrors, {});
 assert.deepEqual(complete.missingRequired, []);
 assert.equal(complete.normalized.requestedQuantity, 12000);
-assert.equal(complete.normalized.currentBatchQuantity, 6000);
+assert.equal(complete.normalized.incomingMaterialQuantity, 12360);
+assert.equal(complete.normalized.currentBatchQuantity, 12000);
 assert.equal(complete.normalized.cartonQuantity, 48);
 assert.equal(complete.normalized.priority, 'HIGH');
 assert.equal(complete.normalized.patternScope, 'FULL');
 assert.equal(complete.normalized.isUrgent, true);
+const optionalPackaging = validateProductionOrderDraft(completeDraft({
+  cartonQuantity: '',
+  labelMarkingRule: '',
+}));
+assert.equal(optionalPackaging.ok, true);
+assert.equal(optionalPackaging.normalized.cartonQuantity, null);
+assert.equal(optionalPackaging.normalized.labelMarkingRule, null);
+assert.equal(
+  PRODUCTION_ORDER_ENTRY_FIELDS.find(field =>
+    field.key === 'cartonQuantity')?.required,
+  false,
+);
+assert.equal(
+  PRODUCTION_ORDER_ENTRY_FIELDS.find(field =>
+    field.key === 'labelMarkingRule')?.required,
+  false,
+);
 assert.equal(
   validateProductionOrderDraft(completeDraft({
     orderNumber: '',
@@ -150,7 +191,7 @@ assert.equal(
   true,
   'formal identity and business version are assigned by the database',
 );
-assert.equal(complete.normalized.splitDelivery, true);
+assert.equal(complete.normalized.splitDelivery, false);
 assert.equal(
   complete.normalized.customerAcceptanceStandard,
   '按 V3 签样验收，色差 ΔE ≤ 2.0，无露底、无重影',
@@ -167,31 +208,21 @@ assert(withoutBatch.missingRequired.includes('customerName'));
 assert.equal(withoutBatch.fieldErrors.customerName, '请填写客户名称');
 assert(withoutBatch.completenessPercent < 100);
 
-const overBatch = validateProductionOrderDraft(
-  completeDraft({ currentBatchQuantity: '12001' }),
-);
-assert.equal(overBatch.ok, false);
-assert.equal(
-  overBatch.fieldErrors.currentBatchQuantity,
-  '当前批次数量不能大于总生产数量',
-);
-assert(overBatch.completenessPercent < 100);
-
 const invalidQuantities = validateProductionOrderDraft(
   completeDraft({
     requestedQuantity: '0',
-    currentBatchQuantity: '2.5',
+    incomingMaterialQuantity: '-1',
     cartonQuantity: '0',
   }),
 );
 assert.equal(invalidQuantities.ok, false);
 assert.equal(
   invalidQuantities.fieldErrors.requestedQuantity,
-  '总生产数量必须是正整数',
+  '订单数量（件）必须是正整数',
 );
 assert.equal(
-  invalidQuantities.fieldErrors.currentBatchQuantity,
-  '当前批次数量必须是正整数',
+  invalidQuantities.fieldErrors.incomingMaterialQuantity,
+  '来料数量必须是非负整数',
 );
 assert.equal(invalidQuantities.fieldErrors.cartonQuantity, '装箱量必须是正整数');
 
@@ -210,14 +241,35 @@ assert.equal(invalidOptions.ok, false);
 assert.equal(invalidOptions.fieldErrors.priority, '请选择有效的优先级');
 assert.equal(invalidOptions.fieldErrors.patternScope, '请选择有效的图案范围');
 
+const materialConditions = validateProductionOrderDraft(completeDraft({
+  fixtureArrivalStatus: 'EXPECTED',
+  fixtureExpectedDate: '',
+  rollerRequired: true,
+  rollerArrivalStatus: 'EXPECTED',
+  rollerExpectedDate: '',
+}));
+assert.equal(materialConditions.ok, false);
+assert.equal(
+  materialConditions.fieldErrors.fixtureExpectedDate,
+  '预计到位的夹具必须填写预计到位日期',
+);
+assert.equal(
+  materialConditions.fieldErrors.rollerExpectedDate,
+  '预计到位的胶轮必须填写预计到位日期',
+);
+assert.equal(validateProductionOrderDraft(completeDraft({
+  rollerRequired: false,
+  rollerArrivalStatus: 'ARRIVED',
+  rollerExpectedDate: '2026-11-14',
+})).ok, true);
+
 const splitWithoutPlan = validateProductionOrderDraft(
-  completeDraft({ splitDelivery: true, followUpBatchPlan: '' }),
+  completeDraft({ splitDelivery: true, followUpBatches: [] }),
 );
 assert.equal(splitWithoutPlan.ok, false);
-assert(splitWithoutPlan.missingRequired.includes('followUpBatchPlan'));
 assert.equal(
-  splitWithoutPlan.fieldErrors.followUpBatchPlan,
-  '选择分批交付后，请填写后续批次日期/数量',
+  splitWithoutPlan.fieldErrors.deliveryBatches,
+  '开启分批交付后至少需要第二批',
 );
 assert.equal(
   splitWithoutPlan.requiredFieldCount,
@@ -228,6 +280,37 @@ const singleDeliveryWithoutPlan = validateProductionOrderDraft(
   completeDraft({ splitDelivery: false, followUpBatchPlan: '' }),
 );
 assert.equal(singleDeliveryWithoutPlan.ok, true);
+
+const multiBatch = validateProductionOrderDraft(completeDraft({
+  requestedQuantity: '10000',
+  incomingMaterialQuantity: '10300',
+  currentBatchQuantity: '',
+  splitDelivery: true,
+  followUpBatches: [
+    { quantity: '3000', plannedShipDate: '2026-11-18' },
+    { quantity: '2000', plannedShipDate: '2026-11-22' },
+  ],
+}));
+assert.equal(multiBatch.ok, true);
+assert.equal(multiBatch.normalized.firstBatchQuantity, 5000);
+assert.equal(multiBatch.normalized.currentBatchQuantity, 5000);
+assert.deepEqual(
+  multiBatch.normalized.deliveryBatches.map(batch => batch.quantity),
+  [5000, 3000, 2000],
+);
+assert.equal(validateProductionOrderDraft(completeDraft({
+  splitDelivery: true,
+  followUpBatches: [
+    { quantity: '12000', plannedShipDate: '2026-11-18' },
+  ],
+})).ok, false);
+assert.equal(validateProductionOrderDraft(completeDraft({
+  splitDelivery: true,
+  followUpBatches: [
+    { quantity: '1000', plannedShipDate: '2026-11-18' },
+    { quantity: '1000', plannedShipDate: '2026-11-17' },
+  ],
+})).ok, false);
 
 const completeness = evaluateProductionOrderCompleteness(completeDraft());
 assert.deepEqual(completeness, {
@@ -252,13 +335,25 @@ const schemaRecord = productionOrderCreateSchema.parse({
   isUrgent: normalized.isUrgent,
   versionLabel: normalized.versionLabel,
   requestedQuantity: normalized.requestedQuantity,
+  incomingMaterialQuantity: normalized.incomingMaterialQuantity,
+  incomingMaterialArrivalDate: normalized.incomingMaterialArrivalDate,
+  incomingMaterialArrivalStatus: normalized.incomingMaterialArrivalStatus,
+  filmQuantity: normalized.filmQuantity,
+  filmQuantityUnit: normalized.filmQuantityUnit,
+  filmArrivalDate: normalized.filmArrivalDate,
+  filmArrivalStatus: normalized.filmArrivalStatus,
+  fixtureArrivalStatus: normalized.fixtureArrivalStatus,
+  fixtureExpectedDate: normalized.fixtureExpectedDate,
+  rollerRequired: normalized.rollerRequired,
+  rollerArrivalStatus: normalized.rollerArrivalStatus,
+  rollerExpectedDate: normalized.rollerExpectedDate,
   currentBatchQuantity: normalized.currentBatchQuantity,
   plannedShipDate: normalized.plannedShipDate,
   splitDelivery: normalized.splitDelivery,
+  followUpBatches: normalized.followUpBatches,
   productMaterial: normalized.productMaterial,
   surfaceTreatment: normalized.surfaceTreatment,
   patternScope: normalized.patternScope,
-  seamTolerance: normalized.seamTolerance,
   positionReference: normalized.positionReference,
   customerAcceptanceStandard: normalized.customerAcceptanceStandard,
   materialNotes: normalized.materialNotes,
@@ -271,8 +366,13 @@ const schemaRecord = productionOrderCreateSchema.parse({
 });
 assert.equal(schemaRecord.customerNameSnapshot, '宏达测试客户');
 assert.equal(schemaRecord.requestedQuantity, 12000);
-assert.equal(schemaRecord.currentBatchQuantity, 6000);
+assert.equal(schemaRecord.incomingMaterialQuantity, 12360);
+assert.equal(schemaRecord.currentBatchQuantity, 12000);
 assert.equal(schemaRecord.patternScope, 'FULL');
+assert.equal(productionOrderCreateSchema.safeParse({
+  ...schemaRecord,
+  seamTolerance: 'legacy seam must not enter new-order contract',
+}).success, false);
 
 assert.deepEqual(
   validateProductionOrderDraft(completeDraft()),
@@ -283,9 +383,12 @@ assert.deepEqual(
 const markup = renderToStaticMarkup(
   React.createElement(ProductionOrderForm),
 );
-for (const field of PRODUCTION_ORDER_ENTRY_FIELDS) {
-  assert(markup.includes(field.label), `form renders ${field.label}`);
-}
+for (const marker of [
+  '基本信息', '数量与交付', '来料情况', '生产细节', '包装与标识',
+  '总生产数量（件）', '计划出货日期', '客户来料', '花膜',
+  '夹具', '胶轮', '产品材质', '包装方式',
+]) assert(markup.includes(marker), `form renders ${marker}`);
+assert(!markup.includes('接缝限距'));
 assert(markup.includes('检查资料完整性'));
 assert(markup.includes('本地资料完整性'));
 assert(markup.includes('不会保存草稿'));
@@ -304,6 +407,11 @@ assert(productionMarkup.includes('创建订单时由系统自动生成'));
 assert(productionMarkup.includes('生产资料或图稿实际变更后，系统自动升级版本'));
 assert(!productionMarkup.includes('id="orderNumber"'));
 assert(!productionMarkup.includes('id="versionLabel"'));
+const specPanelIndex = productionMarkup.indexOf('06 历史生产规格复用');
+const imageSubmitIndex = productionMarkup.indexOf('07 正式订单图片与原子提交');
+assert(specPanelIndex >= 0, 'production form renders section 06');
+assert(imageSubmitIndex >= 0, 'production form renders section 07');
+assert(specPanelIndex < imageSubmitIndex, 'sections 06 and 07 are ordered');
 
 const pageSource = fs.readFileSync(
   'src/app/workshop-orders/production/new/page.tsx',

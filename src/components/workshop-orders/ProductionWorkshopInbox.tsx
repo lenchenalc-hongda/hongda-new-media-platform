@@ -5,6 +5,7 @@ import {
   fetchWosV1,
   isWosV1VerifiedOperation,
 } from '@/lib/workshop-orders/production-app-client';
+import { calculateProductionSpareRate } from '@/lib/workshop-orders/production-quantity';
 import {
   parseWosV1M2Capability,
   type WosV1M2Capability,
@@ -20,6 +21,18 @@ interface OperatorOrder {
   readonly product_name: string;
   readonly product_material: string;
   readonly requested_quantity: number;
+  readonly incoming_material_quantity: number | null;
+  readonly incoming_material_arrival_date: string | null;
+  readonly incoming_material_arrival_status: string | null;
+  readonly film_quantity: number | null;
+  readonly film_quantity_unit: string | null;
+  readonly film_arrival_date: string | null;
+  readonly film_arrival_status: string | null;
+  readonly fixture_arrival_status: string | null;
+  readonly fixture_expected_date: string | null;
+  readonly roller_required: boolean;
+  readonly roller_arrival_status: string | null;
+  readonly roller_expected_date: string | null;
   readonly current_batch_quantity: number;
   readonly priority: string;
   readonly is_urgent: boolean;
@@ -49,6 +62,12 @@ interface OperatorDetail {
     readonly image_status: string;
     readonly version_label: string;
     readonly superseded_at: string | null;
+  }[];
+  readonly deliveryBatches: readonly {
+    readonly batch_number: number;
+    readonly batch_quantity: number;
+    readonly planned_ship_date: string;
+    readonly version_label: string;
   }[];
   readonly resources: readonly {
     readonly resource_type: string;
@@ -380,6 +399,10 @@ export default function ProductionWorkshopInbox() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
+          const spareRate = calculateProductionSpareRate(
+            order.requested_quantity,
+            order.incoming_material_quantity,
+          );
           return (
             <article key={key} className="rounded-lg border border-gray-200 bg-white p-4 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -390,6 +413,46 @@ export default function ProductionWorkshopInbox() {
                   <p className="mt-1 text-gray-600">
                     {order.customer_name_snapshot} · {order.version_label} / v{order.version}
                   </p>
+                  <p className="mt-1 text-gray-600">
+                    订单 {order.requested_quantity} 件 ·
+                    {' '}来料 {order.incoming_material_quantity === null
+                      ? '历史订单未记录来料数量'
+                      : `${order.incoming_material_quantity} 件`}
+                  </p>
+                  <div className="mt-2 grid gap-1 text-gray-700 sm:grid-cols-2">
+                    <p>
+                      客户来料：{order.incoming_material_quantity ?? '未记录'} 件 ·
+                      {' '}{order.incoming_material_arrival_date ?? '日期未记录'} ·
+                      {' '}{order.incoming_material_arrival_status === 'ARRIVED'
+                        ? '办公室报告已到位' : '预计到位'}
+                    </p>
+                    <p>
+                      花膜：{order.film_quantity ?? '未记录'}
+                      {' '}{order.film_quantity_unit ?? ''} ·
+                      {' '}{order.film_arrival_date ?? '日期未记录'} ·
+                      {' '}{order.film_arrival_status === 'ARRIVED'
+                        ? '办公室报告已到位' : '预计到位'}
+                    </p>
+                    <p>
+                      夹具：{order.fixture_arrival_status === 'ARRIVED'
+                        ? '办公室报告已到位'
+                        : order.fixture_arrival_status === 'EXPECTED'
+                          ? `预计 ${order.fixture_expected_date ?? '日期未记录'}`
+                          : '未记录'}
+                    </p>
+                    <p>
+                      胶轮：{order.roller_required
+                        ? order.roller_arrival_status === 'ARRIVED'
+                          ? '需要，办公室报告已到位'
+                          : `需要，预计 ${order.roller_expected_date ?? '日期未记录'}`
+                        : '不需要'}
+                    </p>
+                  </div>
+                  {spareRate && (
+                    <p className="mt-1 font-medium text-slate-700">
+                      额外备品率 {spareRate.ratePercent}%
+                    </p>
+                  )}
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
                   {order.workflow_status}
@@ -413,20 +476,54 @@ export default function ProductionWorkshopInbox() {
                         </ul>
                       )}
                   </section>
+                  <section className="rounded-md bg-slate-50 p-3">
+                    <p className="font-semibold text-slate-950">交付批次计划</p>
+                    {detail.deliveryBatches.length === 0 ? (
+                      <p className="mt-1 text-slate-700">历史订单未记录结构化批次。</p>
+                    ) : (
+                      <ul className="mt-1 space-y-1 text-slate-700">
+                        {detail.deliveryBatches.map(batch => (
+                          <li key={batch.batch_number}>
+                            第{batch.batch_number}批 · {batch.batch_quantity} 件 ·
+                            {' '}{batch.planned_ship_date}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                   <section className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-gray-200 p-3">
                       <p className="font-semibold text-gray-950">已登记图片</p>
-                      {detail.images.length === 0
-                        ? <p className="mt-1 text-gray-600">0 / 4，当前无签样图片。</p>
-                        : (
-                          <ul className="mt-1 space-y-1 text-gray-700">
-                            {detail.images.map((image, index) => (
-                              <li key={image.category + ':' + index}>
-                                {image.category} · {image.image_status} · {image.version_label}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                      {(() => {
+                        const required = detail.images.filter(image =>
+                          ['PRODUCT', 'FILM_PATTERN', 'CUSTOMER_APPROVED_SAMPLE',
+                            'SIGNED_SAMPLE'].includes(image.category)
+                          && image.version_label === detail.order.version_label
+                          && image.image_status === 'READY'
+                          && image.superseded_at === null);
+                        const additional = detail.images.filter(image =>
+                          image.category === 'OTHER'
+                          && image.version_label === detail.order.version_label
+                          && image.image_status === 'READY'
+                          && image.superseded_at === null);
+                        return (
+                          <>
+                            <p className="mt-1 text-gray-700">
+                              正式四图 {required.length} / 4 ·
+                              {' '}其他说明图片 {additional.length} 张
+                            </p>
+                            {required.length + additional.length > 0 && (
+                              <ul className="mt-1 space-y-1 text-gray-700">
+                                {[...required, ...additional].map((image, index) => (
+                                  <li key={image.category + ':' + index}>
+                                    {image.category} · {image.image_status} · {image.version_label}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
+                        );
+                      })()}
                       <p className="mt-2 font-medium text-amber-800">
                         Proof：{detail.currentPrivateProofState} · reviewReady=false
                       </p>

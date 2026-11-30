@@ -147,8 +147,9 @@ for (const marker of [
   '前往 CPC 客户管理',
   '+ 新建项目',
   '+ 新建款式',
-  '已引用历史生产资料：版本',
-  '保存本次资料为新规格版本',
+  '当前引用：',
+  '更新产品标准规格',
+  '重新载入标准规格',
   '无需先建立 CPC 销售项目',
 ]) {
   assert(selector.includes(marker), 'manufacturing selector missing ' + marker);

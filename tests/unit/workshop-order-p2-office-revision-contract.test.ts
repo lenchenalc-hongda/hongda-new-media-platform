@@ -28,6 +28,8 @@ assert.equal(parseWosP2OfficeRevision({...core,action:'SAVE_CORRECTION',
 assert.equal(parseWosP2OfficeRevision({...core,action:'SAVE_CORRECTION',
   patch:{currentBatchQuantity:200,requestedQuantity:100}}),null);
 assert.equal(parseWosP2OfficeRevision({...core,action:'SAVE_CORRECTION',
+  patch:{currentBatchQuantity:80,requestedQuantity:100}}),null);
+assert.equal(parseWosP2OfficeRevision({...core,action:'SAVE_CORRECTION',
   patch:{productName:'  '}}),null);
 assert.equal(parseWosP2OfficeRevision({...core,action:'RESUBMIT_CORRECTION',
   patch:{workflowStatus:'READY_TO_START'}}),null);
@@ -71,6 +73,7 @@ for (const marker of [
   'pg_advisory_xact_lock','FOR UPDATE','IDEMPOTENCY_CONFLICT',
   "'SAVE_CORRECTION'","'RESUBMIT_CORRECTION'",
   "'REVIEW_CORRECTION'","'QA-R'",'newVersionLabel',
+  "'incomingMaterialQuantity'","'SINGLE_BATCH_OR_INCOMING_INVALID'",
   "'P2_DOCUMENTS_INCOMPLETE'","status='RESOLVED'",
   'resolved_by_profile_id','original','before_snapshot','after_snapshot',
   'REVOKE ALL',

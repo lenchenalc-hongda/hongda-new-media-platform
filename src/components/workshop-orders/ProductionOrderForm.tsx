@@ -4,6 +4,9 @@ import React, { useState, type ChangeEvent } from 'react';
 import LiveQaProductionSubmit from './LiveQaProductionSubmit';
 import LiveQaCpcDraft from './LiveQaCpcDraft';
 import ProductionOfficeWorkflow from './ProductionOfficeWorkflow';
+import ProductionDeliveryPlanEditor from './ProductionDeliveryPlanEditor';
+import ProductionMaterialRequirements from './ProductionMaterialRequirements';
+import ProductionLongTermSpecPanel from './ProductionLongTermSpecPanel';
 import ProductionManufacturingSelector, {
   type ManufacturingBindingChange,
 } from './ProductionManufacturingSelector';
@@ -12,14 +15,21 @@ import {
   createEmptyProductionOrderDraft,
   validateProductionOrderDraft,
   type OfficeEntryFieldDefinition,
+  type DeliveryFollowUpBatchDraft,
   type ProductionOrderDraft,
   type ProductionOrderEntryFieldKey,
 } from '../../lib/workshop-orders/office-entry';
 import {
   isWosManufacturingSelectionConsistent,
   manufacturingSpecFormValues,
+  type WosManufacturingProject,
   type WosManufacturingProjectSelection,
+  type WosManufacturingSpec,
+  type WosManufacturingVariant,
 } from '../../lib/workshop-orders/manufacturing-projects';
+import {
+  calculateProductionSpareRate,
+} from '../../lib/workshop-orders/production-quantity';
 
 const inputClassName =
   'mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
@@ -42,6 +52,8 @@ export default function ProductionOrderForm({
   );
   const [hasValidated, setHasValidated] = useState(false);
   const [createdOrderNumber, setCreatedOrderNumber] = useState('');
+  const [manufacturingBinding, setManufacturingBinding] =
+    useState<ManufacturingBindingChange | null>(null);
   const [manufacturingSelection, setManufacturingSelection] =
     useState<WosManufacturingProjectSelection | null>(null);
 
@@ -52,12 +64,30 @@ export default function ProductionOrderForm({
     && manufacturingSelection.customerName === validation.normalized.customerName
     && manufacturingSelection.projectName === validation.normalized.projectName
     && manufacturingSelection.variantName === validation.normalized.productName;
+  const liveOrderQuantity = /^[1-9]\d*$/.test(draft.requestedQuantity.trim())
+    ? Number(draft.requestedQuantity)
+    : null;
+  const liveIncomingQuantity = /^(0|[1-9]\d*)$/.test(
+    draft.incomingMaterialQuantity.trim(),
+  )
+    ? Number(draft.incomingMaterialQuantity)
+    : null;
+  const spareRate = calculateProductionSpareRate(
+    liveOrderQuantity,
+    liveIncomingQuantity,
+  );
 
   function updateFieldValue(
     key: ProductionOrderEntryFieldKey,
     value: string | boolean,
   ): void {
     setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateFollowUpBatches(
+    batches: readonly DeliveryFollowUpBatchDraft[],
+  ): void {
+    setDraft(current => ({ ...current, followUpBatches: [...batches] }));
   }
 
   function handleValidate(): void {
@@ -67,19 +97,112 @@ export default function ProductionOrderForm({
   function handleManufacturingBindingChange(
     change: ManufacturingBindingChange,
   ): void {
+    setManufacturingBinding(change);
     setManufacturingSelection(change.selection);
     setDraft(current => {
       const template = change.applyTemplate
         ? manufacturingSpecFormValues(change.applyTemplate)
-        : null;
+        : manufacturingSpecFormValues(null);
       return {
         ...current,
         customerName: change.customer?.name ?? '',
         projectName: change.project?.projectName ?? '',
         productName: change.variant?.productName ?? '',
-        ...(template ?? {}),
+        ...template,
       };
     });
+  }
+
+  function specValuesForCurrentDraft() {
+    return manufacturingSpecFormValues({
+      id: '',
+      variantId: '',
+      revisionNumber: 0,
+      status: 'DRAFT',
+      productMaterial: draft.productMaterial,
+      surfaceTreatment: draft.surfaceTreatment || null,
+      patternScope: draft.patternScope || null,
+      seamTolerance: draft.seamTolerance || null,
+      positionReference: draft.positionReference || null,
+      customerAcceptanceStandard:
+        draft.customerAcceptanceStandard || null,
+      packagingMethod: draft.packagingMethod || null,
+      cartonQuantity: draft.cartonQuantity
+        ? Number(draft.cartonQuantity)
+        : null,
+      labelMarkingRule: draft.labelMarkingRule || null,
+      materialNotes: draft.materialNotes || null,
+      filmSpecNotes: draft.filmSpecNotes || null,
+      fixtureNotes: draft.fixtureNotes || null,
+      changeReason: '',
+      confirmedAt: null,
+      createdAt: '',
+    });
+  }
+
+  function applyLongTermSpec(
+    spec: WosManufacturingSpec,
+  ): void {
+    const customer = manufacturingBinding?.customer;
+    const project = manufacturingBinding?.project;
+    const variant = manufacturingBinding?.variant;
+    if (!customer || !project || !variant) return;
+    const nextSelection: WosManufacturingProjectSelection = {
+      customerId: customer.id,
+      customerName: customer.name,
+      projectId: project.id,
+      projectName: project.projectName,
+      projectOwnerProfileId: project.ownerProfileId,
+      variantId: variant.id,
+      variantName: variant.productName,
+      specRevisionId: spec.id,
+      specRevisionNumber: spec.revisionNumber,
+      template: spec,
+    };
+    setDraft(current => ({
+      ...current,
+      ...manufacturingSpecFormValues(spec),
+    }));
+    setManufacturingBinding({
+      ...manufacturingBinding,
+      customer,
+      project,
+      variant,
+      selection: nextSelection,
+    });
+    setManufacturingSelection(nextSelection);
+  }
+
+  function handleLongTermSpecRevisionCreated(
+    spec: WosManufacturingSpec,
+    variant: WosManufacturingVariant,
+  ): void {
+    const binding = manufacturingBinding;
+    const customer = binding?.customer;
+    const project = binding?.project;
+    if (!binding || !customer || !project) return;
+    if (binding.variant?.currentSpec) {
+      setManufacturingBinding({ ...binding, variant });
+      return;
+    }
+    const nextSelection: WosManufacturingProjectSelection = {
+      customerId: customer.id,
+      customerName: customer.name,
+      projectId: project.id,
+      projectName: project.projectName,
+      projectOwnerProfileId: project.ownerProfileId,
+      variantId: variant.id,
+      variantName: variant.productName,
+      specRevisionId: spec.id,
+      specRevisionNumber: spec.revisionNumber,
+      template: spec,
+    };
+    setManufacturingBinding({
+      ...binding,
+      variant,
+      selection: nextSelection,
+    });
+    setManufacturingSelection(nextSelection);
   }
 
   function renderField(field: OfficeEntryFieldDefinition) {
@@ -90,32 +213,10 @@ export default function ProductionOrderForm({
           disabled={!productionWritesEnabled}
           selection={manufacturingSelection}
           showErrors={hasValidated}
-          currentSpecValues={manufacturingSpecFormValues({
-            id: '',
-            variantId: '',
-            revisionNumber: 0,
-            status: 'DRAFT',
-            productMaterial: draft.productMaterial,
-            surfaceTreatment: draft.surfaceTreatment || null,
-            patternScope: draft.patternScope || null,
-            seamTolerance: draft.seamTolerance || null,
-            positionReference: draft.positionReference || null,
-            customerAcceptanceStandard:
-              draft.customerAcceptanceStandard || null,
-            packagingMethod: draft.packagingMethod || null,
-            cartonQuantity: draft.cartonQuantity
-              ? Number(draft.cartonQuantity)
-              : null,
-            labelMarkingRule: draft.labelMarkingRule || null,
-            materialNotes: draft.materialNotes || null,
-            filmSpecNotes: draft.filmSpecNotes || null,
-            fixtureNotes: draft.fixtureNotes || null,
-            changeReason: '',
-            confirmedAt: null,
-            createdAt: '',
-          })}
+          currentSpecValues={specValuesForCurrentDraft()}
           initialProjectId={initialManufacturingProjectId}
           initialVariantId={initialManufacturingVariantId}
+          showSpecWorkflow={false}
           onBindingChange={handleManufacturingBindingChange}
         />
       );
@@ -244,7 +345,9 @@ export default function ProductionOrderForm({
             name={field.key}
             type={field.kind === 'number' ? 'number' : field.kind === 'date' ? 'date' : 'text'}
             inputMode={field.kind === 'number' ? 'numeric' : undefined}
-            min={field.kind === 'number' ? 1 : undefined}
+            min={field.kind === 'number'
+              ? field.key === 'incomingMaterialQuantity' ? 0 : 1
+              : undefined}
             step={field.kind === 'number' ? 1 : undefined}
             value={String(value)}
             placeholder={field.placeholder}
@@ -358,10 +461,42 @@ export default function ProductionOrderForm({
             <p className="mt-1 text-xs text-gray-500">{section.description}</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {section.fields.map((field) => renderField(field))}
+            {section.id === 'quantity-delivery' ? (
+              <div className="sm:col-span-2 xl:col-span-3">
+                <ProductionDeliveryPlanEditor
+                  draft={draft}
+                  errors={validation.fieldErrors}
+                  disabled={productionLive && !productionWritesEnabled}
+                  onChange={(key, value) => updateFieldValue(key, value)}
+                  onFollowUpBatchesChange={updateFollowUpBatches}
+                />
+              </div>
+            ) : section.id === 'material-status' ? (
+              <div className="sm:col-span-2 xl:col-span-3">
+                <ProductionMaterialRequirements
+                  draft={draft}
+                  errors={validation.fieldErrors}
+                  disabled={productionLive && !productionWritesEnabled}
+                  spareRate={spareRate}
+                  onChange={(key, value) => updateFieldValue(key, value)}
+                />
+              </div>
+            ) : section.fields.map((field) => renderField(field))}
           </div>
         </section>
       ))}
+
+      {productionLive && (
+        <ProductionLongTermSpecPanel
+          project={manufacturingBinding?.project ?? null}
+          variant={manufacturingBinding?.variant ?? null}
+          selection={manufacturingSelection}
+          currentSpecValues={specValuesForCurrentDraft()}
+          disabled={!productionWritesEnabled}
+          onApplyTemplate={applyLongTermSpec}
+          onSpecRevisionCreated={handleLongTermSpecRevisionCreated}
+        />
+      )}
 
       {qaLive && (
         <LiveQaCpcDraft draft={validation.normalized} valid={validation.ok} />
@@ -394,17 +529,29 @@ export default function ProductionOrderForm({
               priority: 'MEDIUM',
               versionLabel: 'V1',
               requestedQuantity: '100',
+              incomingMaterialQuantity: '104',
+              incomingMaterialArrivalDate: plannedDate,
+              incomingMaterialArrivalStatus: 'EXPECTED',
+              filmQuantity: '12.5',
+              filmQuantityUnit: 'METER',
+              filmArrivalDate: plannedDate,
+              filmArrivalStatus: 'EXPECTED',
+              fixtureArrivalStatus: 'ARRIVED',
+              fixtureExpectedDate: '',
+              rollerRequired: false,
+              rollerArrivalStatus: '',
+              rollerExpectedDate: '',
               currentBatchQuantity: '100',
               plannedShipDate: plannedDate,
               productMaterial: 'PP plastic',
               surfaceTreatment: 'None (QA only)',
               patternScope: 'FULL',
-              seamTolerance: '1 mm QA tolerance',
               positionReference: '12 mm below rim, QA only',
               customerAcceptanceStandard: 'Synthetic QA visual acceptance only. Not a real customer requirement.',
               packagingMethod: 'QA sample carton',
               cartonQuantity: '50',
               labelMarkingRule: 'QA NONPRODUCTION ONLY - DO NOT SHIP',
+              followUpBatches: [],
             });
             setHasValidated(false);
           }}

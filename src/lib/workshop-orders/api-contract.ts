@@ -83,6 +83,18 @@ export interface WosInboxProductionRecord {
   readonly product_name: string;
   readonly product_material: string | null;
   readonly requested_quantity: number | null;
+  readonly incoming_material_quantity?: number | null;
+  readonly incoming_material_arrival_date?: string | null;
+  readonly incoming_material_arrival_status?: string | null;
+  readonly film_quantity?: number | null;
+  readonly film_quantity_unit?: string | null;
+  readonly film_arrival_date?: string | null;
+  readonly film_arrival_status?: string | null;
+  readonly fixture_arrival_status?: string | null;
+  readonly fixture_expected_date?: string | null;
+  readonly roller_required?: boolean;
+  readonly roller_arrival_status?: string | null;
+  readonly roller_expected_date?: string | null;
   readonly current_batch_quantity: number;
   readonly planned_ship_date: string | null;
   readonly priority: string;
@@ -505,6 +517,12 @@ export function buildWosInboxDetail(input: {
     || production.version !== item.version
     || production.version_label !== item.versionLabel
     || !text(production.order_number)
+    || (production.incoming_material_quantity != null
+      && (!Number.isSafeInteger(production.incoming_material_quantity)
+        || production.incoming_material_quantity < 0))
+    || (production.film_quantity != null
+      && (!Number.isFinite(production.film_quantity)
+        || production.film_quantity <= 0))
     || !Number.isSafeInteger(production.current_batch_quantity)
     || production.current_batch_quantity < 1
     || !uuid(transaction.inboxId)

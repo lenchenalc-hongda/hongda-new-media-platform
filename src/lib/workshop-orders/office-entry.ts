@@ -29,6 +29,18 @@ export const PRODUCTION_PATTERN_SCOPE_OPTIONS = [
   { value: 'MIXED', label: '满版 + 局部' },
 ] as const satisfies readonly WorkshopSelectOption[];
 
+export const PRODUCTION_ARRIVAL_STATUS_OPTIONS = [
+  { value: 'EXPECTED', label: '预计到位' },
+  { value: 'ARRIVED', label: '已到位' },
+] as const satisfies readonly WorkshopSelectOption[];
+
+export const PRODUCTION_FILM_UNIT_OPTIONS = [
+  { value: 'METER', label: '米' },
+  { value: 'SQUARE_METER', label: '平方米' },
+  { value: 'SHEET', label: '张' },
+  { value: 'ROLL', label: '卷' },
+] as const satisfies readonly WorkshopSelectOption[];
+
 export const PRODUCTION_ORDER_ENTRY_FIELD_KEYS = [
   'customerName',
   'projectName',
@@ -42,10 +54,21 @@ export const PRODUCTION_ORDER_ENTRY_FIELD_KEYS = [
   'plannedShipDate',
   'splitDelivery',
   'followUpBatchPlan',
+  'incomingMaterialQuantity',
+  'incomingMaterialArrivalDate',
+  'incomingMaterialArrivalStatus',
+  'filmQuantity',
+  'filmQuantityUnit',
+  'filmArrivalDate',
+  'filmArrivalStatus',
+  'fixtureArrivalStatus',
+  'fixtureExpectedDate',
+  'rollerRequired',
+  'rollerArrivalStatus',
+  'rollerExpectedDate',
   'productMaterial',
   'surfaceTreatment',
   'patternScope',
-  'seamTolerance',
   'positionReference',
   'customerAcceptanceStandard',
   'materialNotes',
@@ -92,7 +115,7 @@ export interface OfficeEntrySectionDefinition<
 export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinition[] = [
   {
     id: 'basic',
-    title: '基本信息',
+    title: '01 基本信息',
     description: '客户、项目与订单身份信息，用于车间识别和后续追溯。',
     fields: [
       {
@@ -150,27 +173,20 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
   },
   {
     id: 'quantity-delivery',
-    title: '数量与交付',
-    description: '填写本次生产总数、当前批次与出货安排。',
+    title: '02 数量与交付',
+    description: '填写订单总数量、计划出货日期与分批交付安排。',
     fields: [
       {
         key: 'requestedQuantity',
-        label: '总生产数量',
+        label: '订单数量（件）',
         kind: 'number',
         required: true,
         placeholder: '例如：12000',
-      },
-      {
-        key: 'currentBatchQuantity',
-        label: '当前批次数量',
-        kind: 'number',
-        required: true,
-        placeholder: '例如：6000',
-        help: '当前批次数量不能大于总生产数量。',
+        help: '客户本次要求交付的合格产品数量。',
       },
       {
         key: 'plannedShipDate',
-        label: '计划出货日期',
+        label: '计划出货日期 / 第一批计划出货日期',
         kind: 'date',
         required: true,
       },
@@ -179,20 +195,106 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
         label: '分批交付',
         kind: 'checkbox',
         required: false,
+        help: '开启后可增加第二批、第三批及后续计划。',
+      },
+    ],
+  },
+  {
+    id: 'material-status',
+    title: '03 来料情况',
+    description: '填写本次订单的客户来料、花膜及工装预计到位信息，便于车间提前安排生产。',
+    fields: [
+      {
+        key: 'incomingMaterialQuantity',
+        label: '客户来料数量（件）',
+        kind: 'number',
+        required: true,
+        placeholder: '例如：12360',
+        help: '客户本次约定投入加工的产品数量；不是仓库实际收货数量。',
       },
       {
-        key: 'followUpBatchPlan',
-        label: '后续批次日期/数量',
-        kind: 'text',
+        key: 'incomingMaterialArrivalDate',
+        label: '客户来料到位日期',
+        kind: 'date',
+        required: true,
+      },
+      {
+        key: 'incomingMaterialArrivalStatus',
+        label: '客户来料到位状态',
+        kind: 'select',
+        required: true,
+        placeholder: '请选择到位状态',
+        options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+      },
+      {
+        key: 'filmQuantity',
+        label: '花膜数量',
+        kind: 'number',
+        required: true,
+        placeholder: '例如：12.5',
+      },
+      {
+        key: 'filmQuantityUnit',
+        label: '花膜数量单位',
+        kind: 'select',
+        required: true,
+        placeholder: '请选择单位',
+        options: PRODUCTION_FILM_UNIT_OPTIONS,
+      },
+      {
+        key: 'filmArrivalDate',
+        label: '花膜到位日期',
+        kind: 'date',
+        required: true,
+      },
+      {
+        key: 'filmArrivalStatus',
+        label: '花膜到位状态',
+        kind: 'select',
+        required: true,
+        placeholder: '请选择到位状态',
+        options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+      },
+      {
+        key: 'fixtureArrivalStatus',
+        label: '夹具到位状态',
+        kind: 'select',
+        required: true,
+        placeholder: '请选择夹具状态',
+        options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+      },
+      {
+        key: 'fixtureExpectedDate',
+        label: '夹具预计到位日期',
+        kind: 'date',
         required: false,
-        placeholder: '例如：第二批 6000 只，2026-11-30 出货',
-        help: '选择分批交付后必填。',
+      },
+      {
+        key: 'rollerRequired',
+        label: '需要胶轮',
+        kind: 'checkbox',
+        required: false,
+        help: '默认不需要；需要时请继续明确到位状态。',
+      },
+      {
+        key: 'rollerArrivalStatus',
+        label: '胶轮到位状态',
+        kind: 'select',
+        required: false,
+        placeholder: '请选择胶轮状态',
+        options: PRODUCTION_ARRIVAL_STATUS_OPTIONS,
+      },
+      {
+        key: 'rollerExpectedDate',
+        label: '胶轮预计到位日期',
+        kind: 'date',
+        required: false,
       },
     ],
   },
   {
     id: 'production-detail',
-    title: '生产细节',
+    title: '04 生产细节',
     description: '图案、材质与验收要求，车间按此核对生产条件。',
     fields: [
       {
@@ -216,13 +318,6 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
         required: true,
         placeholder: '请选择图案范围',
         options: PRODUCTION_PATTERN_SCOPE_OPTIONS,
-      },
-      {
-        key: 'seamTolerance',
-        label: '接缝限距',
-        kind: 'text',
-        required: true,
-        placeholder: '例如：接缝限距 ≤ 1.0mm',
       },
       {
         key: 'positionReference',
@@ -263,7 +358,7 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
   },
   {
     id: 'packaging-label',
-    title: '包装与标识',
+    title: '05 包装与标识',
     description: '包装方式、装箱量和唛头规则必须让车间可直接执行。',
     fields: [
       {
@@ -277,7 +372,7 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
         key: 'cartonQuantity',
         label: '装箱量',
         kind: 'number',
-        required: true,
+        required: false,
         placeholder: '例如：48',
         help: '每箱数量必须为正整数。',
       },
@@ -285,7 +380,7 @@ export const PRODUCTION_ORDER_ENTRY_SECTIONS: readonly OfficeEntrySectionDefinit
         key: 'labelMarkingRule',
         label: '唛头/标签规则',
         kind: 'textarea',
-        required: true,
+        required: false,
         placeholder: '例如：外箱唛头标注订单号、版本、数量、批次；杯底喷码版本号',
       },
     ],
@@ -313,10 +408,23 @@ export interface ProductionOrderDraft {
   isUrgent: boolean;
   versionLabel: string;
   requestedQuantity: string;
+  incomingMaterialQuantity: string;
+  incomingMaterialArrivalDate: string;
+  incomingMaterialArrivalStatus: string;
+  filmQuantity: string;
+  filmQuantityUnit: string;
+  filmArrivalDate: string;
+  filmArrivalStatus: string;
+  fixtureArrivalStatus: string;
+  fixtureExpectedDate: string;
+  rollerRequired: boolean;
+  rollerArrivalStatus: string;
+  rollerExpectedDate: string;
   currentBatchQuantity: string;
   plannedShipDate: string;
   splitDelivery: boolean;
   followUpBatchPlan: string;
+  followUpBatches: DeliveryFollowUpBatchDraft[];
   productMaterial: string;
   surfaceTreatment: string;
   patternScope: string;
@@ -331,6 +439,23 @@ export interface ProductionOrderDraft {
   labelMarkingRule: string;
 }
 
+export interface DeliveryFollowUpBatchDraft {
+  quantity: string;
+  plannedShipDate: string;
+}
+
+export interface NormalizedFollowUpBatch {
+  quantity: number;
+  plannedShipDate: string;
+}
+
+export interface NormalizedDeliveryBatch {
+  batchNumber: number;
+  quantity: number;
+  plannedShipDate: string;
+  firstBatch: boolean;
+}
+
 export interface NormalizedProductionOrderDraft {
   customerName: string;
   projectName: string;
@@ -340,10 +465,25 @@ export interface NormalizedProductionOrderDraft {
   isUrgent: boolean;
   versionLabel: string;
   requestedQuantity: number | null;
+  incomingMaterialQuantity: number | null;
+  incomingMaterialArrivalDate: string | null;
+  incomingMaterialArrivalStatus: ProductionArrivalStatus | null;
+  filmQuantity: number | null;
+  filmQuantityUnit: ProductionFilmUnit | null;
+  filmArrivalDate: string | null;
+  filmArrivalStatus: ProductionArrivalStatus | null;
+  fixtureArrivalStatus: ProductionArrivalStatus | null;
+  fixtureExpectedDate: string | null;
+  rollerRequired: boolean;
+  rollerArrivalStatus: ProductionArrivalStatus | null;
+  rollerExpectedDate: string | null;
   currentBatchQuantity: number | null;
   plannedShipDate: string | null;
   splitDelivery: boolean;
   followUpBatchPlan: string | null;
+  followUpBatches: NormalizedFollowUpBatch[];
+  deliveryBatches: NormalizedDeliveryBatch[];
+  firstBatchQuantity: number | null;
   productMaterial: string;
   surfaceTreatment: string | null;
   patternScope: ProductionPatternScope | null;
@@ -358,8 +498,15 @@ export interface NormalizedProductionOrderDraft {
   labelMarkingRule: string | null;
 }
 
+export type ProductionArrivalStatus = 'EXPECTED' | 'ARRIVED';
+export type ProductionFilmUnit =
+  | 'METER'
+  | 'SQUARE_METER'
+  | 'SHEET'
+  | 'ROLL';
+
 export type ProductionOrderFieldErrors = Partial<
-  Record<ProductionOrderEntryFieldKey, string>
+  Record<ProductionOrderEntryFieldKey | 'deliveryBatches', string>
 >;
 
 export interface ProductionOrderCompleteness {
@@ -385,10 +532,23 @@ export function createEmptyProductionOrderDraft(): ProductionOrderDraft {
     isUrgent: false,
     versionLabel: 'V1',
     requestedQuantity: '',
+    incomingMaterialQuantity: '',
+    incomingMaterialArrivalDate: '',
+    incomingMaterialArrivalStatus: '',
+    filmQuantity: '',
+    filmQuantityUnit: '',
+    filmArrivalDate: '',
+    filmArrivalStatus: '',
+    fixtureArrivalStatus: '',
+    fixtureExpectedDate: '',
+    rollerRequired: false,
+    rollerArrivalStatus: '',
+    rollerExpectedDate: '',
     currentBatchQuantity: '',
     plannedShipDate: '',
     splitDelivery: false,
     followUpBatchPlan: '',
+    followUpBatches: [],
     productMaterial: '',
     surfaceTreatment: '',
     patternScope: '',
@@ -420,6 +580,20 @@ function parsePositiveInteger(value: string): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+function parseNonNegativeInteger(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^(0|[1-9]\d*)$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+function parsePositiveDecimal(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 function isRealIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
@@ -429,6 +603,106 @@ function isRealIsoDate(value: string): boolean {
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day
   );
+}
+
+function arrivalStatus(value: string): ProductionArrivalStatus | null {
+  return value === 'EXPECTED' || value === 'ARRIVED' ? value : null;
+}
+
+function filmUnit(value: string): ProductionFilmUnit | null {
+  return value === 'METER'
+    || value === 'SQUARE_METER'
+    || value === 'SHEET'
+    || value === 'ROLL'
+    ? value
+    : null;
+}
+
+export function buildProductionDeliveryPlan(input: {
+  readonly requestedQuantity: number | null;
+  readonly splitDelivery: boolean;
+  readonly firstBatchDate: string;
+  readonly followUpBatches: readonly DeliveryFollowUpBatchDraft[];
+}): {
+  readonly ok: true;
+  readonly batches: readonly NormalizedDeliveryBatch[];
+  readonly firstBatchQuantity: number;
+  readonly followUpBatches: readonly NormalizedFollowUpBatch[];
+} | {
+  readonly ok: false;
+  readonly code:
+    | 'ORDER_QUANTITY_REQUIRED'
+    | 'FIRST_BATCH_DATE_REQUIRED'
+    | 'FOLLOW_UP_BATCH_REQUIRED'
+    | 'FOLLOW_UP_QUANTITY_INVALID'
+    | 'FOLLOW_UP_DATE_INVALID'
+    | 'FOLLOW_UP_DATE_ORDER_INVALID'
+    | 'FIRST_BATCH_QUANTITY_INVALID';
+} {
+  const requested = input.requestedQuantity;
+  if (requested === null || !Number.isSafeInteger(requested) || requested <= 0) {
+    return { ok: false, code: 'ORDER_QUANTITY_REQUIRED' };
+  }
+  if (!isRealIsoDate(input.firstBatchDate.trim())) {
+    return { ok: false, code: 'FIRST_BATCH_DATE_REQUIRED' };
+  }
+  if (!input.splitDelivery && input.followUpBatches.length > 0) {
+    return { ok: false, code: 'FOLLOW_UP_BATCH_REQUIRED' };
+  }
+  if (input.splitDelivery && input.followUpBatches.length === 0) {
+    return { ok: false, code: 'FOLLOW_UP_BATCH_REQUIRED' };
+  }
+  if (input.followUpBatches.length > 19) {
+    return { ok: false, code: 'FOLLOW_UP_QUANTITY_INVALID' };
+  }
+
+  let previousDate = input.firstBatchDate.trim();
+  let followUpTotal = 0;
+  const normalizedFollowUps: NormalizedFollowUpBatch[] = [];
+  for (const row of input.followUpBatches) {
+    const quantity = parsePositiveInteger(row.quantity);
+    if (quantity === null) {
+      return { ok: false, code: 'FOLLOW_UP_QUANTITY_INVALID' };
+    }
+    const plannedShipDate = row.plannedShipDate.trim();
+    if (!isRealIsoDate(plannedShipDate)) {
+      return { ok: false, code: 'FOLLOW_UP_DATE_INVALID' };
+    }
+    if (plannedShipDate < previousDate) {
+      return { ok: false, code: 'FOLLOW_UP_DATE_ORDER_INVALID' };
+    }
+    previousDate = plannedShipDate;
+    followUpTotal += quantity;
+    if (!Number.isSafeInteger(followUpTotal) || followUpTotal >= requested) {
+      return { ok: false, code: 'FIRST_BATCH_QUANTITY_INVALID' };
+    }
+    normalizedFollowUps.push({ quantity, plannedShipDate });
+  }
+
+  const firstBatchQuantity = requested - followUpTotal;
+  if (!Number.isSafeInteger(firstBatchQuantity) || firstBatchQuantity <= 0) {
+    return { ok: false, code: 'FIRST_BATCH_QUANTITY_INVALID' };
+  }
+  const batches: NormalizedDeliveryBatch[] = [
+    {
+      batchNumber: 1,
+      quantity: firstBatchQuantity,
+      plannedShipDate: input.firstBatchDate.trim(),
+      firstBatch: true,
+    },
+    ...normalizedFollowUps.map((row, index) => ({
+      batchNumber: index + 2,
+      quantity: row.quantity,
+      plannedShipDate: row.plannedShipDate,
+      firstBatch: false,
+    })),
+  ];
+  return {
+    ok: true,
+    batches,
+    firstBatchQuantity,
+    followUpBatches: normalizedFollowUps,
+  };
 }
 
 function requiredMessage(field: OfficeEntryFieldDefinition): string {
@@ -463,7 +737,6 @@ export function validateProductionOrderDraft(
   const requiredKeys: ProductionOrderEntryFieldKey[] = [
     ...PRODUCTION_ORDER_REQUIRED_FIELD_KEYS,
   ];
-  if (draft.splitDelivery) requiredKeys.push('followUpBatchPlan');
 
   for (const key of requiredKeys) {
     addEmptyRequiredError(draft, key, fieldErrors, missingRequired);
@@ -485,19 +758,42 @@ export function validateProductionOrderDraft(
 
   const requestedQuantity = parsePositiveInteger(draft.requestedQuantity);
   if (trimValue(draft.requestedQuantity) && requestedQuantity === null) {
-    fieldErrors.requestedQuantity = '总生产数量必须是正整数';
+    fieldErrors.requestedQuantity = '订单数量（件）必须是正整数';
   }
 
-  const currentBatchQuantity = parsePositiveInteger(draft.currentBatchQuantity);
-  if (trimValue(draft.currentBatchQuantity) && currentBatchQuantity === null) {
-    fieldErrors.currentBatchQuantity = '当前批次数量必须是正整数';
+  const incomingMaterialQuantity = parseNonNegativeInteger(
+    draft.incomingMaterialQuantity,
+  );
+  if (trimValue(draft.incomingMaterialQuantity)
+    && incomingMaterialQuantity === null) {
+    fieldErrors.incomingMaterialQuantity = '来料数量必须是非负整数';
   }
-  if (
-    requestedQuantity !== null &&
-    currentBatchQuantity !== null &&
-    currentBatchQuantity > requestedQuantity
-  ) {
-    fieldErrors.currentBatchQuantity = '当前批次数量不能大于总生产数量';
+
+  const incomingStatus = arrivalStatus(draft.incomingMaterialArrivalStatus);
+  if (trimValue(draft.incomingMaterialArrivalStatus)
+    && incomingStatus === null) {
+    fieldErrors.incomingMaterialArrivalStatus = '请选择有效的客户来料到位状态';
+  }
+  const filmStatus = arrivalStatus(draft.filmArrivalStatus);
+  if (trimValue(draft.filmArrivalStatus) && filmStatus === null) {
+    fieldErrors.filmArrivalStatus = '请选择有效的花膜到位状态';
+  }
+  const fixtureStatus = arrivalStatus(draft.fixtureArrivalStatus);
+  if (trimValue(draft.fixtureArrivalStatus) && fixtureStatus === null) {
+    fieldErrors.fixtureArrivalStatus = '请选择有效的夹具到位状态';
+  }
+  const rollerStatus = arrivalStatus(draft.rollerArrivalStatus);
+  if (draft.rollerRequired && trimValue(draft.rollerArrivalStatus)
+    && rollerStatus === null) {
+    fieldErrors.rollerArrivalStatus = '请选择有效的胶轮到位状态';
+  }
+  const filmQuantity = parsePositiveDecimal(draft.filmQuantity);
+  if (trimValue(draft.filmQuantity) && filmQuantity === null) {
+    fieldErrors.filmQuantity = '花膜数量必须是大于 0 的最多三位小数';
+  }
+  const normalizedFilmUnit = filmUnit(draft.filmQuantityUnit);
+  if (trimValue(draft.filmQuantityUnit) && normalizedFilmUnit === null) {
+    fieldErrors.filmQuantityUnit = '请选择有效的花膜数量单位';
   }
 
   const cartonQuantity = parsePositiveInteger(draft.cartonQuantity);
@@ -510,8 +806,52 @@ export function validateProductionOrderDraft(
     fieldErrors.plannedShipDate = '计划出货日期必须是有效日期，格式为 YYYY-MM-DD';
   }
 
-  if (draft.splitDelivery && !trimValue(draft.followUpBatchPlan)) {
-    fieldErrors.followUpBatchPlan = '选择分批交付后，请填写后续批次日期/数量';
+  const incomingArrivalDate = trimValue(draft.incomingMaterialArrivalDate);
+  if (incomingArrivalDate && !isRealIsoDate(incomingArrivalDate)) {
+    fieldErrors.incomingMaterialArrivalDate = '客户来料到位日期必须是有效日期';
+  }
+  const filmArrivalDate = trimValue(draft.filmArrivalDate);
+  if (filmArrivalDate && !isRealIsoDate(filmArrivalDate)) {
+    fieldErrors.filmArrivalDate = '花膜到位日期必须是有效日期';
+  }
+  const fixtureExpectedDate = trimValue(draft.fixtureExpectedDate);
+  if (fixtureExpectedDate && !isRealIsoDate(fixtureExpectedDate)) {
+    fieldErrors.fixtureExpectedDate = '夹具预计到位日期必须是有效日期';
+  }
+  if (fixtureStatus === 'EXPECTED' && !fixtureExpectedDate) {
+    fieldErrors.fixtureExpectedDate = '预计到位的夹具必须填写预计到位日期';
+  }
+  const rollerExpectedDate = trimValue(draft.rollerExpectedDate);
+  if (rollerExpectedDate && !isRealIsoDate(rollerExpectedDate)) {
+    fieldErrors.rollerExpectedDate = '胶轮预计到位日期必须是有效日期';
+  }
+  if (draft.rollerRequired && rollerStatus === null) {
+    fieldErrors.rollerArrivalStatus = '需要胶轮时必须选择到位状态';
+  }
+  if (draft.rollerRequired && rollerStatus === 'EXPECTED'
+    && !rollerExpectedDate) {
+    fieldErrors.rollerExpectedDate = '预计到位的胶轮必须填写预计到位日期';
+  }
+
+  const deliveryPlan = buildProductionDeliveryPlan({
+    requestedQuantity,
+    splitDelivery: draft.splitDelivery,
+    firstBatchDate: plannedShipDate,
+    followUpBatches: draft.followUpBatches,
+  });
+  if (!deliveryPlan.ok) {
+    const messages: Record<typeof deliveryPlan.code, string> = {
+      ORDER_QUANTITY_REQUIRED: '请先填写有效的订单数量',
+      FIRST_BATCH_DATE_REQUIRED: '请选择第一批计划出货日期',
+      FOLLOW_UP_BATCH_REQUIRED: draft.splitDelivery
+        ? '开启分批交付后至少需要第二批'
+        : '关闭分批交付前请清除后续批次计划',
+      FOLLOW_UP_QUANTITY_INVALID: '后续批次数量必须为正整数，最多 19 个后续批次',
+      FOLLOW_UP_DATE_INVALID: '每个后续批次都必须填写有效出货日期',
+      FOLLOW_UP_DATE_ORDER_INVALID: '后续批次出货日期不得早于前一个批次',
+      FIRST_BATCH_QUANTITY_INVALID: '后续批次合计必须小于订单总数量，第一批数量必须大于 0',
+    };
+    fieldErrors.deliveryBatches = messages[deliveryPlan.code];
   }
 
   const uniqueRequiredKeys = [...new Set(requiredKeys)];
@@ -531,12 +871,37 @@ export function validateProductionOrderDraft(
       isUrgent: draft.isUrgent,
       versionLabel: trimValue(draft.versionLabel),
       requestedQuantity,
-      currentBatchQuantity,
+      incomingMaterialQuantity,
+      incomingMaterialArrivalDate: incomingArrivalDate && isRealIsoDate(incomingArrivalDate)
+        ? incomingArrivalDate
+        : null,
+      incomingMaterialArrivalStatus: incomingStatus,
+      filmQuantity,
+      filmQuantityUnit: normalizedFilmUnit,
+      filmArrivalDate: filmArrivalDate && isRealIsoDate(filmArrivalDate)
+        ? filmArrivalDate
+        : null,
+      filmArrivalStatus: filmStatus,
+      fixtureArrivalStatus: fixtureStatus,
+      fixtureExpectedDate: fixtureStatus === 'EXPECTED'
+        && fixtureExpectedDate && isRealIsoDate(fixtureExpectedDate)
+        ? fixtureExpectedDate
+        : null,
+      rollerRequired: draft.rollerRequired,
+      rollerArrivalStatus: draft.rollerRequired ? rollerStatus : null,
+      rollerExpectedDate: draft.rollerRequired && rollerStatus === 'EXPECTED'
+        && rollerExpectedDate && isRealIsoDate(rollerExpectedDate)
+        ? rollerExpectedDate
+        : null,
+      currentBatchQuantity: deliveryPlan.ok ? deliveryPlan.firstBatchQuantity : null,
       plannedShipDate: plannedShipDate && isRealIsoDate(plannedShipDate)
         ? plannedShipDate
         : null,
       splitDelivery: draft.splitDelivery,
       followUpBatchPlan: nullableText(draft.followUpBatchPlan),
+      followUpBatches: deliveryPlan.ok ? [...deliveryPlan.followUpBatches] : [],
+      deliveryBatches: deliveryPlan.ok ? [...deliveryPlan.batches] : [],
+      firstBatchQuantity: deliveryPlan.ok ? deliveryPlan.firstBatchQuantity : null,
       productMaterial: trimValue(draft.productMaterial),
       surfaceTreatment: nullableText(draft.surfaceTreatment),
       patternScope: patternScopeIsValid

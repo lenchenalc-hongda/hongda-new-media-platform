@@ -15,6 +15,29 @@ export const MANUFACTURING_PROJECT_STATUSES = [
   'ARCHIVED',
 ] as const;
 
+export function wosManufacturingStatusLabel(status: string): string {
+  if (status === 'DRAFT') return '待确认';
+  if (status === 'CONFIRMED') return '已确认';
+  if (status === 'SUPERSEDED') return '已被新版替代';
+  if (status === 'ARCHIVED') return '已归档';
+  return status;
+}
+
+export function wosVariantSpecRevision(
+  specs: readonly {
+    readonly variantId: string;
+    readonly revisionNumber: number;
+  }[],
+  variantId: string,
+): number {
+  return specs.reduce(
+    (maximum, spec) => spec.variantId === variantId
+      ? Math.max(maximum, spec.revisionNumber)
+      : maximum,
+    0,
+  );
+}
+
 export const WOS_MANUFACTURING_PROJECT_PATH =
   '/api/workshop-orders/v1/manufacturing-projects';
 
@@ -106,8 +129,28 @@ export interface WosManufacturingProjectDetail {
     readonly version: number;
     readonly versionLabel: string;
     readonly requestedQuantity: number;
+    readonly incomingMaterialQuantity: number | null;
+    readonly incomingMaterialArrivalDate: string | null;
+    readonly incomingMaterialArrivalStatus: string | null;
+    readonly filmQuantity: number | null;
+    readonly filmQuantityUnit: string | null;
+    readonly filmArrivalDate: string | null;
+    readonly filmArrivalStatus: string | null;
+    readonly fixtureArrivalStatus: string | null;
+    readonly fixtureExpectedDate: string | null;
+    readonly rollerRequired: boolean;
+    readonly rollerArrivalStatus: string | null;
+    readonly rollerExpectedDate: string | null;
     readonly currentBatchQuantity: number;
     readonly plannedShipDate: string | null;
+    readonly splitDelivery: boolean;
+    readonly deliveryBatches: readonly {
+      readonly id: string;
+      readonly batchNumber: number;
+      readonly quantity: number;
+      readonly plannedShipDate: string;
+      readonly firstBatch: boolean;
+    }[];
     readonly variantId: string | null;
     readonly productName: string;
     readonly specRevisionId: string | null;
@@ -137,8 +180,28 @@ export interface WosManufacturingOrderSummary {
   readonly variantId: string | null;
   readonly productName: string;
   readonly requestedQuantity: number;
+  readonly incomingMaterialQuantity: number | null;
+  readonly incomingMaterialArrivalDate?: string | null;
+  readonly incomingMaterialArrivalStatus?: string | null;
+  readonly filmQuantity?: number | null;
+  readonly filmQuantityUnit?: string | null;
+  readonly filmArrivalDate?: string | null;
+  readonly filmArrivalStatus?: string | null;
+  readonly fixtureArrivalStatus?: string | null;
+  readonly fixtureExpectedDate?: string | null;
+  readonly rollerRequired?: boolean;
+  readonly rollerArrivalStatus?: string | null;
+  readonly rollerExpectedDate?: string | null;
   readonly currentBatchQuantity: number;
   readonly plannedShipDate: string | null;
+  readonly splitDelivery?: boolean;
+  readonly deliveryBatches?: readonly {
+    readonly id: string;
+    readonly batchNumber: number;
+    readonly quantity: number;
+    readonly plannedShipDate: string;
+    readonly firstBatch: boolean;
+  }[];
   readonly workflowStatus: string;
   readonly version: number;
   readonly versionLabel: string;
@@ -380,6 +443,9 @@ export function isWosManufacturingOrderList(
         && typeof item.customerName === 'string'
         && typeof item.projectName === 'string'
         && typeof item.productName === 'string'
+        && (item.incomingMaterialQuantity === null
+          || (Number.isSafeInteger(item.incomingMaterialQuantity)
+            && Number(item.incomingMaterialQuantity) >= 0))
         && typeof item.workflowStatus === 'string'
         && typeof item.createdAt === 'string';
     });
@@ -403,6 +469,9 @@ export function isWosManufacturingOrderDetail(
     && uuid.safeParse(item.customerId).success
     && typeof item.orderNumber === 'string'
     && typeof item.productMaterial === 'string'
+    && (item.incomingMaterialQuantity === null
+      || (Number.isSafeInteger(item.incomingMaterialQuantity)
+        && Number(item.incomingMaterialQuantity) >= 0))
     && typeof item.workflowStatus === 'string'
     && typeof item.createdAt === 'string'
     && Number.isSafeInteger(item.imageCount)

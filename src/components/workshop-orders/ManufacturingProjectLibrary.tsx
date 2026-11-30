@@ -490,7 +490,9 @@ export default function ManufacturingProjectLibrary() {
                             <p className="font-medium text-gray-900">{order.projectName}</p>
                             <p className="mt-1 text-gray-500">{order.productName}</p>
                           </td>
-                          <td className="px-3 py-3">{order.currentBatchQuantity} / {order.requestedQuantity}</td>
+                          <td className="px-3 py-3">
+                            {order.requestedQuantity} / {order.incomingMaterialQuantity ?? '历史未记录'}
+                          </td>
                           <td className="px-3 py-3">{order.plannedShipDate ?? '—'}</td>
                           <td className="px-3 py-3">
                             <span className={`inline-flex rounded-full border px-2 py-0.5 ${statusClassName(order.workflowStatus)}`}>
@@ -524,7 +526,12 @@ export default function ManufacturingProjectLibrary() {
                       <p className="mt-2 text-gray-900">{order.customerName}</p>
                       <p className="mt-1 font-medium text-gray-800">{order.projectName} · {order.productName}</p>
                       <dl className="mt-2 grid grid-cols-2 gap-2 text-gray-600">
-                        <div><dt className="text-gray-500">数量</dt><dd>{order.currentBatchQuantity} / {order.requestedQuantity}</dd></div>
+                        <div>
+                          <dt className="text-gray-500">订单 / 来料</dt>
+                          <dd>
+                            {order.requestedQuantity} / {order.incomingMaterialQuantity ?? '历史未记录'}
+                          </dd>
+                        </div>
                         <div><dt className="text-gray-500">计划交期</dt><dd>{order.plannedShipDate ?? '—'}</dd></div>
                         <div className="col-span-2"><dt className="text-gray-500">下单 / 提交</dt><dd>{dateTime(order.createdAt)} / {dateTime(order.submittedAt)}</dd></div>
                         <div className="col-span-2"><dt className="text-gray-500">业务员</dt><dd>{order.salesOwnerProfile?.fullName ?? '—'}</dd></div>

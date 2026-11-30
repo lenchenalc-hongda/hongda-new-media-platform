@@ -17,6 +17,8 @@ export const WOS_V1_APP_OPERATIONS = [
   'SAVE_CORRECTION',
   'RESUBMIT_ORDER',
   'REVIEW_CORRECTION',
+  'REGISTER_ADDITIONAL_IMAGE',
+  'REMOVE_DRAFT_IMAGE',
 ] as const;
 
 export type WosV1AppOperation = (typeof WOS_V1_APP_OPERATIONS)[number];
@@ -41,6 +43,12 @@ const version = z.number().int().positive().max(2147483646);
 const versionLabel = z.string().regex(/^V[1-9][0-9]{0,20}$/);
 const note = z.string().trim().min(10).max(500);
 const imageCategory = z.enum(WOS_V1_IMAGE_CATEGORIES);
+const arrivalStatus = z.enum(['EXPECTED', 'ARRIVED']);
+const filmUnit = z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']);
+const followUpBatch = z.object({
+  quantity: z.number().int().positive().max(2147483647),
+  plannedShipDate: z.string().date(),
+}).strict();
 
 export const wosV1CreateOrderPayloadSchema = z.object({
   // Accepted only for rolling-deploy compatibility. The database ignores it.
@@ -56,20 +64,34 @@ export const wosV1CreateOrderPayloadSchema = z.object({
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
   isUrgent: z.boolean().optional(),
   requestedQuantity: z.number().int().positive().max(2147483647),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647),
+  incomingMaterialArrivalDate: z.string().date(),
+  incomingMaterialArrivalStatus: arrivalStatus,
+  filmQuantity: z.number().positive().max(999999999.999)
+    .refine(value => Number(value.toFixed(3)) === value, 'FILM_QUANTITY_SCALE'),
+  filmQuantityUnit: filmUnit,
+  filmArrivalDate: z.string().date(),
+  filmArrivalStatus: arrivalStatus,
+  fixtureArrivalStatus: arrivalStatus,
+  fixtureExpectedDate: z.string().date().nullable().optional(),
+  rollerRequired: z.boolean(),
+  rollerArrivalStatus: arrivalStatus.optional(),
+  rollerExpectedDate: z.string().date().nullable().optional(),
   currentBatchQuantity: z.number().int().positive().max(2147483647),
-  plannedShipDate: z.string().date().optional(),
-  splitDelivery: z.literal(false).optional(),
+  plannedShipDate: z.string().date(),
+  splitDelivery: z.boolean(),
+  followUpBatches: z.array(followUpBatch).max(19).optional(),
   productMaterial: z.string().trim().min(1).max(200),
   surfaceTreatment: z.string().trim().max(200).optional(),
   patternScope: z.string().trim().max(200).optional(),
-  seamTolerance: z.string().trim().max(200).optional(),
   positionReference: z.string().trim().max(2000).optional(),
   customerAcceptanceStandard: z.string().trim().max(2000).optional(),
   materialNotes: z.string().trim().max(2000).optional(),
   filmSpecNotes: z.string().trim().max(2000).optional(),
   fixtureNotes: z.string().trim().max(2000).optional(),
   packagingMethod: z.string().trim().max(300).optional(),
-  cartonQuantity: z.number().int().positive().max(2147483647).optional(),
+  cartonQuantity: z.number().int().positive().max(2147483647)
+    .nullable().optional(),
   labelMarkingRule: z.string().trim().max(1000).optional(),
 }).strict().superRefine((payload, ctx) => {
   const manufacturingLink = Boolean(
@@ -96,11 +118,62 @@ export const wosV1CreateOrderPayloadSchema = z.object({
       message: 'AMBIGUOUS_PRODUCTION_PROJECT_LINK',
     });
   }
-  if (payload.currentBatchQuantity > payload.requestedQuantity) {
+  const followUps = payload.followUpBatches ?? [];
+  if (payload.splitDelivery !== (followUps.length > 0)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['followUpBatches'],
+      message: 'DELIVERY_PLAN_REQUIRED',
+    });
+  }
+  let previousDate = payload.plannedShipDate;
+  let followUpTotal = 0;
+  followUps.forEach((batch, index) => {
+    followUpTotal += batch.quantity;
+    if (batch.plannedShipDate < previousDate) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['followUpBatches', index, 'plannedShipDate'],
+        message: 'BATCH_DATE_ORDER_INVALID',
+      });
+    }
+    previousDate = batch.plannedShipDate;
+  });
+  const firstBatchQuantity = payload.requestedQuantity - followUpTotal;
+  if (firstBatchQuantity <= 0 || !Number.isSafeInteger(firstBatchQuantity)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['followUpBatches'],
+      message: 'FIRST_BATCH_QUANTITY_INVALID',
+    });
+  } else if (payload.currentBatchQuantity !== firstBatchQuantity) {
     ctx.addIssue({
       code: 'custom',
       path: ['currentBatchQuantity'],
-      message: 'BATCH_EXCEEDS_ORDER',
+      message: 'CURRENT_BATCH_MUST_EQUAL_COMPUTED_FIRST_BATCH',
+    });
+  }
+  if (payload.fixtureArrivalStatus === 'EXPECTED'
+    && !payload.fixtureExpectedDate) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['fixtureExpectedDate'],
+      message: 'FIXTURE_EXPECTED_DATE_REQUIRED',
+    });
+  }
+  if (payload.rollerRequired && !payload.rollerArrivalStatus) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['rollerArrivalStatus'],
+      message: 'ROLLER_STATUS_REQUIRED',
+    });
+  }
+  if (payload.rollerRequired && payload.rollerArrivalStatus === 'EXPECTED'
+    && !payload.rollerExpectedDate) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['rollerExpectedDate'],
+      message: 'ROLLER_EXPECTED_DATE_REQUIRED',
     });
   }
 });
@@ -109,20 +182,36 @@ const correctionPatch = z.object({
   productName: z.string().trim().min(1).max(300).optional(),
   productMaterial: z.string().trim().min(1).max(200).optional(),
   requestedQuantity: z.number().int().positive().max(2147483647).optional(),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647).optional(),
+  incomingMaterialArrivalDate: z.string().date().optional(),
+  incomingMaterialArrivalStatus: arrivalStatus.optional(),
+  filmQuantity: z.number().positive().max(999999999.999)
+    .refine(value => Number(value.toFixed(3)) === value, 'FILM_QUANTITY_SCALE')
+    .optional(),
+  filmQuantityUnit: filmUnit.optional(),
+  filmArrivalDate: z.string().date().optional(),
+  filmArrivalStatus: arrivalStatus.optional(),
+  fixtureArrivalStatus: arrivalStatus.optional(),
+  fixtureExpectedDate: z.string().date().optional(),
+  rollerRequired: z.boolean().optional(),
+  rollerArrivalStatus: arrivalStatus.optional(),
+  rollerExpectedDate: z.string().date().optional(),
   currentBatchQuantity: z.number().int().positive().max(2147483647).optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   isUrgent: z.boolean().optional(),
   plannedShipDate: z.string().date().optional(),
+  splitDelivery: z.boolean().optional(),
+  followUpBatches: z.array(followUpBatch).max(19).optional(),
   surfaceTreatment: z.string().trim().max(200).optional(),
   patternScope: z.string().trim().max(200).optional(),
-  seamTolerance: z.string().trim().max(200).optional(),
   customerAcceptanceStandard: z.string().trim().min(1).max(2000).optional(),
   positionReference: z.string().trim().min(1).max(2000).optional(),
   materialNotes: z.string().trim().max(2000).optional(),
   filmSpecNotes: z.string().trim().max(2000).optional(),
   fixtureNotes: z.string().trim().max(2000).optional(),
   packagingMethod: z.string().trim().max(300).optional(),
-  cartonQuantity: z.number().int().positive().max(2147483647).optional(),
+  cartonQuantity: z.number().int().positive().max(2147483647)
+    .nullable().optional(),
   labelMarkingRule: z.string().trim().max(1000).optional(),
 }).strict();
 
@@ -139,6 +228,24 @@ const operation = z.discriminatedUnion('operation', [
     category: imageCategory,
     storagePath: z.string().min(1).max(600).refine(value =>
       !value.includes('..'), 'UNSAFE_STORAGE_PATH'),
+  }).strict(),
+  z.object({
+    operation: z.literal('REGISTER_ADDITIONAL_IMAGE'),
+    orderId: uuid,
+    imageId: uuid,
+    requestId: uuid,
+    storagePath: z.string().min(1).max(600).refine(value =>
+      !value.includes('..'), 'UNSAFE_STORAGE_PATH'),
+    fileName: z.string().trim().min(1).max(200),
+    mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+    fileSize: z.number().int().positive().max(10 * 1024 * 1024),
+    caption: z.string().trim().max(500).optional(),
+  }).strict(),
+  z.object({
+    operation: z.literal('REMOVE_DRAFT_IMAGE'),
+    orderId: uuid,
+    imageId: uuid,
+    requestId: uuid,
   }).strict(),
   z.object({
     operation: z.literal('CONFIRM_OFFICE'),
@@ -414,6 +521,29 @@ export function wosV1RpcInvocation(request: WosV1AppRequest): {
           p_storage_path: request.storagePath,
         },
       };
+    case 'REGISTER_ADDITIONAL_IMAGE':
+      return {
+        rpc: 'wos_v1_register_additional_image',
+        args: {
+          p_order_id: request.orderId,
+          p_image_id: request.imageId,
+          p_request_id: request.requestId,
+          p_storage_path: request.storagePath,
+          p_file_name: request.fileName,
+          p_mime_type: request.mimeType,
+          p_file_size: request.fileSize,
+          p_caption: request.caption ?? null,
+        },
+      };
+    case 'REMOVE_DRAFT_IMAGE':
+      return {
+        rpc: 'wos_v1_remove_draft_image',
+        args: {
+          p_order_id: request.orderId,
+          p_image_id: request.imageId,
+          p_request_id: request.requestId,
+        },
+      };
     case 'CONFIRM_OFFICE':
       return {
         rpc: 'wos_confirm_office_completeness',
@@ -508,6 +638,20 @@ export function isWosV1RpcResult(
     return ['CREATED', 'REPLAYED'].includes(String(row.status))
       && row.imageId === request.imageId
       && row.bucket === 'wos-private';
+  }
+  if (request.operation === 'REGISTER_ADDITIONAL_IMAGE') {
+    return ['CREATED', 'REPLAYED'].includes(String(row.status))
+      && row.orderId === request.orderId
+      && row.imageId === request.imageId
+      && row.category === 'OTHER'
+      && row.bucket === 'wos-private';
+  }
+  if (request.operation === 'REMOVE_DRAFT_IMAGE') {
+    return ['REMOVED', 'REPLAYED'].includes(String(row.status))
+      && row.orderId === request.orderId
+      && row.imageId === request.imageId
+      && row.bucket === 'wos-private'
+      && typeof row.storagePath === 'string';
   }
   if (request.operation === 'SUBMIT_ORDER') {
     return ['CREATED', 'REPLAYED'].includes(String(row.status))

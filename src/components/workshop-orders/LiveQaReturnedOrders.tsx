@@ -15,7 +15,8 @@ type ReturnReason = { reason: string; code: string; openedAt: string; operatorPr
 type Returned = {
   orderId: string; orderNumber: string; customerName: string; projectName: string | null;
   productName: string; productMaterial: string;
-  requestedQuantity: number; currentBatchQuantity: number;
+  requestedQuantity: number; incomingMaterialQuantity: number | null;
+  currentBatchQuantity: number;
   customerAcceptanceStandard: string | null; positionReference: string | null;
   version: number; versionLabel: string; workflowStatus: string;
   updatedAt: string;
@@ -35,8 +36,8 @@ type Field = keyof Patch;
 const fields: ReadonlyArray<{key:Field; label:string; numeric?:boolean}> = [
   {key:'productName',label:'产品名称'},
   {key:'productMaterial',label:'产品材质'},
-  {key:'requestedQuantity',label:'订单总数量',numeric:true},
-  {key:'currentBatchQuantity',label:'本批生产数量',numeric:true},
+  {key:'requestedQuantity',label:'订单数量',numeric:true},
+  {key:'incomingMaterialQuantity',label:'来料数量',numeric:true},
   {key:'customerAcceptanceStandard',label:'客户验收标准'},
   {key:'positionReference',label:'印刷定位 / 位置说明'},
 ];
@@ -46,6 +47,9 @@ function currentFields(item:Returned):Record<Field,string> {
     productName:item.productName,
     productMaterial:item.productMaterial,
     requestedQuantity:String(item.requestedQuantity),
+    incomingMaterialQuantity:item.incomingMaterialQuantity === null
+      ? ''
+      : String(item.incomingMaterialQuantity),
     currentBatchQuantity:String(item.currentBatchQuantity),
     customerAcceptanceStandard:item.customerAcceptanceStandard ?? '',
     positionReference:item.positionReference ?? '',
@@ -127,7 +131,9 @@ function Correction({item,writeEnabled,onSaved}:{
     <div className="grid gap-3 sm:grid-cols-2">
       {fields.map(f=><label key={f.key} className="block font-medium text-gray-800">
         {f.label}
-        <input type={f.numeric?'number':'text'} min={f.numeric?1:undefined} step={f.numeric?1:undefined}
+        <input type={f.numeric?'number':'text'}
+          min={f.numeric?(f.key==='incomingMaterialQuantity'?0:1):undefined}
+          step={f.numeric?1:undefined}
           value={values[f.key]} disabled={!writeEnabled||pending} maxLength={f.numeric?undefined:(f.key==='productName'||f.key==='productMaterial'?200:2000)}
           onChange={e=>{setValues(v=>({...v,[f.key]:e.target.value}));setMessage('');}}
           className="mt-1 w-full rounded border border-gray-300 px-2 py-2 text-sm disabled:bg-gray-100"/>

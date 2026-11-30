@@ -15,6 +15,8 @@ import {
   manufacturingSpecFormValues,
   sanitizeManufacturingSearchQuery,
   submitManufacturingOperation,
+  wosManufacturingStatusLabel,
+  wosVariantSpecRevision,
   type WosManufacturingProject,
   type WosManufacturingProjectDetail,
   type WosManufacturingProjectSelection,
@@ -27,6 +29,29 @@ import {
 } from '@/lib/workshop-orders/production-cpc-options';
 
 type TemplateValues = ReturnType<typeof manufacturingSpecFormValues>;
+
+const templateFieldLabels: Record<keyof TemplateValues, string> = {
+  productMaterial: '产品材质',
+  surfaceTreatment: '表面处理',
+  patternScope: '图案范围',
+  seamTolerance: '接缝限距',
+  positionReference: '印刷位置',
+  customerAcceptanceStandard: '验收标准',
+  packagingMethod: '包装方式',
+  cartonQuantity: '装箱量',
+  labelMarkingRule: '唛头标签',
+  materialNotes: '材料说明',
+  filmSpecNotes: '花膜说明',
+  fixtureNotes: '夹具要求',
+};
+
+function templateDifferences(
+  current: TemplateValues,
+  template: TemplateValues,
+): readonly (keyof TemplateValues)[] {
+  return (Object.keys(templateFieldLabels) as (keyof TemplateValues)[])
+    .filter(key => current[key].trim() !== template[key].trim());
+}
 
 export interface ManufacturingBindingChange {
   readonly customer: WosV1CpcCustomerOption | null;
@@ -85,13 +110,6 @@ function errorMessage(code: string): string {
   return '生产加工档案操作未完成：' + code;
 }
 
-function detailVersion(detail: WosManufacturingProjectDetail): number {
-  return detail.specRevisions.reduce(
-    (maximum, spec) => Math.max(maximum, spec.revisionNumber),
-    0,
-  );
-}
-
 export default function ProductionManufacturingSelector({
   disabled,
   selection,
@@ -99,6 +117,7 @@ export default function ProductionManufacturingSelector({
   currentSpecValues,
   initialProjectId,
   initialVariantId,
+  showSpecWorkflow = true,
   onBindingChange,
 }: {
   readonly disabled: boolean;
@@ -107,6 +126,7 @@ export default function ProductionManufacturingSelector({
   readonly currentSpecValues: TemplateValues;
   readonly initialProjectId?: string;
   readonly initialVariantId?: string;
+  readonly showSpecWorkflow?: boolean;
   readonly onBindingChange: (change: ManufacturingBindingChange) => void;
 }) {
   const [customerQuery, setCustomerQuery] = useState('');
@@ -153,6 +173,9 @@ export default function ProductionManufacturingSelector({
 
   const [specReason, setSpecReason] = useState('确认投料与包装生产规格');
   const [selectedHistorySpecId, setSelectedHistorySpecId] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
+  const [longTermEditorOpen, setLongTermEditorOpen] = useState(false);
 
   const customerSequence = useRef(0);
   const projectSequence = useRef(0);
@@ -167,10 +190,14 @@ export default function ProductionManufacturingSelector({
     projectId: string,
     preferredVariantId?: string,
     applyTemplate = false,
+    updateBinding = true,
   ): Promise<WosManufacturingProjectDetail | null> {
     setDetailLoading(true);
     setDetail(null);
     setSelectedVariant(null);
+    setHistoryOpen(false);
+    setReloadConfirmOpen(false);
+    setLongTermEditorOpen(false);
     const result = await fetchManufacturingProject(projectId);
     setDetailLoading(false);
     if (!result.ok) {
@@ -191,7 +218,7 @@ export default function ProductionManufacturingSelector({
         row.status === 'CONFIRMED' && row.currentSpec?.status === 'CONFIRMED')
       ?? null;
     setSelectedVariant(variant);
-    if (variant) {
+    if (variant && updateBinding) {
       const nextSelection = selectionForVariant(result.data.project, variant);
       onBindingChange({
         customer: {
@@ -404,6 +431,10 @@ export default function ProductionManufacturingSelector({
   function chooseVariant(variant: WosManufacturingVariant): void {
     if (!selectedProject) return;
     setSelectedVariant(variant);
+    setSelectedHistorySpecId(variant.currentSpec?.id ?? '');
+    setHistoryOpen(false);
+    setReloadConfirmOpen(false);
+    setLongTermEditorOpen(false);
     const nextSelection = selectionForVariant(selectedProject, variant);
     onBindingChange({
       customer: selectedCustomer,
@@ -502,18 +533,21 @@ export default function ProductionManufacturingSelector({
       setMessage('产品材质不能为空。');
       return;
     }
+    const updateBindingAfterSave = !selectedVariant.currentSpec;
     setBusy(true);
     setMessage('');
     try {
       const result = await submitManufacturingOperation<{
-        status: 'SAVED' | 'REPLAYED';
+        status: 'SAVED' | 'REPLAYED' | 'NO_CHANGE';
         spec: WosManufacturingSpec;
         variant: WosManufacturingVariant;
       }>({
         action: 'SAVE_SPEC',
         requestId: requestId(),
         variantId: selectedVariant.id,
-        expectedRevision: detail ? detailVersion(detail) : 0,
+        expectedRevision: detail
+          ? wosVariantSpecRevision(detail.specRevisions, selectedVariant.id)
+          : 0,
         confirm,
         productMaterial: currentSpecValues.productMaterial,
         surfaceTreatment: currentSpecValues.surfaceTreatment || null,
@@ -536,13 +570,21 @@ export default function ProductionManufacturingSelector({
         setMessage(errorMessage(result.code));
         return;
       }
+      if (result.data.status === 'NO_CHANGE') {
+        setLongTermEditorOpen(false);
+        setMessage('本次资料与当前长期规格完全一致，未生成新的模板版本。');
+        return;
+      }
       const refreshed = await loadDetail(
         selectedProject?.id ?? '',
         selectedVariant.id,
+        false,
+        updateBindingAfterSave,
       );
       const savedVariant = refreshed?.variants.find(row =>
         row.id === selectedVariant.id) ?? null;
-      if (confirm && refreshed && savedVariant) {
+      if (confirm && refreshed && savedVariant && updateBindingAfterSave) {
+        setSelectedHistorySpecId(savedVariant.currentSpec?.id ?? '');
         const nextSelection = selectionForVariant(
           refreshed.project,
           savedVariant,
@@ -557,8 +599,13 @@ export default function ProductionManufacturingSelector({
             : {}),
         });
       }
+      setLongTermEditorOpen(false);
       setMessage(confirm
-        ? '当前生产资料已保存为新的已确认规格版本，并已带入本次订单。'
+        ? updateBindingAfterSave
+          ? '首版已确认产品规格已保存，并已绑定本次订单。'
+          : `长期模板已更新为 V${savedVariant?.currentSpec?.revisionNumber ?? ''}；`
+            + `本次订单继续引用 V${selectedVariant.currentSpec?.revisionNumber ?? ''}。`
+            + '如需改用新模板，请明确点击“重新载入标准规格”。'
         : '当前生产资料已保存为草稿版本；尚不能用于正式下单。');
     } finally {
       setBusy(false);
@@ -599,6 +646,22 @@ export default function ProductionManufacturingSelector({
     && customerOptions.length === 0;
   const specsForVariant = detail?.specRevisions.filter(spec =>
     spec.variantId === selectedVariant?.id) ?? [];
+  const referencedTemplate = selectedVariant
+    ? specsForVariant.find(spec => spec.id === selection?.specRevisionId)
+      ?? selectedVariant.currentSpec
+    : null;
+  const effectiveTemplateValues = manufacturingSpecFormValues(
+    referencedTemplate,
+  );
+  const changedTemplateFields = referencedTemplate
+    ? templateDifferences(currentSpecValues, effectiveTemplateValues)
+    : [];
+  const hasTemplateChanges = changedTemplateFields.length > 0;
+  const currentTemplateLabel = selection
+    ? `长期规格模板 V${selection.specRevisionNumber}`
+    : selectedVariant?.currentSpec
+      ? `长期规格模板 V${selectedVariant.currentSpec.revisionNumber}`
+      : '尚无长期规格模板';
 
   return (
     <div className="relative min-w-0 sm:col-span-2 xl:col-span-3">
@@ -824,7 +887,7 @@ export default function ProductionManufacturingSelector({
               </option>
               {detail?.variants.map(variant => (
                 <option key={variant.id} value={variant.id}>
-                  {variant.productName} · {variant.status}
+                  {variant.productName} · {wosManufacturingStatusLabel(variant.status)}
                   {variant.currentSpec
                     ? ` · 规格 V${variant.currentSpec.revisionNumber}`
                     : ' · 无确认规格'}
@@ -935,24 +998,23 @@ export default function ProductionManufacturingSelector({
         </section>
       )}
 
-      {selectedProject && detail && (
-        <section className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+      {showSpecWorkflow && selectedProject && detail && (
+        <section className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-emerald-950">
-                历史生产资料复用
+              <h3 className="text-sm font-semibold text-slate-950">
+                该产品的历史生产规格
               </h3>
-              <p className="mt-1 text-xs text-emerald-900">
-                {selection
-                  ? `已引用历史生产资料：版本 V${selection.specRevisionNumber}`
-                  : selectedVariant
-                    ? '当前款式还没有可用于下单的已确认规格。'
-                    : '选择产品款式后读取当前已确认规格。'}
+              <p className="mt-1 text-xs font-medium text-slate-800">
+                当前引用：{currentTemplateLabel}
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                已带入产品材质、工艺和包装等资料；本次订单数量、来料数量及交期需要单独填写。
               </p>
             </div>
             <Link
               href={`/workshop-orders/production/projects/${selectedProject.id}`}
-              className="inline-flex min-h-10 items-center rounded-md border border-emerald-300 bg-white px-3 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+              className="inline-flex min-h-10 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-100"
             >
               查看项目档案、历史订单和变更记录
             </Link>
@@ -961,30 +1023,89 @@ export default function ProductionManufacturingSelector({
           {selectedVariant && (
             <>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-md border border-emerald-200 bg-white p-2">
+                <div className="rounded-md border border-slate-200 bg-white p-2">
                   <p className="text-[11px] text-gray-500">当前款式</p>
                   <p className="mt-1 text-sm font-semibold">{selectedVariant.productName}</p>
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-white p-2">
+                <div className="rounded-md border border-slate-200 bg-white p-2">
                   <p className="text-[11px] text-gray-500">档案状态</p>
-                  <p className="mt-1 text-sm font-semibold">{selectedVariant.status}</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {wosManufacturingStatusLabel(selectedVariant.status)}
+                  </p>
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-white p-2">
-                  <p className="text-[11px] text-gray-500">历史订单</p>
-                  <p className="mt-1 text-sm font-semibold">{selectedVariant.orderCount} 张</p>
+                <div className="rounded-md border border-slate-200 bg-white p-2">
+                  <p className="text-[11px] text-gray-500">已关联历史订单</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {selectedVariant.orderCount > 0
+                      ? `${selectedVariant.orderCount} 张`
+                      : '暂无关联生产订单'}
+                  </p>
                 </div>
-                <div className="rounded-md border border-emerald-200 bg-white p-2">
-                  <p className="text-[11px] text-gray-500">最近生产</p>
+                <div className="rounded-md border border-slate-200 bg-white p-2">
+                  <p className="text-[11px] text-gray-500">最近下单日期</p>
                   <p className="mt-1 text-sm font-semibold">
                     {selectedVariant.lastOrderAt
                       ? new Date(selectedVariant.lastOrderAt).toLocaleDateString('zh-CN')
-                      : '暂无'}
+                      : '暂无关联生产订单'}
                   </p>
                 </div>
               </div>
 
-              {specsForVariant.length > 0 && (
-                <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
+              {referencedTemplate && hasTemplateChanges && (
+                <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                  <p className="font-semibold">
+                    本次订单资料已调整，长期模板保持 V{referencedTemplate.revisionNumber} 不变。
+                  </p>
+                  <p className="mt-1">
+                    已调整字段：{changedTemplateFields
+                      .map(key => templateFieldLabels[key])
+                      .join('、')}
+                  </p>
+                  <p className="mt-1">正常提交后会保存为本张订单的实际生产资料。</p>
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {specsForVariant.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(value => !value)}
+                    className="min-h-10 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                  >
+                    {historyOpen ? '收起历史规格' : '查看历史规格'}
+                  </button>
+                )}
+                {selectedVariant.currentSpec && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!hasTemplateChanges) {
+                          setMessage('当前资料已与标准模板一致。');
+                          return;
+                        }
+                        setReloadConfirmOpen(true);
+                      }}
+                      className="min-h-10 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      重新载入标准规格
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLongTermEditorOpen(true);
+                        setMessage('');
+                      }}
+                      className="min-h-10 rounded-md bg-slate-900 px-3 text-xs font-semibold text-white"
+                    >
+                      更新产品标准规格
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {historyOpen && specsForVariant.length > 0 && (
+                <div className="mt-3 rounded-md border border-slate-200 bg-white p-3">
                   <label className="text-xs font-medium text-gray-700">
                     历史规格版本
                     <select
@@ -996,59 +1117,127 @@ export default function ProductionManufacturingSelector({
                       }}
                       className="mt-1 min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm"
                     >
-                      <option value="">选择已确认版本重新引用</option>
+                      <option value="">选择已确认版本引用</option>
                       {specsForVariant.map(spec => (
-                        <option
-                          key={spec.id}
-                          value={spec.id}
-                          disabled={spec.status !== 'CONFIRMED'}
-                        >
-                          V{spec.revisionNumber} · {spec.status} · {spec.changeReason}
+                        <option key={spec.id} value={spec.id}
+                          disabled={spec.status !== 'CONFIRMED'}>
+                          V{spec.revisionNumber} · {wosManufacturingStatusLabel(spec.status)}
+                          {' '}· {spec.changeReason}
                         </option>
                       ))}
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    disabled={!selection || !selectedVariant.currentSpec}
-                    onClick={() => {
-                      if (selectedVariant.currentSpec) {
-                        applyHistorySpec(selectedVariant.currentSpec);
-                      }
-                    }}
-                    className="mt-5 min-h-11 rounded-md border border-emerald-300 bg-white px-3 text-xs font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-40"
-                  >
-                    重新引用当前已确认模板
+                </div>
+              )}
+
+              {reloadConfirmOpen && selectedVariant.currentSpec && (
+                <div className="mt-3 rounded-md border border-amber-300 bg-white p-3 text-xs text-amber-950">
+                  <p className="font-semibold">
+                    重新载入将覆盖本次表单中已经修改的材质、工艺及包装资料。
+                  </p>
+                  <p className="mt-1">
+                    将被覆盖：{changedTemplateFields
+                      .map(key => templateFieldLabels[key])
+                      .join('、')}
+                  </p>
+                  <p className="mt-1">
+                    订单数量、来料数量、交期和已选择图片不会被清除。
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setReloadConfirmOpen(false)}
+                      className="min-h-10 rounded-md border border-slate-300 px-3 font-medium text-slate-800">
+                      取消，保留本次修改
+                    </button>
+                    <button type="button"
+                      onClick={() => {
+                        applyHistorySpec(selectedVariant.currentSpec as WosManufacturingSpec);
+                        setReloadConfirmOpen(false);
+                      }}
+                      className="min-h-10 rounded-md bg-amber-800 px-3 font-semibold text-white">
+                      确认重新载入
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!selectedVariant.currentSpec && (
+                <div className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-950">
+                  <p className="font-semibold">当前款式尚无已确认长期规格。</p>
+                  <p className="mt-1">
+                    请确认本页已填写的材质、工艺、包装和验收资料，保存后会成为该款式首版长期标准。
+                  </p>
+                  <label className="mt-3 block font-medium">
+                    首版规格确认原因
+                    <input value={specReason}
+                      onChange={event => setSpecReason(event.target.value)}
+                      className="mt-1 min-h-11 w-full rounded-md border border-blue-200 bg-white px-3 text-sm" />
+                  </label>
+                  <button type="button"
+                    disabled={busy || !currentSpecValues.productMaterial.trim()
+                      || specReason.trim().length < 5}
+                    onClick={() => void saveCurrentSpec(true)}
+                    className="mt-3 min-h-11 rounded-md bg-blue-900 px-4 font-semibold text-white disabled:opacity-40">
+                    确认并保存首版产品规格
                   </button>
                 </div>
               )}
 
-              <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-                <label className="text-xs font-medium text-gray-700">
-                  本次规格确认或变更原因
-                  <input
-                    value={specReason}
-                    onChange={event => setSpecReason(event.target.value)}
-                    className="mt-1 min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm"
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy || !currentSpecValues.productMaterial.trim()}
-                  onClick={() => void saveCurrentSpec(false)}
-                  className="mt-5 min-h-11 rounded-md border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700"
-                >
-                  仅保存规格草稿
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || !currentSpecValues.productMaterial.trim()}
-                  onClick={() => void saveCurrentSpec(true)}
-                  className="mt-5 min-h-11 rounded-md bg-emerald-800 px-3 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  保存本次资料为新规格版本
-                </button>
-              </div>
+              {selectedVariant.currentSpec && longTermEditorOpen && (
+                <div className="mt-3 rounded-md border border-red-200 bg-white p-3 text-xs text-red-950">
+                  <p className="font-semibold">
+                    此操作会更新该产品款式未来下单默认使用的长期规格。
+                  </p>
+                  <p className="mt-1">
+                    当前模板 V{selectedVariant.currentSpec.revisionNumber}
+                    {' '}历史记录会保留；本次订单版本不会因此自动改变。
+                  </p>
+                  {hasTemplateChanges ? (
+                    <p className="mt-2 rounded bg-amber-50 p-2 text-amber-950">
+                      差异字段：{changedTemplateFields
+                        .map(key => templateFieldLabels[key])
+                        .join('、')}
+                    </p>
+                  ) : (
+                    <p className="mt-2 rounded bg-slate-100 p-2 text-slate-800">
+                      当前资料与长期模板一致；提交不会生成新版本。
+                    </p>
+                  )}
+                  <label className="mt-3 block font-medium">
+                    长期规格变更原因
+                    <textarea rows={2} value={specReason}
+                      onChange={event => setSpecReason(event.target.value)}
+                      className="mt-1 w-full rounded-md border border-red-200 p-2 text-sm" />
+                  </label>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setLongTermEditorOpen(false)}
+                      className="min-h-10 rounded-md border border-slate-300 px-3 font-medium text-slate-800">
+                      取消
+                    </button>
+                    <button type="button"
+                      disabled={busy || !currentSpecValues.productMaterial.trim()
+                        || specReason.trim().length < 5}
+                      onClick={() => void saveCurrentSpec(true)}
+                      className="min-h-10 rounded-md bg-red-800 px-3 font-semibold text-white disabled:opacity-40">
+                      确认更新长期标准
+                    </button>
+                  </div>
+                  <details className="mt-3 rounded border border-slate-200 p-2 text-slate-700">
+                    <summary className="cursor-pointer font-medium">
+                      高级：保存待确认草稿
+                    </summary>
+                    <p className="mt-1">
+                      草稿只代表尚未确认的长期产品标准，不能用于正式下单。
+                    </p>
+                    <button type="button"
+                      disabled={busy || !currentSpecValues.productMaterial.trim()
+                        || specReason.trim().length < 5}
+                      onClick={() => void saveCurrentSpec(false)}
+                      className="mt-2 min-h-10 rounded-md border border-slate-300 bg-white px-3 font-medium text-slate-800 disabled:opacity-40">
+                      保存规格草稿
+                    </button>
+                  </details>
+                </div>
+              )}
             </>
           )}
         </section>

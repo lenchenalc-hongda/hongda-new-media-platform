@@ -143,7 +143,7 @@ const saveRevision = parseWosP2OfficeRevision({
     productName: 'Corrected product',
     productMaterial: 'Corrected material',
     requestedQuantity: 120,
-    currentBatchQuantity: 100,
+    currentBatchQuantity: 120,
     customerAcceptanceStandard: 'Corrected acceptance standard',
     positionReference: 'Corrected print position',
   },

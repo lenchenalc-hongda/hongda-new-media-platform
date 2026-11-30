@@ -131,8 +131,10 @@ export default function LiveQaProductionSubmit({ draft, valid, onFillQaSample }:
       && isWosLoopbackSupabaseUrl(configuredSupabaseUrl);
     if (!allowedHost || (configuredSupabaseUrl !== qaUrl && !localSupabase))
       return 'QA_ENVIRONMENT_NOT_PINNED';
-    if (!valid || !draft.priority || !draft.requestedQuantity || !draft.currentBatchQuantity)
+    if (!valid || !draft.priority || !draft.requestedQuantity
+      || draft.incomingMaterialQuantity === null || !draft.currentBatchQuantity)
       return 'ORDER_FIELDS_INCOMPLETE';
+    if (draft.splitDelivery) return 'QA_MULTI_BATCH_USE_PRODUCTION_RPC';
     if (!draft.orderNumber.startsWith('QA-NONPROD-') ||
         draft.customerName !== 'QA NONPRODUCTION ONLY' ||
         !/^V[1-9][0-9]{0,20}$/.test(draft.versionLabel))
@@ -264,13 +266,24 @@ export default function LiveQaProductionSubmit({ draft, valid, onFillQaSample }:
           is_urgent: draft.isUrgent,
           version_label: draft.versionLabel,
           requested_quantity: draft.requestedQuantity,
+          incoming_material_quantity: draft.incomingMaterialQuantity,
+          incoming_material_arrival_date: draft.incomingMaterialArrivalDate,
+          incoming_material_arrival_status: draft.incomingMaterialArrivalStatus,
+          film_quantity: draft.filmQuantity,
+          film_quantity_unit: draft.filmQuantityUnit,
+          film_arrival_date: draft.filmArrivalDate,
+          film_arrival_status: draft.filmArrivalStatus,
+          fixture_arrival_status: draft.fixtureArrivalStatus,
+          fixture_expected_date: draft.fixtureExpectedDate,
+          roller_required: draft.rollerRequired,
+          roller_arrival_status: draft.rollerArrivalStatus,
+          roller_expected_date: draft.rollerExpectedDate,
           current_batch_quantity: draft.currentBatchQuantity,
           planned_ship_date: draft.plannedShipDate,
           split_delivery: draft.splitDelivery,
           product_material: draft.productMaterial,
           surface_treatment: draft.surfaceTreatment,
           pattern_scope: draft.patternScope,
-          seam_tolerance: draft.seamTolerance,
           position_reference: draft.positionReference,
           customer_acceptance_standard: draft.customerAcceptanceStandard,
           packaging_method: draft.packagingMethod,

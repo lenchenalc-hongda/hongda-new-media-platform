@@ -11,6 +11,7 @@ export const wosP2OfficeRevisionPatchSchema = z.object({
   productName: z.string().trim().min(1).max(200).optional(),
   productMaterial: z.string().trim().min(1).max(200).optional(),
   requestedQuantity: z.number().int().positive().max(2147483647).optional(),
+  incomingMaterialQuantity: z.number().int().nonnegative().max(2147483647).optional(),
   currentBatchQuantity: z.number().int().positive().max(2147483647).optional(),
   customerAcceptanceStandard: z.string().trim().min(1).max(2000).optional(),
   positionReference: z.string().trim().min(1).max(2000).optional(),
@@ -30,8 +31,8 @@ export const wosP2OfficeRevisionRequestSchema=z.object({
   // previously saved correction on this exact current order version.
   if (p.patch.requestedQuantity!==undefined
     && p.patch.currentBatchQuantity!==undefined
-    && p.patch.currentBatchQuantity>p.patch.requestedQuantity) {
-    ctx.addIssue({code:'custom',path:['patch','currentBatchQuantity'],message:'BATCH_EXCEEDS_REQUESTED_QUANTITY'});
+    && p.patch.currentBatchQuantity!==p.patch.requestedQuantity) {
+    ctx.addIssue({code:'custom',path:['patch','currentBatchQuantity'],message:'SINGLE_BATCH_MUST_EQUAL_REQUESTED_QUANTITY'});
   }
 });
 export type WosP2OfficeRevision=z.infer<typeof wosP2OfficeRevisionRequestSchema>;
