@@ -22,12 +22,15 @@ const operatorProfileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const viewerProfileId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const projectOwnerUserId = 'abababab-abab-4bab-8bab-abababababab';
 const projectOwnerProfileId = 'bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc';
+const sharedSalesUserId = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+const sharedSalesProfileId = 'dededede-dede-4ede-8ede-dededededede';
 const orderId = '12345678-1234-4234-8234-123456789012';
 const receiptId = '22345678-1234-4234-8234-123456789012';
 const inboxId = '32345678-1234-4234-8234-123456789012';
 const blockerId = '42345678-1234-4234-8234-123456789012';
 const cpcCustomerId = '81000000-0000-4000-8000-000000000001';
 const cpcProjectId = '82000000-0000-4000-8000-000000000001';
+const manufacturingProjectId = '83000000-0000-4000-8000-000000000001';
 
 class QueryBuilder {
   private readonly filters: Array<(row: Row) => boolean> = [];
@@ -143,6 +146,13 @@ class FakeClient implements WosV1DataClient {
       user_id: projectOwnerUserId,
       org_id: organizationId,
       role: 'admin',
+      is_active: true,
+    },
+    {
+      id: sharedSalesProfileId,
+      user_id: sharedSalesUserId,
+      org_id: organizationId,
+      role: 'sales',
       is_active: true,
     },
   ];
@@ -271,6 +281,61 @@ class FakeClient implements WosV1DataClient {
       };
       this.creates.set(requestId, result);
       return { data: result, error: null };
+    }
+    if (name === 'wos_v1_manufacturing_order_list') {
+      const limit = Number(args.p_limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        return { data: null, error: { code: '22023', message: 'INVALID_INPUT' } };
+      }
+      const offset = Number(args.p_offset ?? 0);
+      const query = String(args.p_query ?? '').toLowerCase();
+      const rows = this.orders
+        .filter(order => typeof order.manufacturing_project_id === 'string')
+        .filter(order => !query
+          || String(order.order_number).toLowerCase().includes(query))
+        .slice(offset, offset + limit)
+        .map(order => ({
+          id: order.id,
+          orderNumber: order.order_number,
+          projectId: order.manufacturing_project_id,
+          projectName: 'Synthetic WOS Project',
+          productName: order.product_name,
+        }));
+      return {
+        data: {
+          status: 'OK',
+          orders: rows,
+          count: rows.length,
+          total: rows.length,
+          limit,
+          offset,
+        },
+        error: null,
+      };
+    }
+    if (name === 'wos_v1_manufacturing_order_get') {
+      const manufacturingOrder = this.orders.find(row =>
+        row.id === args.p_order_id
+        && typeof row.manufacturing_project_id === 'string'
+        && row.organization_id === organizationId);
+      return manufacturingOrder
+        ? {
+            data: {
+              status: 'OK',
+              order: {
+                id: manufacturingOrder.id,
+                orderNumber: manufacturingOrder.order_number,
+                projectId: manufacturingOrder.manufacturing_project_id,
+                projectName: 'Synthetic WOS Project',
+                productName: manufacturingOrder.product_name,
+              },
+            },
+            error: null,
+          }
+        : {
+            data: null,
+            error: { code: '42501', message: 'ORDER_NOT_FOUND' },
+          };
     }
     const order = this.orders.find(row =>
       row.id === (args.p_order_id ?? args.p_orderId));
@@ -917,7 +982,8 @@ try {
     ...finalOrder!,
     id: completedOrderId,
     order_number: 'WOS-COMPLETED-HISTORY',
-    workflow_status: 'COMPLETED',
+    manufacturing_project_id: manufacturingProjectId,
+    workflow_status: 'PRODUCTION_COMPLETED',
     version: 8,
   });
   fake.productionBatches.push({
@@ -932,7 +998,7 @@ try {
   });
   const historicalDetail = await call({
     userId: officeUserId,
-    path: `/api/workshop-orders/v1?view=office&orderId=${completedOrderId}`,
+    path: `/api/workshop-orders/v1?view=detail&orderId=${completedOrderId}`,
   });
   assert.equal(
     historicalDetail.status,
@@ -946,6 +1012,55 @@ try {
     'Structured delivery batches must retain their order_id scope contract: '
       + JSON.stringify(historicalDetail.json),
   );
+  assert.equal(
+    (((historicalDetail.json.data as Row).detail as Row).order as Row)
+      .manufacturing_project_name,
+    'Synthetic WOS Project',
+    'Inbox project names must be resolved through the bounded manufacturing RPC',
+  );
+
+  const operatorProjectDetail = await call({
+    userId: operatorUserId,
+    path: `/api/workshop-orders/v1?view=detail&orderId=${completedOrderId}`,
+  });
+  assert.equal(
+    operatorProjectDetail.status,
+    200,
+    'Operator must be able to open a project-library detail without an inbox source flag',
+  );
+
+  const sharedSalesDetail = await call({
+    userId: sharedSalesUserId,
+    path: `/api/workshop-orders/v1?view=detail&orderId=${completedOrderId}`,
+  });
+  assert.equal(
+    sharedSalesDetail.status,
+    200,
+    'Authorized Sales must be able to read a manufacturing order shared by CPC access',
+  );
+  assert.equal(
+    (((sharedSalesDetail.json.data as Row).detail as Row).viewerCanReadAssignment),
+    false,
+    'Shared Sales detail must not pretend the owner-only assignment RPC is readable',
+  );
+
+  const detailWithoutId = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=detail',
+  });
+  assert.equal(detailWithoutId.status, 400);
+
+  const foreignDetail = await call({
+    userId: officeUserId,
+    path: `/api/workshop-orders/v1?view=detail&orderId=${orderId}`,
+  });
+  assert.equal(foreignDetail.status, 403);
+
+  const viewerDetail = await call({
+    userId: viewerUserId,
+    path: `/api/workshop-orders/v1?view=detail&orderId=${completedOrderId}`,
+  });
+  assert.equal(viewerDetail.status, 403);
 
   for (let index = 0; index < 55; index++) {
     fake.orders.push({

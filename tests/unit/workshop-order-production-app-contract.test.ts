@@ -202,6 +202,9 @@ assert.equal(parseWosV1ReadQuery(
   `https://example.test/api?view=office&orderId=${orderId}`,
 )?.orderId, orderId);
 assert.equal(parseWosV1ReadQuery(
+  `https://example.test/api?view=detail&orderId=${orderId}`,
+)?.view, 'detail');
+assert.equal(parseWosV1ReadQuery(
   `https://example.test/api?view=inbox&orgId=${organizationId}`,
 ), null);
 assert.equal(parseWosV1ReadQuery(

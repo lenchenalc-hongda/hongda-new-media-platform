@@ -7,6 +7,7 @@ import {
   imageCategoryLabel,
   incomingMaterialLabel,
   isAllowedWosPrivateImagePath,
+  latestStartRelease,
   materialGapLabels,
   materialOverallStatus,
   productionOrderTitle,
@@ -84,6 +85,9 @@ assert.equal(workflowStatusLabel('SUBMITTED'), '待车间接单');
 assert.equal(workflowStatusLabel('NEEDS_INFORMATION'), '待办公室补资料');
 assert.equal(workflowStatusLabel('WAITING_MATERIAL'), '待物料齐套');
 assert.equal(workflowStatusLabel('READY_TO_START'), '已放行未开工');
+assert.equal(workflowStatusLabel('PRODUCTION_COMPLETED'), '生产已完成');
+assert.equal(workflowStatusLabel('READY_FOR_SHIPMENT'), '待出货');
+assert.equal(workflowStatusLabel('CLOSED'), '已关闭');
 
 assert.deepEqual(productionQuantitySummary(baseOrder), {
   headline: '3500 件',
@@ -158,17 +162,35 @@ const resourceType = 'INCOMING_MATERIAL';
 assert.equal(imageCategoryLabel('FILM_PATTERN'), '花膜图案');
 assert.equal(imageCategoryLabel('OTHER'), '其他说明图片');
 assert.equal(isAllowedWosPrivateImagePath(baseOrder, {
+  id: '88888888-8888-4888-8888-888888888888',
+  category: 'PRODUCT',
+  version_label: 'V1',
   storage_bucket: 'wos-private',
   storage_path:
     `organizations/${baseOrder.organization_id}/wos/production-order/`
-      + `${baseOrder.id}/images/product/versions/V1/id/source.png`,
+      + `${baseOrder.id}/images/product/versions/V1/`
+      + '88888888-8888-4888-8888-888888888888/source.png',
 }), true);
 assert.equal(isAllowedWosPrivateImagePath(baseOrder, {
+  id: '88888888-8888-4888-8888-888888888888',
+  category: 'PRODUCT',
+  version_label: 'V1',
   storage_bucket: 'public',
   storage_path:
     `organizations/${baseOrder.organization_id}/wos/production-order/`
-      + `${baseOrder.id}/images/product/versions/V1/id/source.png`,
+      + `${baseOrder.id}/images/product/versions/V1/`
+      + '88888888-8888-4888-8888-888888888888/source.png',
 }), false);
+assert.equal(isAllowedWosPrivateImagePath(baseOrder, {
+  id: '88888888-8888-4888-8888-888888888888',
+  category: 'SIGNED_SAMPLE',
+  version_label: 'V1',
+  storage_bucket: 'wos-private',
+  storage_path:
+    `organizations/${baseOrder.organization_id}/wos/production-order/`
+      + `${baseOrder.id}/images/product/versions/V1/`
+      + '88888888-8888-4888-8888-888888888888/source.png',
+}), false, 'Storage path category must match the recorded image category');
 const gaps = materialGapLabels(legacyOrder, []);
 assert(gaps.includes('客户来料数量未记录'));
 assert(gaps.includes('夹具状态未登记'));
@@ -207,6 +229,22 @@ assert.equal(
   materialOverallStatus(baseOrder, detailBase.resources, true).label,
   '车间已验收齐套',
 );
+assert.equal(latestStartRelease([
+  {
+    confirmation_type: 'START_RELEASE',
+    decision: 'CONFIRMED',
+    role_snapshot: 'manager',
+    note: null,
+    confirmed_at: '2026-12-01T01:00:00.000Z',
+  },
+  {
+    confirmation_type: 'START_RELEASE',
+    decision: 'CONFIRMED',
+    role_snapshot: 'manager',
+    note: null,
+    confirmed_at: '2026-12-02T01:00:00.000Z',
+  },
+])?.confirmed_at, '2026-12-02T01:00:00.000Z');
 
 const inbox = readFileSync(
   'src/components/workshop-orders/ProductionWorkshopInbox.tsx',
@@ -234,7 +272,7 @@ assert(inbox.includes('?from=inbox'));
 assert(inbox.includes('图片、签样与安全检查'));
 assert(inbox.includes('ProductionAssignmentPanel'));
 assert(inbox.includes('OperatorActions'));
-assert(detail.includes("from === 'inbox' ? 'inbox' : 'office'"));
+assert(detail.includes('?view=detail&orderId='));
 assert(detail.includes('fetchManufacturingOrderDetail'));
 assert(detail.includes('createSignedUrl'));
 assert(detail.includes('不展示底层文件路径'));

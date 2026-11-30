@@ -33,7 +33,11 @@ assert(handler.includes(
   "if (query.view === 'office' || query.view === 'returned')",
 ));
 assert(handler.includes(
-  "} else if (!['admin', 'manager', 'operator'].includes(auth.actor.role))",
+  "} else if (query.view !== 'detail'\n"
+    + "    && !['admin', 'manager', 'operator'].includes(auth.actor.role))",
+));
+assert(handler.includes(
+  "if (query.view === 'detail' && !query.orderId)",
 ));
 
 for (const marker of [

@@ -20,6 +20,7 @@ import {
   imageCategoryLabel,
   incomingMaterialLabel,
   isAllowedWosPrivateImagePath,
+  latestStartRelease,
   materialGapLabels,
   materialOverallStatus,
   materialOverallToneClass,
@@ -187,11 +188,12 @@ export default function ProductionOrderDetailView({
     const controller = new AbortController();
     setLoading(true);
     setError('');
+    setManufacturing(null);
     setManufacturingWarning('');
     void Promise.all([
       fetchWosV1({
         method: 'GET',
-        query: `?view=${from === 'inbox' ? 'inbox' : 'office'}&orderId=`
+        query: `?view=detail&orderId=`
           + encodeURIComponent(orderId),
         signal: controller.signal,
       }),
@@ -215,6 +217,7 @@ export default function ProductionOrderDetailView({
       setOperational(detail);
       if (manufacturingResult.ok) {
         setManufacturing(manufacturingResult.data.order);
+        setManufacturingWarning('');
       } else {
         setManufacturingWarning(
           manufacturingResult.code === 'ORDER_NOT_FOUND'
@@ -302,6 +305,7 @@ export default function ProductionOrderDetailView({
   const currentBaseline = operational.baselines.find(baseline =>
     baseline.version_label === order.version_label
     && baseline.status === 'CURRENT') ?? null;
+  const startRelease = latestStartRelease(operational.confirmations);
   const versionHistory = operational.history.filter(event =>
     typeof event.metadata?.newVersion === 'number'
     || event.reason_code.includes('REVISION')
@@ -553,9 +557,9 @@ export default function ProductionOrderDetailView({
             ['Office 签认', currentBaseline?.office_confirmed_at ? formatDateTime(currentBaseline.office_confirmed_at) : '待完成'],
             ['Workshop 签认', currentBaseline?.workshop_confirmed_at ? formatDateTime(currentBaseline.workshop_confirmed_at) : '待完成'],
             ['M2 物料核验', settled ? '当前版本已核验' : '尚未完成'],
-            ['Manager 放行', ['READY_TO_START', 'IN_PRODUCTION', 'COMPLETED'].includes(order.workflow_status)
-              ? `已进入 ${workflowStatusLabel(order.workflow_status)}`
-              : '尚未进入已放行状态'],
+            ['Manager 放行', startRelease
+              ? formatDateTime(startRelease.confirmed_at)
+              : '未记录 START_RELEASE 回执'],
             ['CURRENT Baseline', currentBaseline ? '已建立' : '未建立'],
             ['开工状态', '未自动开工 · canStart=false'],
           ].map(([label, value]) => (
@@ -565,14 +569,20 @@ export default function ProductionOrderDetailView({
             </div>
           ))}
         </div>
-        <div className="mt-4 rounded-md border border-slate-200">
-          <ProductionAssignmentPanel
-            order={order}
-            surface="workshop"
-            writeEnabled={false}
-            onChanged={() => {}}
-          />
-        </div>
+        {operational.viewerCanReadAssignment === false ? (
+          <p className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            当前账号可查看共享加工订单，但没有读取本订单车间人员分派的权限。
+          </p>
+        ) : (
+          <div className="mt-4 rounded-md border border-slate-200">
+            <ProductionAssignmentPanel
+              order={order}
+              surface="workshop"
+              writeEnabled={false}
+              onChanged={() => {}}
+            />
+          </div>
+        )}
         <details className="mt-3 rounded-md border border-slate-200 bg-white p-3">
           <summary className="cursor-pointer text-xs font-semibold text-slate-800">
             查看操作历史与确认回执

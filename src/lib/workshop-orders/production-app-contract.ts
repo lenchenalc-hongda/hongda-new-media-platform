@@ -322,7 +322,7 @@ export function parseWosV1AppRequest(value: unknown): WosV1AppRequest | null {
 }
 
 export const wosV1ReadQuerySchema = z.object({
-  view: z.enum(['inbox', 'office', 'returned']).default('inbox'),
+  view: z.enum(['inbox', 'office', 'returned', 'detail']).default('inbox'),
   orderId: uuid.optional(),
   orderNumber: z.string().trim().min(1).max(80).optional(),
   cursor: z.string().max(200).optional().refine(value =>

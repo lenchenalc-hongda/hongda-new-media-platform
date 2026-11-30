@@ -397,7 +397,7 @@ export default function ProductionWorkshopInbox() {
                   <div className={`rounded-md border p-3 ${materialOverallToneClass(overall.tone)}`}>
                     <dt className="text-[11px] font-medium">物料整体状态</dt>
                     <dd className="mt-1 text-sm font-semibold">{overall.label}</dd>
-                    <dd className="mt-1 text-[11px]">办公室估计与车间验收分开记录</dd>
+                    <dd className="mt-1 text-[11px]">办公室登记与车间验收分开记录</dd>
                   </div>
                 </dl>
                 <div className="mt-3 grid gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-2 xl:grid-cols-4">

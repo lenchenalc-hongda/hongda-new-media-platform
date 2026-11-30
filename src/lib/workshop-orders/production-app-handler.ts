@@ -323,34 +323,28 @@ async function enrichOrderRows(
 ): Promise<readonly OrderRow[]> {
   if (orders.length === 0) return orders;
   const orderIds = [...new Set(orders.map(order => order.id))];
-  const projectNames = new Map<string, string>();
-  const manufacturingOrders = await client.rpc(
-    'wos_v1_manufacturing_order_list',
-    {
+  const manufacturingRows = await Promise.all(orders.map(async order => {
+    const result = await client.rpc('wos_v1_manufacturing_order_list', {
       p_customer_id: null,
       p_project_id: null,
-      p_query: null,
+      p_query: order.order_number,
       p_status: null,
       p_date_from: null,
       p_date_to: null,
       p_owner_query: null,
-      p_limit: 100,
+      p_limit: 1,
       p_offset: 0,
-    },
-  );
-  const manufacturingData = object(manufacturingOrders.data);
-  if (!manufacturingOrders.error
-    && manufacturingData?.status === 'OK'
-    && Array.isArray(manufacturingData.orders)) {
-    for (const value of manufacturingData.orders) {
-      const row = object(value);
-      if (typeof row?.id === 'string'
-        && typeof row.projectName === 'string'
-        && typeof row.projectId === 'string') {
-        projectNames.set(row.id, row.projectName);
-      }
-    }
-  }
+    });
+    const data = object(result.data);
+    const matches = Array.isArray(data?.orders) ? data.orders : [];
+    const match = matches
+      .map(object)
+      .find(row => row?.id === order.id
+        && row.orderNumber === order.order_number
+        && typeof row.projectName === 'string');
+    return [order.id, match ?? null] as const;
+  }));
+  const manufacturingByOrderId = new Map(manufacturingRows);
   const batches = await queryRowsLimited(
     client,
     'wos_production_order_batches',
@@ -368,48 +362,80 @@ async function enrichOrderRows(
       .in('entity_id', orderIds),
     2000,
   );
-  return orders.map(order => ({
-    ...order,
-    manufacturing_project_name: projectNames.get(order.id) ?? null,
-    delivery_batches: (batches ?? [])
-      .map(object)
-      .filter((row): row is Record<string, unknown> =>
-        row?.organization_id === actor.organizationId
-        && row.order_id === order.id
-        && row.version_label === order.version_label
-        && typeof row.id === 'string'
-        && typeof row.batch_number === 'number'
-        && typeof row.batch_quantity === 'number'
-        && typeof row.planned_ship_date === 'string'
-        && typeof row.version_label === 'string')
-      .map(row => ({
-        id: row.id as string,
-        batch_number: row.batch_number as number,
-        batch_quantity: row.batch_quantity as number,
-        planned_ship_date: row.planned_ship_date as string,
-        version_label: row.version_label as string,
-      }))
-      .sort((a, b) => a.batch_number - b.batch_number),
-    resource_summary: (resources ?? [])
-      .map(object)
-      .filter((row): row is Record<string, unknown> =>
-        row?.organization_id === actor.organizationId
-        && row.entity_id === order.id
-        && row.entity_type === 'PRODUCTION_ORDER'
-        && row.version_label === order.version_label
-        && typeof row.resource_type === 'string'
-        && typeof row.status === 'string')
-      .map(row => ({
-        resource_type: row.resource_type as string,
-        status: row.status as string,
-        version_label: row.version_label as string,
-        quantity_expected: row.quantity_expected as number | null,
-        quantity_arrived: row.quantity_arrived as number | null,
-        expected_at: row.expected_at as string | null,
-        arrived_at: row.arrived_at as string | null,
-        confirmed_at: row.confirmed_at as string | null,
-      })),
-  }));
+  return orders.map(order => {
+    const projectName = manufacturingByOrderId.get(order.id)?.projectName;
+    return {
+      ...order,
+      manufacturing_project_name:
+        typeof projectName === 'string' ? projectName : null,
+      delivery_batches: (batches ?? [])
+        .map(object)
+        .filter((row): row is Record<string, unknown> =>
+          row?.organization_id === actor.organizationId
+          && row.order_id === order.id
+          && row.version_label === order.version_label
+          && typeof row.id === 'string'
+          && typeof row.batch_number === 'number'
+          && typeof row.batch_quantity === 'number'
+          && typeof row.planned_ship_date === 'string'
+          && typeof row.version_label === 'string')
+        .map(row => ({
+          id: row.id as string,
+          batch_number: row.batch_number as number,
+          batch_quantity: row.batch_quantity as number,
+          planned_ship_date: row.planned_ship_date as string,
+          version_label: row.version_label as string,
+        }))
+        .sort((a, b) => a.batch_number - b.batch_number),
+      resource_summary: (resources ?? [])
+        .map(object)
+        .filter((row): row is Record<string, unknown> =>
+          row?.organization_id === actor.organizationId
+          && row.entity_id === order.id
+          && row.entity_type === 'PRODUCTION_ORDER'
+          && row.version_label === order.version_label
+          && typeof row.resource_type === 'string'
+          && typeof row.status === 'string')
+        .map(row => ({
+          resource_type: row.resource_type as string,
+          status: row.status as string,
+          version_label: row.version_label as string,
+          quantity_expected: row.quantity_expected as number | null,
+          quantity_arrived: row.quantity_arrived as number | null,
+          expected_at: row.expected_at as string | null,
+          arrived_at: row.arrived_at as string | null,
+          confirmed_at: row.confirmed_at as string | null,
+        })),
+    };
+  });
+}
+
+async function verifySharedSalesOrderRead(
+  client: WosV1DataClient,
+  order: OrderRow,
+): Promise<'ALLOWED' | 'DENIED' | 'UNAVAILABLE'> {
+  if (!order.manufacturing_project_id) return 'DENIED';
+  const result = await client.rpc('wos_v1_manufacturing_order_get', {
+    p_order_id: order.id,
+  });
+  const value = object(result.error);
+  const code = typeof value?.code === 'string' ? value.code : '';
+  const message = typeof value?.message === 'string' ? value.message : '';
+  if (result.error) {
+    if (code === '42501'
+      || message === 'ORDER_NOT_FOUND'
+      || message === 'FORBIDDEN') {
+      return 'DENIED';
+    }
+    return 'UNAVAILABLE';
+  }
+  const data = object(result.data);
+  const manufacturingOrder = object(data?.order);
+  return data?.status === 'OK'
+    && manufacturingOrder?.id === order.id
+    && manufacturingOrder?.orderNumber === order.order_number
+    ? 'ALLOWED'
+    : 'UNAVAILABLE';
 }
 
 function orderScope(query: WosV1ReadQuery): readonly string[] {
@@ -517,6 +543,8 @@ async function readOrderDetail(
       openedAt: row.opened_at,
       operatorProfileId: null,
     }));
+  const viewerCanReadAssignment = actor.role !== 'sales'
+    || salesOwnsOrder(actor, order);
   return json(200, 'OK', {
     mode: 'WOS_V1_PRODUCTION_READ',
     source: 'SUPABASE_RLS',
@@ -533,6 +561,7 @@ async function readOrderDetail(
       currentPrivateProofState: 'UNVERIFIED',
       reviewReady: false,
       canStart: false,
+      viewerCanReadAssignment,
     },
     capabilities: {
       officeWriteEnabled: runtime.writesEnabled
@@ -554,11 +583,15 @@ async function handleGet(
   if (!auth.ok) return auth.response;
   const query = parseWosV1ReadQuery(request.url);
   if (!query) return json(400, 'INVALID_READ_QUERY');
+  if (query.view === 'detail' && !query.orderId) {
+    return json(400, 'INVALID_READ_QUERY');
+  }
   if (query.view === 'office' || query.view === 'returned') {
     if (!['admin', 'manager', 'sales'].includes(auth.actor.role)) {
       return json(403, 'FORBIDDEN');
     }
-  } else if (!['admin', 'manager', 'operator'].includes(auth.actor.role)) {
+  } else if (query.view !== 'detail'
+    && !['admin', 'manager', 'operator'].includes(auth.actor.role)) {
     return json(403, 'FORBIDDEN');
   }
 
@@ -570,7 +603,7 @@ async function handleGet(
   if (!exactLookup) {
     orderQuery = orderQuery.in('workflow_status', orderScope(query));
   }
-  if (auth.actor.role === 'sales') {
+  if (auth.actor.role === 'sales' && query.view !== 'detail') {
     orderQuery = orderQuery.or(
       'created_by_profile_id.eq.' + auth.actor.profileId
       + ',sales_owner_profile_id.eq.' + auth.actor.profileId,
@@ -602,11 +635,23 @@ async function handleGet(
   const hasMore = !exactLookup && result.data.length > LIST_PAGE_SIZE;
   const rows = result.data.slice(0, LIST_PAGE_SIZE).map(orderRow);
   if (rows.some(row => !row)) return json(409, 'WOS_V1_ORDER_ROW_INVALID');
-  const scopedOrders = (rows as OrderRow[]).filter(row =>
-    row.organization_id === auth.actor.organizationId
-    && salesOwnsOrder(auth.actor, row));
+  const scopedOrders: OrderRow[] = [];
+  for (const row of rows as OrderRow[]) {
+    if (row.organization_id !== auth.actor.organizationId) continue;
+    if (auth.actor.role !== 'sales' || salesOwnsOrder(auth.actor, row)) {
+      scopedOrders.push(row);
+      continue;
+    }
+    if (query.view !== 'detail') continue;
+    const sharedRead = await verifySharedSalesOrderRead(auth.client, row);
+    if (sharedRead === 'DENIED') return json(403, 'FORBIDDEN');
+    if (sharedRead === 'UNAVAILABLE') {
+      return json(503, 'WOS_V1_DETAIL_READ_UNAVAILABLE');
+    }
+    scopedOrders.push(row);
+  }
   const orders = await enrichOrderRows(auth.client, auth.actor, scopedOrders);
-  if (query.orderId) {
+  if (query.orderId || query.view === 'detail') {
     if (orders.length !== 1) return json(403, 'FORBIDDEN');
     return readOrderDetail(auth.client, auth.actor, orders[0], deps.runtime);
   }

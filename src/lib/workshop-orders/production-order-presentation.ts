@@ -149,6 +149,7 @@ export interface WosInboxDetail {
   readonly currentPrivateProofState: 'UNVERIFIED';
   readonly reviewReady: false;
   readonly canStart: false;
+  readonly viewerCanReadAssignment?: boolean;
 }
 
 export function workflowStatusLabel(status: string): string {
@@ -158,9 +159,15 @@ export function workflowStatusLabel(status: string): string {
   if (status === 'NEEDS_INFORMATION') return '待办公室补资料';
   if (status === 'WAITING_MATERIAL') return '待物料齐套';
   if (status === 'READINESS_CHECK') return '物料齐套检查';
+  if (status === 'READY_TO_SCHEDULE') return '待排期';
+  if (status === 'SCHEDULED') return '已排期';
   if (status === 'READY_TO_START') return '已放行未开工';
   if (status === 'IN_PRODUCTION') return '生产中';
-  if (status === 'COMPLETED') return '已完成';
+  if (status === 'PAUSED') return '生产中暂停';
+  if (status === 'BLOCKED') return '已阻断';
+  if (status === 'PRODUCTION_COMPLETED') return '生产已完成';
+  if (status === 'READY_FOR_SHIPMENT') return '待出货';
+  if (status === 'CLOSED') return '已关闭';
   if (status === 'CANCELLED') return '已取消';
   return status;
 }
@@ -172,13 +179,30 @@ export function workflowStatusTone(status: string): string {
   if (status === 'NEEDS_INFORMATION') {
     return 'border-red-200 bg-red-50 text-red-900';
   }
-  if (status === 'WAITING_MATERIAL' || status === 'READINESS_CHECK') {
+  if (status === 'WAITING_MATERIAL' || status === 'READINESS_CHECK'
+    || status === 'PAUSED') {
     return 'border-amber-200 bg-amber-50 text-amber-950';
   }
-  if (status === 'READY_TO_START' || status === 'COMPLETED') {
+  if (status === 'READY_TO_START' || status === 'PRODUCTION_COMPLETED'
+    || status === 'READY_FOR_SHIPMENT' || status === 'CLOSED') {
     return 'border-emerald-200 bg-emerald-50 text-emerald-900';
   }
+  if (status === 'BLOCKED') {
+    return 'border-red-200 bg-red-50 text-red-900';
+  }
   return 'border-slate-200 bg-slate-50 text-slate-800';
+}
+
+export function latestStartRelease(
+  confirmations: readonly WosInboxConfirmation[] | undefined,
+): WosInboxConfirmation | null {
+  return [...(confirmations ?? [])]
+    .filter(confirmation =>
+      confirmation.confirmation_type === 'START_RELEASE'
+      && confirmation.decision === 'CONFIRMED')
+    .sort((left, right) =>
+      Date.parse(right.confirmed_at) - Date.parse(left.confirmed_at))[0]
+    ?? null;
 }
 
 export function productionOrderTitle(
@@ -441,10 +465,24 @@ export function imageCategoryLabel(category: string): string {
 
 export function isAllowedWosPrivateImagePath(
   order: Pick<WosInboxOrder, 'id' | 'organization_id'>,
-  image: Pick<WosInboxImage, 'storage_bucket' | 'storage_path'>,
+  image: Pick<
+    WosInboxImage,
+    'id' | 'category' | 'version_label' | 'storage_bucket' | 'storage_path'
+  >,
 ): boolean {
+  const categorySlug: Readonly<Record<string, string>> = {
+    PRODUCT: 'product',
+    FILM_PATTERN: 'film-pattern',
+    CUSTOMER_APPROVED_SAMPLE: 'customer-approved-sample',
+    SIGNED_SAMPLE: 'signed-sample',
+    OTHER: 'other',
+  };
+  const slug = categorySlug[image.category];
+  if (!slug
+    || !/^V[1-9][0-9]{0,20}$/.test(image.version_label)
+    || !/^[0-9a-f-]{36}$/i.test(image.id)) return false;
   const prefix = `organizations/${order.organization_id}/wos/production-order/`
-    + `${order.id}/images/`;
+    + `${order.id}/images/${slug}/versions/${image.version_label}/${image.id}/`;
   return image.storage_bucket === 'wos-private'
     && image.storage_path.startsWith(prefix)
     && !image.storage_path.includes('..');
