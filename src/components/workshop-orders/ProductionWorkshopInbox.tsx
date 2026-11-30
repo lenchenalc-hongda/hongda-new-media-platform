@@ -1,112 +1,44 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchWosV1,
   isWosV1VerifiedOperation,
 } from '@/lib/workshop-orders/production-app-client';
-import { calculateProductionSpareRate } from '@/lib/workshop-orders/production-quantity';
 import {
   parseWosV1M2Capability,
   type WosV1M2Capability,
 } from '@/lib/workshop-orders/production-m2-client';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
-
-interface OperatorOrder {
-  readonly id: string;
-  readonly order_number: string;
-  readonly customer_name_snapshot: string;
-  readonly project_name_snapshot: string | null;
-  readonly product_name: string;
-  readonly product_material: string;
-  readonly requested_quantity: number;
-  readonly incoming_material_quantity: number | null;
-  readonly incoming_material_arrival_date: string | null;
-  readonly incoming_material_arrival_status: string | null;
-  readonly film_quantity: number | null;
-  readonly film_quantity_unit: string | null;
-  readonly film_arrival_date: string | null;
-  readonly film_arrival_status: string | null;
-  readonly fixture_arrival_status: string | null;
-  readonly fixture_expected_date: string | null;
-  readonly roller_required: boolean;
-  readonly roller_arrival_status: string | null;
-  readonly roller_expected_date: string | null;
-  readonly current_batch_quantity: number;
-  readonly priority: string;
-  readonly is_urgent: boolean;
-  readonly version: number;
-  readonly version_label: string;
-  readonly workflow_status: string;
-  readonly updated_at: string;
-}
-
-interface OperatorDetail {
-  readonly order: OperatorOrder;
-  readonly blockers: readonly {
-    readonly blocker_code: string;
-    readonly blocker_category: string;
-    readonly description: string;
-    readonly status: string;
-    readonly opened_at: string;
-  }[];
-  readonly returnReasons: readonly {
-    readonly reason: string;
-    readonly code: string;
-    readonly openedAt: string;
-  }[];
-  readonly images: readonly {
-    readonly id: string;
-    readonly category: string;
-    readonly image_status: string;
-    readonly version_label: string;
-    readonly superseded_at: string | null;
-  }[];
-  readonly deliveryBatches: readonly {
-    readonly batch_number: number;
-    readonly batch_quantity: number;
-    readonly planned_ship_date: string;
-    readonly version_label: string;
-  }[];
-  readonly resources: readonly {
-    readonly resource_type: string;
-    readonly status: string;
-    readonly version_label: string | null;
-    readonly quantity_expected: number | null;
-    readonly quantity_arrived: number | null;
-    readonly expected_at: string | null;
-    readonly arrived_at: string | null;
-    readonly confirmed_at: string | null;
-    readonly note: string | null;
-  }[];
-  readonly baselines: readonly {
-    readonly id: string;
-    readonly version_label: string;
-    readonly status: string;
-    readonly confirmed_by_office_profile_id?: string | null;
-    readonly confirmed_by_workshop_profile_id?: string | null;
-    readonly office_confirmed_at?: string | null;
-    readonly workshop_confirmed_at?: string | null;
-  }[];
-  readonly history: readonly {
-    readonly previous_status: string | null;
-    readonly next_status: string;
-    readonly reason_code: string;
-    readonly created_at: string;
-    readonly metadata: Record<string, unknown>;
-  }[];
-  readonly currentPrivateProofState: 'UNVERIFIED';
-  readonly reviewReady: false;
-  readonly canStart: false;
-}
+import {
+  deliveryDateSummary,
+  filmMaterialLabel,
+  fixtureMaterialLabel,
+  formatDateOnly,
+  incomingMaterialLabel,
+  imageCategoryLabel,
+  materialGapLabels,
+  materialOverallStatus,
+  materialOverallToneClass,
+  productionOrderTitle,
+  productionQuantitySummary,
+  rollerMaterialLabel,
+  workflowStatusLabel,
+  workflowStatusTone,
+  workshopMaterialSettled,
+  workshopVerifiedResourceTypes,
+  type WosInboxDetail,
+  type WosInboxOrder,
+} from '@/lib/workshop-orders/production-order-presentation';
 
 type Action =
   | { readonly action: 'ACCEPT'; readonly reason: string }
   | { readonly action: 'RETURN_FOR_INFORMATION'; readonly reason: string }
   | { readonly action: 'REVIEW_CORRECTION'; readonly reason: string };
 
-function hasCurrentResubmission(detail: OperatorDetail): boolean {
+function hasCurrentResubmission(detail: WosInboxDetail): boolean {
   return detail.history.filter(row =>
     row.reason_code === 'P2_OFFICE_RESUBMIT_CORRECTION'
     && row.metadata?.newVersion === detail.order.version
@@ -119,8 +51,8 @@ function OperatorActions({
   writeEnabled,
   onSuccess,
 }: {
-  readonly order: OperatorOrder;
-  readonly detail: OperatorDetail;
+  readonly order: WosInboxOrder;
+  readonly detail: WosInboxDetail;
   readonly writeEnabled: boolean;
   readonly onSuccess: () => void;
 }) {
@@ -140,7 +72,13 @@ function OperatorActions({
   const [message, setMessage] = useState('');
   const pending = useRef<{ fingerprint: string; requestId: string } | null>(null);
 
-  if (legal.length === 0) return null;
+  if (legal.length === 0) {
+    return (
+      <p className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+        当前状态不提供接单或退回操作，请按物料、签样和安全检查要求继续处理。
+      </p>
+    );
+  }
 
   async function submit(): Promise<void> {
     if (busy || !legal.includes(selected)) return;
@@ -232,8 +170,8 @@ function OperatorActions({
 }
 
 export default function ProductionWorkshopInbox() {
-  const [items, setItems] = useState<readonly OperatorOrder[]>([]);
-  const [details, setDetails] = useState<Record<string, OperatorDetail>>({});
+  const [items, setItems] = useState<readonly WosInboxOrder[]>([]);
+  const [details, setDetails] = useState<Record<string, WosInboxDetail>>({});
   const [writeEnabled, setWriteEnabled] = useState(false);
   const [m2, setM2] = useState<WosV1M2Capability | null>(null);
   const [loading, setLoading] = useState(true);
@@ -277,7 +215,7 @@ export default function ProductionWorkshopInbox() {
         setMessage('正式 Inbox 读取失败或无权限，不能显示缓存。');
         return;
       }
-      setItems(data.items as OperatorOrder[]);
+      setItems(data.items as WosInboxOrder[]);
       setNextCursor(typeof data.nextCursor === 'string' ? data.nextCursor : null);
       setWriteEnabled(capabilities.writeEnabled);
       setM2(parseWosV1M2Capability(capabilities));
@@ -312,7 +250,7 @@ export default function ProductionWorkshopInbox() {
       }
       setItems(current => [
         ...current,
-        ...(data.items as OperatorOrder[]).filter(candidate =>
+        ...(data.items as WosInboxOrder[]).filter(candidate =>
           !current.some(row => row.id === candidate.id && row.version === candidate.version)),
       ]);
       setNextCursor(typeof data.nextCursor === 'string' ? data.nextCursor : null);
@@ -332,7 +270,7 @@ export default function ProductionWorkshopInbox() {
     };
   }, [refresh]);
 
-  async function openDetail(order: OperatorOrder): Promise<void> {
+  async function openDetail(order: WosInboxOrder): Promise<void> {
     const key = order.id + ':' + order.version;
     const nextGeneration = (detailGeneration.current.get(key) ?? 0) + 1;
     detailGeneration.current.set(key, nextGeneration);
@@ -352,7 +290,7 @@ export default function ProductionWorkshopInbox() {
         ? result.data as Record<string, unknown>
         : null;
       const detail = data?.detail && typeof data.detail === 'object'
-        ? data.detail as OperatorDetail
+        ? data.detail as WosInboxDetail
         : null;
       if (!result.ok || result.code !== 'OK' || !detail
         || detail.order.version !== order.version
@@ -381,7 +319,7 @@ export default function ProductionWorkshopInbox() {
             车间主管工作台 · 正式车间 Inbox
           </h2>
           <p className="mt-1 text-xs leading-5 text-slate-700">
-            从真实组织 RLS 与正式事务 RPC 读取订单；四类图片 Proof 未开放历史复验，因此保持 UNVERIFIED。
+            先看加工项目、产品、交期和物料，再展开处理；图片与签样等技术证据放在次级检查区。
           </p>
         </div>
         <button type="button" onClick={() => { void refresh(); }} disabled={loading}
@@ -399,171 +337,235 @@ export default function ProductionWorkshopInbox() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
-          const spareRate = calculateProductionSpareRate(
-            order.requested_quantity,
-            order.incoming_material_quantity,
+          const quantity = productionQuantitySummary(order);
+          const delivery = deliveryDateSummary(order);
+          const resources = order.resource_summary ?? [];
+          const settled = detail ? workshopMaterialSettled(detail) : false;
+          const overall = materialOverallStatus(order, resources, settled);
+          const verifiedTypes = workshopVerifiedResourceTypes(
+            resources,
+            order.version_label,
           );
+          const gaps = materialGapLabels(order, resources);
+          const currentImages = detail?.images.filter(image =>
+            image.version_label === order.version_label
+            && image.image_status === 'READY'
+            && image.superseded_at === null) ?? [];
+          const currentBaselines = detail?.baselines.filter(baseline =>
+            baseline.version_label === order.version_label) ?? [];
+          const currentBaseline = currentBaselines.find(baseline =>
+            baseline.status === 'CURRENT') ?? null;
           return (
-            <article key={key} className="rounded-lg border border-gray-200 bg-white p-4 text-xs">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-semibold text-gray-950">
-                    {order.order_number} · {order.product_name}
-                  </p>
-                  <p className="mt-1 text-gray-600">
-                    {order.customer_name_snapshot} · {order.version_label} / v{order.version}
-                  </p>
-                  <p className="mt-1 text-gray-600">
-                    订单 {order.requested_quantity} 件 ·
-                    {' '}来料 {order.incoming_material_quantity === null
-                      ? '历史订单未记录来料数量'
-                      : `${order.incoming_material_quantity} 件`}
-                  </p>
-                  <div className="mt-2 grid gap-1 text-gray-700 sm:grid-cols-2">
-                    <p>
-                      客户来料：{order.incoming_material_quantity ?? '未记录'} 件 ·
-                      {' '}{order.incoming_material_arrival_date ?? '日期未记录'} ·
-                      {' '}{order.incoming_material_arrival_status === 'ARRIVED'
-                        ? '办公室报告已到位' : '预计到位'}
+            <article key={key} className="overflow-hidden rounded-lg border border-slate-200 bg-white text-xs shadow-sm">
+              <div className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base font-semibold leading-6 text-slate-950">
+                      {productionOrderTitle(order)}
+                    </h3>
+                    <p className="mt-1 text-sm text-slate-600">
+                      {order.customer_name_snapshot} · {order.version_label} · {workflowStatusLabel(order.workflow_status)}
                     </p>
-                    <p>
-                      花膜：{order.film_quantity ?? '未记录'}
-                      {' '}{order.film_quantity_unit ?? ''} ·
-                      {' '}{order.film_arrival_date ?? '日期未记录'} ·
-                      {' '}{order.film_arrival_status === 'ARRIVED'
-                        ? '办公室报告已到位' : '预计到位'}
-                    </p>
-                    <p>
-                      夹具：{order.fixture_arrival_status === 'ARRIVED'
-                        ? '办公室报告已到位'
-                        : order.fixture_arrival_status === 'EXPECTED'
-                          ? `预计 ${order.fixture_expected_date ?? '日期未记录'}`
-                          : '未记录'}
-                    </p>
-                    <p>
-                      胶轮：{order.roller_required
-                        ? order.roller_arrival_status === 'ARRIVED'
-                          ? '需要，办公室报告已到位'
-                          : `需要，预计 ${order.roller_expected_date ?? '日期未记录'}`
-                        : '不需要'}
-                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span>订单号 {order.order_number}</span>
+                      <button
+                        type="button"
+                        title="复制订单编号"
+                        aria-label="复制订单编号"
+                        onClick={() => { void navigator.clipboard?.writeText(order.order_number); }}
+                        className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        复制
+                      </button>
+                    </div>
                   </div>
-                  {spareRate && (
-                    <p className="mt-1 font-medium text-slate-700">
-                      额外备品率 {spareRate.ratePercent}%
-                    </p>
-                  )}
+                  <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${workflowStatusTone(order.workflow_status)}`}>
+                    {workflowStatusLabel(order.workflow_status)}
+                  </span>
                 </div>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
-                  {order.workflow_status}
-                </span>
+                <dl className="mt-4 grid gap-2 sm:grid-cols-3">
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <dt className="text-[11px] font-medium text-slate-500">生产数量</dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-950">{quantity.headline}</dd>
+                    <dd className="mt-1 text-[11px] text-slate-600">{quantity.supporting}</dd>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <dt className="text-[11px] font-medium text-slate-500">计划交期</dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-950">{delivery.headline}</dd>
+                    <dd className="mt-1 text-[11px] text-slate-600">{delivery.supporting}</dd>
+                  </div>
+                  <div className={`rounded-md border p-3 ${materialOverallToneClass(overall.tone)}`}>
+                    <dt className="text-[11px] font-medium">物料整体状态</dt>
+                    <dd className="mt-1 text-sm font-semibold">{overall.label}</dd>
+                    <dd className="mt-1 text-[11px]">办公室登记与车间验收分开记录</dd>
+                  </div>
+                </dl>
+                <div className="mt-3 grid gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <p><span className="font-medium text-slate-800">客户来料：</span>{incomingMaterialLabel(order)}</p>
+                  <p><span className="font-medium text-slate-800">花膜：</span>{filmMaterialLabel(order)}</p>
+                  <p><span className="font-medium text-slate-800">夹具：</span>{fixtureMaterialLabel(order)}</p>
+                  <p><span className="font-medium text-slate-800">胶轮：</span>{rollerMaterialLabel(order)}</p>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link
+                    href={`/workshop-orders/production/orders/${order.id}?from=inbox`}
+                    className="inline-flex min-h-11 items-center rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    查看完整订单
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (detail) {
+                        setDetails(current => {
+                          const next = { ...current };
+                          delete next[key];
+                          return next;
+                        });
+                      } else {
+                        void openDetail(order);
+                      }
+                    }}
+                    className="min-h-11 rounded-md border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    {detail ? '收起处理' : order.workflow_status === 'WAITING_MATERIAL'
+                      || order.workflow_status === 'READINESS_CHECK'
+                      ? '展开物料验收'
+                      : '展开处理'}
+                  </button>
+                </div>
               </div>
-              <button type="button" onClick={() => { void openDetail(order); }}
-                className="mt-3 min-h-11 rounded-md border border-gray-300 px-3 py-2 font-medium">
-                展开当前版本、物料与签样缺口
-              </button>
               {detail && (
-                <section className="mt-3 space-y-3">
-                  <section className="rounded-md bg-slate-50 p-3">
-                    <p className="font-semibold text-slate-950">资料退回原因</p>
-                    {detail.returnReasons.length === 0
-                      ? <p className="mt-1 text-slate-700">当前没有合法 DOCUMENT 退回原因。</p>
-                      : (
-                        <ul className="mt-1 list-disc space-y-1 pl-4 text-red-800">
+                <section className="space-y-4 border-t border-slate-200 bg-slate-50 p-4">
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-950">当前订单概览</h4>
+                        <p className="mt-1 text-xs text-slate-600">
+                          {order.version_label} / v{order.version} · 当前状态 {workflowStatusLabel(order.workflow_status)}
+                        </p>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        最近更新 {formatDateOnly(order.updated_at)}
+                      </p>
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      {[
+                        ['加工项目', order.manufacturing_project_name || '未关联加工项目'],
+                        ['产品款式', order.product_name || '未填写产品名称'],
+                        ['总生产数量', `${order.requested_quantity} 件`],
+                        ['计划出货', formatDateOnly(order.planned_ship_date)],
+                      ].map(([label, value]) => (
+                        <div key={label} className="rounded-md bg-slate-50 p-2.5">
+                          <p className="text-[11px] text-slate-500">{label}</p>
+                          <p className="mt-1 text-sm font-semibold text-slate-900">{value}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <h4 className="text-sm font-semibold text-slate-950">物料情况</h4>
+                    <p className="mt-1 text-xs text-slate-600">
+                      “办公室报告已到位”不等于“车间验收通过”。车间状态以 M2 核验回执为准。
+                    </p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                      {[
+                        ['客户来料', 'INCOMING_MATERIAL', incomingMaterialLabel(order)],
+                        ['花膜', 'FILM', filmMaterialLabel(order)],
+                        ['夹具', 'FIXTURE', fixtureMaterialLabel(order)],
+                        ['胶轮', 'ROLLER', rollerMaterialLabel(order)],
+                      ].map(([label, type, officeText]) => (
+                        <div key={type} className="rounded-md border border-slate-200 p-3">
+                          <p className="text-xs font-semibold text-slate-900">{label}</p>
+                          <p className="mt-1 text-xs text-slate-600">{officeText}</p>
+                          <p className={`mt-2 text-[11px] font-medium ${
+                            verifiedTypes.has(type)
+                              ? 'text-emerald-800'
+                              : 'text-amber-800'
+                          }`}>
+                            {type === 'ROLLER'
+                              ? '车间按现场条件核验'
+                              : verifiedTypes.has(type)
+                                ? '车间已验收当前版本'
+                                : '车间尚未验收'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {gaps.length > 0 && (
+                      <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                        <p className="font-semibold">当前缺口</p>
+                        <ul className="mt-1 list-disc pl-4">
+                          {gaps.map(gap => <li key={gap}>{gap}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {detail.returnReasons.length > 0 && (
+                      <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                        <p className="font-semibold">资料退回原因</p>
+                        <ul className="mt-1 list-disc pl-4">
                           {detail.returnReasons.map((reason, index) => (
                             <li key={reason.openedAt + ':' + index}>{reason.reason}</li>
                           ))}
                         </ul>
-                      )}
-                  </section>
-                  <section className="rounded-md bg-slate-50 p-3">
-                    <p className="font-semibold text-slate-950">交付批次计划</p>
-                    {detail.deliveryBatches.length === 0 ? (
-                      <p className="mt-1 text-slate-700">历史订单未记录结构化批次。</p>
-                    ) : (
-                      <ul className="mt-1 space-y-1 text-slate-700">
-                        {detail.deliveryBatches.map(batch => (
-                          <li key={batch.batch_number}>
-                            第{batch.batch_number}批 · {batch.batch_quantity} 件 ·
-                            {' '}{batch.planned_ship_date}
-                          </li>
-                        ))}
-                      </ul>
+                      </div>
                     )}
                   </section>
-                  <section className="grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-md border border-gray-200 p-3">
-                      <p className="font-semibold text-gray-950">已登记图片</p>
-                      {(() => {
-                        const required = detail.images.filter(image =>
-                          ['PRODUCT', 'FILM_PATTERN', 'CUSTOMER_APPROVED_SAMPLE',
-                            'SIGNED_SAMPLE'].includes(image.category)
-                          && image.version_label === detail.order.version_label
-                          && image.image_status === 'READY'
-                          && image.superseded_at === null);
-                        const additional = detail.images.filter(image =>
-                          image.category === 'OTHER'
-                          && image.version_label === detail.order.version_label
-                          && image.image_status === 'READY'
-                          && image.superseded_at === null);
-                        return (
-                          <>
-                            <p className="mt-1 text-gray-700">
-                              正式四图 {required.length} / 4 ·
-                              {' '}其他说明图片 {additional.length} 张
-                            </p>
-                            {required.length + additional.length > 0 && (
-                              <ul className="mt-1 space-y-1 text-gray-700">
-                                {[...required, ...additional].map((image, index) => (
-                                  <li key={image.category + ':' + index}>
-                                    {image.category} · {image.image_status} · {image.version_label}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </>
-                        );
-                      })()}
-                      <p className="mt-2 font-medium text-amber-800">
-                        Proof：{detail.currentPrivateProofState} · reviewReady=false
+
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <h4 className="text-sm font-semibold text-slate-950">交付批次</h4>
+                    {detail.deliveryBatches.length === 0 ? (
+                      <p className="mt-1 text-xs text-slate-600">
+                        {order.split_delivery
+                          ? '分批交付；当前订单尚未记录结构化批次。'
+                          : '整单交付；该订单未记录结构化批次。'}
                       </p>
-                    </div>
-                    <div className="rounded-md border border-gray-200 p-3">
-                      <p className="font-semibold text-gray-950">物料与 CURRENT 基准</p>
-                      <p className="mt-1 text-gray-700">
-                        物料 {detail.resources.length} 类 ·
-                        CURRENT baseline {detail.baselines.filter(base => base.status === 'CURRENT').length} 个
-                      </p>
-                      <ul className="mt-1 space-y-1 text-gray-700">
-                        {detail.resources.map((resource, index) => (
-                          <li key={resource.resource_type + ':' + index}
-                            className="rounded border border-gray-200 bg-white p-2">
-                            <p className="font-medium text-gray-900">
-                              {resource.resource_type} · {resource.status}
-                            </p>
-                            <p className="mt-1">
-                              已到 {resource.quantity_arrived ?? '-'} / 需求 {resource.quantity_expected ?? '-'}
-                              {resource.quantity_expected !== null
-                                && resource.quantity_arrived !== null
-                                && resource.quantity_arrived < resource.quantity_expected
-                                ? ` · 缺口 ${resource.quantity_expected - resource.quantity_arrived}`
-                                : ''}
-                            </p>
-                            <p className="mt-1 text-gray-600">
-                              版本 {resource.version_label ?? '-'} · 预计到料 {resource.expected_at ?? '-'}
-                              {' '}· 实际到料 {resource.arrived_at ?? '-'}
-                            </p>
-                            <p className="mt-1 text-gray-600">
-                              确认时间 {resource.confirmed_at ?? '-'} · 说明 {resource.note ?? '-'}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    ) : (
+                      <div className="mt-2 overflow-x-auto">
+                        <table className="min-w-[36rem] divide-y divide-slate-200 text-left text-xs">
+                          <thead className="text-slate-500">
+                            <tr>
+                              <th className="py-2 pr-4 font-medium">批次</th>
+                              <th className="py-2 pr-4 font-medium">数量</th>
+                              <th className="py-2 pr-4 font-medium">计划出货</th>
+                              <th className="py-2 font-medium">版本</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {detail.deliveryBatches.map(batch => (
+                              <tr key={batch.batch_number + ':' + batch.version_label}>
+                                <td className="py-2 pr-4">第 {batch.batch_number} 批</td>
+                                <td className="py-2 pr-4">{batch.batch_quantity} 件</td>
+                                <td className="py-2 pr-4">{formatDateOnly(batch.planned_ship_date)}</td>
+                                <td className="py-2">{batch.version_label}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </section>
-                  <p className="rounded-md bg-red-50 p-3 font-medium text-red-900">
-                    canStart=false。历史 Proof 未复验，图片证据不会被视为当前有效。
-                  </p>
+
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <h4 className="text-sm font-semibold text-slate-950">当前业务操作</h4>
+                    <OperatorActions
+                      order={order}
+                      detail={detail}
+                      writeEnabled={writeEnabled}
+                      onSuccess={() => { void refresh(); }}
+                    />
+                  </section>
+
+                  <section className="rounded-md border border-slate-200 bg-white p-3">
+                    <ProductionAssignmentPanel
+                      order={order}
+                      surface="workshop"
+                      writeEnabled={writeEnabled}
+                      onChanged={() => { void refresh(); }}
+                    />
+                  </section>
+
                   {m2 && ['WAITING_MATERIAL', 'READINESS_CHECK'].includes(
                     order.workflow_status,
                   ) && (
@@ -576,18 +578,41 @@ export default function ProductionWorkshopInbox() {
                       onSuccess={() => { void refresh(); }}
                     />
                   )}
-                  <ProductionAssignmentPanel
-                    order={order}
-                    surface="workshop"
-                    writeEnabled={writeEnabled}
-                    onChanged={() => { void refresh(); }}
-                  />
-                  <OperatorActions
-                    order={order}
-                    detail={detail}
-                    writeEnabled={writeEnabled}
-                    onSuccess={() => { void refresh(); }}
-                  />
+
+                  <details className="rounded-md border border-slate-200 bg-white p-3">
+                    <summary className="cursor-pointer text-sm font-semibold text-slate-950">
+                      图片、签样与安全检查
+                    </summary>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-md bg-slate-50 p-3">
+                        <p className="font-semibold text-slate-900">图片与 Proof</p>
+                        <p className="mt-1 text-slate-600">
+                          当前版本图片 {currentImages.length} 张 · Proof {detail.currentPrivateProofState}
+                        </p>
+                        <ul className="mt-2 space-y-1 text-slate-700">
+                          {currentImages.map(image => (
+                            <li key={image.id}>
+                              {imageCategoryLabel(image.category)} · {image.image_status} · {image.version_label}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 font-medium text-amber-800">reviewReady=false，不得视为已验证 PASS。</p>
+                      </div>
+                      <div className="rounded-md bg-slate-50 p-3">
+                        <p className="font-semibold text-slate-900">Baseline 与双方签认</p>
+                        <p className="mt-1 text-slate-600">
+                          CURRENT baseline {currentBaseline ? 1 : 0} 个 · 签认记录 {detail.confirmations?.length ?? 0} 条
+                        </p>
+                        <p className="mt-2 text-slate-700">
+                          Office：{currentBaseline?.office_confirmed_at ? '已记录' : '待完成'}
+                          {' '}· Workshop：{currentBaseline?.workshop_confirmed_at ? '已记录' : '待完成'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 font-medium text-red-900">
+                      canStart=false。历史 Proof 未复验，图片证据不会被视为当前有效。
+                    </div>
+                  </details>
                 </section>
               )}
             </article>

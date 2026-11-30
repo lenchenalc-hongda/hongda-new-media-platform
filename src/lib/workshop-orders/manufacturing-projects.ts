@@ -243,6 +243,13 @@ export interface WosManufacturingOrderDetail extends WosManufacturingOrderSummar
   readonly baselineCount: number;
   readonly confirmationCount: number;
   readonly historyCount: number;
+  readonly manufacturingSpecRevisionId?: string | null;
+  readonly manufacturingSpecRevision?: {
+    readonly revisionNumber: number;
+    readonly status: string;
+    readonly confirmedAt: string | null;
+    readonly createdAt: string;
+  } | null;
 }
 
 export interface WosManufacturingOrderDetailResult {
