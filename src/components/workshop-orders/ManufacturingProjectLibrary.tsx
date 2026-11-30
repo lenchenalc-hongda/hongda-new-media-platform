@@ -11,6 +11,7 @@ import {
   type WosManufacturingProject,
   type WosManufacturingProjectList,
 } from '@/lib/workshop-orders/manufacturing-projects';
+import { workflowStatusLabel } from '@/lib/workshop-orders/production-order-presentation';
 
 const PAGE_SIZE = 20;
 type LibraryTab = 'PROJECTS' | 'ORDERS';
@@ -24,18 +25,31 @@ function statusLabel(status: string): string {
   if (status === 'NEEDS_INFORMATION') return '需补充资料';
   if (status === 'WAITING_MATERIAL') return '等待物料';
   if (status === 'READINESS_CHECK') return '齐套检查';
-  if (status === 'READY_TO_START') return '已放行未开工';
-  if (status === 'COMPLETED') return '已完成';
-  if (status === 'CANCELLED') return '已取消';
-  return status;
+  return workflowStatusLabel(status);
 }
 
 function statusClassName(status: string): string {
-  if (['CONFIRMED', 'COMPLETED'].includes(status)) {
+  if ([
+    'CONFIRMED',
+    'READY_TO_START',
+    'PRODUCTION_COMPLETED',
+    'READY_FOR_SHIPMENT',
+    'CLOSED',
+  ].includes(status)) {
     return 'border-emerald-200 bg-emerald-50 text-emerald-800';
   }
-  if (['DRAFT', 'NEEDS_INFORMATION', 'CANCELLED'].includes(status)) {
+  if ([
+    'DRAFT',
+    'NEEDS_INFORMATION',
+    'WAITING_MATERIAL',
+    'READINESS_CHECK',
+    'PAUSED',
+    'CANCELLED',
+  ].includes(status)) {
     return 'border-amber-200 bg-amber-50 text-amber-800';
+  }
+  if (status === 'BLOCKED') {
+    return 'border-red-200 bg-red-50 text-red-800';
   }
   if (status === 'ARCHIVED') {
     return 'border-gray-300 bg-gray-100 text-gray-600';
@@ -387,7 +401,6 @@ export default function ManufacturingProjectLibrary() {
                   <option value="WAITING_MATERIAL">等待物料</option>
                   <option value="READINESS_CHECK">齐套检查</option>
                   <option value="READY_TO_START">已放行未开工</option>
-                  <option value="COMPLETED">已完成</option>
                   <option value="CANCELLED">已取消</option>
                 </select>
               </label>

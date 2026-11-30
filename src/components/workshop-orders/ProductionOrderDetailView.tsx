@@ -20,12 +20,12 @@ import {
   imageCategoryLabel,
   incomingMaterialLabel,
   isAllowedWosPrivateImagePath,
-  latestStartRelease,
   materialGapLabels,
   materialOverallStatus,
   materialOverallToneClass,
   productionOrderTitle,
   productionQuantitySummary,
+  currentStartRelease,
   rollerMaterialLabel,
   workflowStatusLabel,
   workflowStatusTone,
@@ -305,7 +305,7 @@ export default function ProductionOrderDetailView({
   const currentBaseline = operational.baselines.find(baseline =>
     baseline.version_label === order.version_label
     && baseline.status === 'CURRENT') ?? null;
-  const startRelease = latestStartRelease(operational.confirmations);
+  const startRelease = currentStartRelease(operational);
   const versionHistory = operational.history.filter(event =>
     typeof event.metadata?.newVersion === 'number'
     || event.reason_code.includes('REVISION')
@@ -558,7 +558,7 @@ export default function ProductionOrderDetailView({
             ['Workshop 签认', currentBaseline?.workshop_confirmed_at ? formatDateTime(currentBaseline.workshop_confirmed_at) : '待完成'],
             ['M2 物料核验', settled ? '当前版本已核验' : '尚未完成'],
             ['Manager 放行', startRelease
-              ? formatDateTime(startRelease.confirmed_at)
+              ? formatDateTime(startRelease.created_at)
               : '未记录 START_RELEASE 回执'],
             ['CURRENT Baseline', currentBaseline ? '已建立' : '未建立'],
             ['开工状态', '未自动开工 · canStart=false'],

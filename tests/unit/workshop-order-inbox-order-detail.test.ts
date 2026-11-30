@@ -7,7 +7,7 @@ import {
   imageCategoryLabel,
   incomingMaterialLabel,
   isAllowedWosPrivateImagePath,
-  latestStartRelease,
+  currentStartRelease,
   materialGapLabels,
   materialOverallStatus,
   productionOrderTitle,
@@ -229,22 +229,36 @@ assert.equal(
   materialOverallStatus(baseOrder, detailBase.resources, true).label,
   '车间已验收齐套',
 );
-assert.equal(latestStartRelease([
-  {
-    confirmation_type: 'START_RELEASE',
-    decision: 'CONFIRMED',
-    role_snapshot: 'manager',
-    note: null,
-    confirmed_at: '2026-12-01T01:00:00.000Z',
-  },
-  {
-    confirmation_type: 'START_RELEASE',
-    decision: 'CONFIRMED',
-    role_snapshot: 'manager',
-    note: null,
-    confirmed_at: '2026-12-02T01:00:00.000Z',
-  },
-])?.confirmed_at, '2026-12-02T01:00:00.000Z');
+const releasedHistory = [{
+  previous_status: 'READINESS_CHECK',
+  next_status: 'READY_TO_START',
+  actor_profile_id: '99999999-9999-4999-8999-999999999999',
+  actor_role: 'manager',
+  reason_code: 'WOS_V1_START_RELEASE',
+  note: 'Current release',
+  created_at: '2026-12-02T01:00:00.000Z',
+  metadata: { expectedVersion: 1, newVersion: 2 },
+}];
+assert.equal(currentStartRelease({
+  order: baseOrder,
+  history: releasedHistory,
+})?.created_at, '2026-12-02T01:00:00.000Z');
+assert.equal(currentStartRelease({
+  order: { ...baseOrder, version: 3 },
+  history: [
+    ...releasedHistory,
+    {
+      previous_status: 'READY_TO_START',
+      next_status: 'WAITING_MATERIAL',
+      actor_profile_id: '99999999-9999-4999-8999-999999999999',
+      actor_role: 'manager',
+      reason_code: 'WOS_V1_M2_EVIDENCE_INVALIDATED',
+      note: 'Proof changed',
+      created_at: '2026-12-03T01:00:00.000Z',
+      metadata: { expectedVersion: 2, newVersion: 3 },
+    },
+  ],
+}), null, 'A release from an older order version must not remain current');
 
 const inbox = readFileSync(
   'src/components/workshop-orders/ProductionWorkshopInbox.tsx',
@@ -264,6 +278,10 @@ const route = readFileSync(
 );
 const manufacturingRoute = readFileSync(
   'src/app/api/workshop-orders/v1/manufacturing-projects/route.ts',
+  'utf8',
+);
+const projectLibrary = readFileSync(
+  'src/components/workshop-orders/ManufacturingProjectLibrary.tsx',
   'utf8',
 );
 
@@ -291,6 +309,10 @@ assert(handler.includes('row.version_label !== order.version_label'));
 assert(handler.includes('if (!exactLookup)'));
 assert(manufacturingRoute.includes('manufacturingSpecRevision'));
 assert(manufacturingRoute.includes("'wos_v1_manufacturing_project_get'"));
+assert(projectLibrary.includes('PRODUCTION_COMPLETED'));
+assert(projectLibrary.includes('READY_FOR_SHIPMENT'));
+assert(projectLibrary.includes('CLOSED'));
+assert(!projectLibrary.includes('<option value="COMPLETED">'));
 assert(route.includes("searchParams?.from === 'inbox'"));
 assert(!route.includes('service_role'));
 

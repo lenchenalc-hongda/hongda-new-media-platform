@@ -193,15 +193,16 @@ export function workflowStatusTone(status: string): string {
   return 'border-slate-200 bg-slate-50 text-slate-800';
 }
 
-export function latestStartRelease(
-  confirmations: readonly WosInboxConfirmation[] | undefined,
-): WosInboxConfirmation | null {
-  return [...(confirmations ?? [])]
-    .filter(confirmation =>
-      confirmation.confirmation_type === 'START_RELEASE'
-      && confirmation.decision === 'CONFIRMED')
+export function currentStartRelease(
+  detail: Pick<WosInboxDetail, 'order' | 'history'>,
+): WosInboxHistory | null {
+  return [...detail.history]
+    .filter(event =>
+      event.reason_code === 'WOS_V1_START_RELEASE'
+      && event.next_status === 'READY_TO_START'
+      && event.metadata?.newVersion === detail.order.version)
     .sort((left, right) =>
-      Date.parse(right.confirmed_at) - Date.parse(left.confirmed_at))[0]
+      Date.parse(right.created_at) - Date.parse(left.created_at))[0]
     ?? null;
 }
 
