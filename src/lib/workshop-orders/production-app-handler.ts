@@ -80,6 +80,7 @@ interface OrderRow {
   readonly manufacturing_project_id?: string | null;
   readonly manufacturing_variant_id?: string | null;
   readonly manufacturing_spec_revision_id?: string | null;
+  readonly manufacturing_project_name?: string | null;
   readonly order_number: string;
   readonly customer_name_snapshot: string;
   readonly project_name_snapshot: string | null;
@@ -102,13 +103,33 @@ interface OrderRow {
   readonly roller_arrival_status: string | null;
   readonly roller_expected_date: string | null;
   readonly current_batch_quantity: number;
+  readonly planned_ship_date: string | null;
+  readonly split_delivery: boolean;
   readonly priority: string;
   readonly is_urgent: boolean;
   readonly version: number;
   readonly version_label: string;
   readonly workflow_status: string;
+  readonly created_at: string | null;
   readonly submitted_at: string | null;
   readonly updated_at: string;
+  readonly delivery_batches?: readonly {
+    readonly id: string;
+    readonly batch_number: number;
+    readonly batch_quantity: number;
+    readonly planned_ship_date: string;
+    readonly version_label: string;
+  }[];
+  readonly resource_summary?: readonly {
+    readonly resource_type: string;
+    readonly status: string;
+    readonly version_label: string | null;
+    readonly quantity_expected: number | null;
+    readonly quantity_arrived: number | null;
+    readonly expected_at: string | null;
+    readonly arrived_at: string | null;
+    readonly confirmed_at: string | null;
+  }[];
 }
 
 function json(status: number, code: string, data: unknown = null): Response {
@@ -202,6 +223,7 @@ function orderRow(value: unknown): OrderRow | null {
     || typeof row.updated_at !== 'string') return null;
   return {
     ...row,
+    created_at: typeof row.created_at === 'string' ? row.created_at : null,
     incoming_material_quantity: incomingMaterialQuantity,
   } as unknown as OrderRow;
 }
@@ -278,6 +300,114 @@ async function queryRows(
   return { rows: result.data };
 }
 
+async function queryRowsLimited(
+  client: WosV1DataClient,
+  table: string,
+  columns: string,
+  configure: (query: WosV1QueryBuilder) => WosV1QueryBuilder,
+  maximumRows: number,
+): Promise<readonly unknown[] | null> {
+  const result = await configure(client.from(table).select(columns))
+    .limit(maximumRows + 1);
+  if (result.error || !Array.isArray(result.data)
+    || result.data.length > maximumRows) {
+    return null;
+  }
+  return result.data;
+}
+
+async function enrichOrderRows(
+  client: WosV1DataClient,
+  actor: WosV1Actor,
+  orders: readonly OrderRow[],
+): Promise<readonly OrderRow[]> {
+  if (orders.length === 0) return orders;
+  const orderIds = [...new Set(orders.map(order => order.id))];
+  const projectIds = [...new Set(orders
+    .map(order => order.manufacturing_project_id)
+    .filter((id): id is string => typeof id === 'string'))];
+  const projectNames = new Map<string, string>();
+  if (projectIds.length > 0) {
+    const projects = await queryRowsLimited(
+      client,
+      'wos_manufacturing_projects',
+      'id,organization_id,project_name',
+      query => query.eq('organization_id', actor.organizationId)
+        .in('id', projectIds),
+      100,
+    );
+    for (const value of projects ?? []) {
+      const row = object(value);
+      if (row?.organization_id === actor.organizationId
+        && typeof row.id === 'string'
+        && typeof row.project_name === 'string') {
+        projectNames.set(row.id, row.project_name);
+      }
+    }
+  }
+  const batches = await queryRowsLimited(
+    client,
+    'wos_production_order_batches',
+    'id,organization_id,order_id,version_label,batch_number,batch_quantity,planned_ship_date',
+    query => query.eq('organization_id', actor.organizationId)
+      .in('order_id', orderIds),
+    2000,
+  );
+  const resources = await queryRowsLimited(
+    client,
+    'wos_resource_readiness',
+    'organization_id,entity_type,entity_id,resource_type,status,version_label,quantity_expected,quantity_arrived,expected_at,arrived_at,confirmed_at',
+    query => query.eq('organization_id', actor.organizationId)
+      .eq('entity_type', 'PRODUCTION_ORDER')
+      .in('entity_id', orderIds),
+    2000,
+  );
+  return orders.map(order => ({
+    ...order,
+    manufacturing_project_name: order.manufacturing_project_id
+      ? projectNames.get(order.manufacturing_project_id) ?? null
+      : null,
+    delivery_batches: (batches ?? [])
+      .map(object)
+      .filter((row): row is Record<string, unknown> =>
+        row?.organization_id === actor.organizationId
+        && row.order_id === order.id
+        && row.version_label === order.version_label
+        && typeof row.id === 'string'
+        && typeof row.batch_number === 'number'
+        && typeof row.batch_quantity === 'number'
+        && typeof row.planned_ship_date === 'string'
+        && typeof row.version_label === 'string')
+      .map(row => ({
+        id: row.id as string,
+        batch_number: row.batch_number as number,
+        batch_quantity: row.batch_quantity as number,
+        planned_ship_date: row.planned_ship_date as string,
+        version_label: row.version_label as string,
+      }))
+      .sort((a, b) => a.batch_number - b.batch_number),
+    resource_summary: (resources ?? [])
+      .map(object)
+      .filter((row): row is Record<string, unknown> =>
+        row?.organization_id === actor.organizationId
+        && row.entity_id === order.id
+        && row.entity_type === 'PRODUCTION_ORDER'
+        && row.version_label === order.version_label
+        && typeof row.resource_type === 'string'
+        && typeof row.status === 'string')
+      .map(row => ({
+        resource_type: row.resource_type as string,
+        status: row.status as string,
+        version_label: row.version_label as string,
+        quantity_expected: row.quantity_expected as number | null,
+        quantity_arrived: row.quantity_arrived as number | null,
+        expected_at: row.expected_at as string | null,
+        arrived_at: row.arrived_at as string | null,
+        confirmed_at: row.confirmed_at as string | null,
+      })),
+  }));
+}
+
 function orderScope(query: WosV1ReadQuery): readonly string[] {
   if (query.view === 'returned') return ['NEEDS_INFORMATION'];
   if (query.view === 'office') return ['DRAFT', ...ACTIVE_ORDER_STATUSES];
@@ -290,7 +420,18 @@ async function readOrderDetail(
   order: OrderRow,
   runtime: WosV1AppRuntimeState,
 ): Promise<Response> {
-  const [blockers, images, resources, baselines, history, confirmations, deliveryBatches] =
+  const [
+    blockers,
+    images,
+    resources,
+    baselines,
+    history,
+    confirmations,
+    deliveryBatches,
+    officeRevisions,
+    m2Receipts,
+    startReleases,
+  ] =
     await Promise.all([
       queryRows(client, 'wos_blockers',
         'id,organization_id,entity_type,entity_id,blocker_code,blocker_category,description,status,opened_at,resolved_at,resolution_note',
@@ -331,26 +472,79 @@ async function readOrderDetail(
           .eq('order_id', order.id)
           .eq('version_label', order.version_label)
           .order('batch_number', { ascending: true })),
+      queryRows(client, 'wos_office_revisions',
+        'request_id,organization_id,order_id,action,expected_version,new_version,reason,created_at',
+        query => query.eq('organization_id', actor.organizationId)
+          .eq('order_id', order.id)
+          .order('created_at', { ascending: true })),
+      queryRows(client, 'wos_v1_m2_receipts',
+        'request_id,organization_id,order_id,action,expected_version,production_version_label,receipt_digest,created_at',
+        query => query.eq('organization_id', actor.organizationId)
+          .eq('order_id', order.id)
+          .order('created_at', { ascending: true })),
+      queryRows(client, 'wos_v1_start_releases',
+        'request_id,organization_id,order_id,baseline_id,actor_profile_id,expected_version,proof_set_digest,created_at',
+        query => query.eq('organization_id', actor.organizationId)
+          .eq('order_id', order.id)
+          .order('created_at', { ascending: true })),
     ]);
   if (!blockers || !images || !resources || !baselines || !history
     || !confirmations || !deliveryBatches) {
     return json(503, 'WOS_V1_DETAIL_READ_UNAVAILABLE');
   }
-  const allRows = [
+  const entityRows = [
     ...blockers.rows,
     ...images.rows,
     ...resources.rows,
     ...baselines.rows,
     ...history.rows,
     ...confirmations.rows,
-    ...deliveryBatches.rows,
   ];
-  if (allRows.some(value => {
+  if (entityRows.some(value => {
     const row = object(value);
     return !row || row.organization_id !== actor.organizationId
       || row.entity_type !== 'PRODUCTION_ORDER' || row.entity_id !== order.id;
   })) {
     return json(409, 'WOS_V1_DETAIL_SCOPE_MISMATCH');
+  }
+  for (const value of deliveryBatches.rows) {
+    const row = object(value);
+    if (!row || row.organization_id !== actor.organizationId
+      || row.order_id !== order.id
+      || row.version_label !== order.version_label) {
+      return json(409, 'WOS_V1_DETAIL_SCOPE_MISMATCH');
+    }
+  }
+  for (const value of [
+    ...(officeRevisions?.rows ?? []),
+    ...(m2Receipts?.rows ?? []),
+    ...(startReleases?.rows ?? []),
+  ]) {
+    const row = object(value);
+    if (!row || row.organization_id !== actor.organizationId
+      || row.order_id !== order.id) {
+      return json(409, 'WOS_V1_DETAIL_SCOPE_MISMATCH');
+    }
+  }
+  let manufacturingSpecRevision: Record<string, unknown> | null = null;
+  if (order.manufacturing_spec_revision_id) {
+    const revision = await client.from('wos_manufacturing_spec_revisions')
+      .select('id,organization_id,revision_number,status,confirmed_at,created_at')
+      .eq('id', order.manufacturing_spec_revision_id)
+      .eq('organization_id', actor.organizationId)
+      .maybeSingle();
+    const row = object(revision.data);
+    if (!revision.error && row
+      && row.organization_id === actor.organizationId
+      && row.id === order.manufacturing_spec_revision_id) {
+      manufacturingSpecRevision = {
+        id: row.id,
+        revision_number: row.revision_number,
+        status: row.status,
+        confirmed_at: row.confirmed_at,
+        created_at: row.created_at,
+      };
+    }
   }
   const currentVersion = await client.from('wos_production_orders')
     .select('id,organization_id,version,version_label,workflow_status')
@@ -389,6 +583,10 @@ async function readOrderDetail(
       history: history.rows,
       confirmations: confirmations.rows,
       deliveryBatches: deliveryBatches.rows,
+      officeRevisions: officeRevisions?.rows ?? [],
+      m2Receipts: m2Receipts?.rows ?? [],
+      startReleases: startReleases?.rows ?? [],
+      manufacturingSpecRevision,
       currentPrivateProofState: 'UNVERIFIED',
       reviewReady: false,
       canStart: false,
@@ -421,7 +619,7 @@ async function handleGet(
     return json(403, 'FORBIDDEN');
   }
 
-  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,incoming_material_quantity,incoming_material_arrival_date,incoming_material_arrival_status,film_quantity,film_quantity_unit,film_arrival_date,film_arrival_status,fixture_arrival_status,fixture_expected_date,roller_required,roller_arrival_status,roller_expected_date,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,submitted_at,updated_at';
+  const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,incoming_material_quantity,incoming_material_arrival_date,incoming_material_arrival_status,film_quantity,film_quantity_unit,film_arrival_date,film_arrival_status,fixture_arrival_status,fixture_expected_date,roller_required,roller_arrival_status,roller_expected_date,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,created_at,submitted_at,updated_at';
   let orderQuery = auth.client.from('wos_production_orders')
     .select(columns)
     .eq('organization_id', auth.actor.organizationId)
@@ -459,9 +657,10 @@ async function handleGet(
   const hasMore = !exactLookup && result.data.length > LIST_PAGE_SIZE;
   const rows = result.data.slice(0, LIST_PAGE_SIZE).map(orderRow);
   if (rows.some(row => !row)) return json(409, 'WOS_V1_ORDER_ROW_INVALID');
-  const orders = (rows as OrderRow[]).filter(row =>
+  const scopedOrders = (rows as OrderRow[]).filter(row =>
     row.organization_id === auth.actor.organizationId
     && salesOwnsOrder(auth.actor, row));
+  const orders = await enrichOrderRows(auth.client, auth.actor, scopedOrders);
   if (query.orderId) {
     if (orders.length !== 1) return json(403, 'FORBIDDEN');
     return readOrderDetail(auth.client, auth.actor, orders[0], deps.runtime);
