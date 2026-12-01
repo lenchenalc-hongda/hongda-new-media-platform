@@ -10,6 +10,8 @@ import { commercialPrintStyles } from '@/components/commercial-documents/Documen
 
 const deliveryPrintStyles = [
   '@media print {',
+  ' .commercial-status { display: none !important; }',
+  ' .commercial-pane-switch { display: none !important; }',
   ' #commercial-print .commercial-delivery-terms p { margin-top: 2px !important; }',
   ' #commercial-print .commercial-delivery-terms h2 { padding-bottom: 2px !important; }',
   ' #commercial-print .commercial-delivery-signoff { margin-top: 4px !important; font-size: 11px !important; }',

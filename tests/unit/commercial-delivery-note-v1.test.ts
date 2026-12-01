@@ -117,6 +117,8 @@ for (const marker of [
   'hongda-quotation-header-en.jpg',
   'commercialPrintStyles',
   'deliveryPrintStyles',
+  '.commercial-status',
+  '.commercial-pane-switch',
   'commercial-delivery-signoff',
   '送货单',
   'DELIVERY NOTE',
