@@ -406,6 +406,17 @@ class FakeClient implements WosV1DataClient {
       if (action === 'ACCEPT' && order.workflow_status === 'SUBMITTED') {
         order.version = Number(order.version) + 1;
         order.workflow_status = 'WORKSHOP_REVIEW';
+      } else if (action === 'REVIEW_DOCUMENTS'
+        && order.workflow_status === 'WORKSHOP_REVIEW') {
+        if (this.images.length !== 4
+          || this.blockers.some(row =>
+            row.entity_id === order.id
+            && row.blocker_code === 'P2_DOCUMENTS_INCOMPLETE'
+            && row.status === 'OPEN')) {
+          return { data: null, error: { code: 'PT409' } };
+        }
+        order.version = Number(order.version) + 1;
+        order.workflow_status = 'WAITING_MATERIAL';
       } else if (action === 'RETURN_FOR_INFORMATION'
         && order.workflow_status === 'WORKSHOP_REVIEW') {
         order.version = Number(order.version) + 1;
@@ -908,7 +919,7 @@ try {
   });
   assert.equal(staleAccept.status, 409);
 
-  const returned = await call({
+  const reviewedDocuments = await call({
     userId: operatorUserId,
     path: '/api/workshop-orders/v1',
     method: 'POST',
@@ -917,6 +928,57 @@ try {
       orderId: createdOrderId,
       expectedVersion: 3,
       requestId: 'b2345678-1234-4234-8234-123456789012',
+      action: 'REVIEW_DOCUMENTS',
+      reason: 'Synthetic operator confirms the current documents and enters material review.',
+    },
+  });
+  assert.equal(reviewedDocuments.status, 200);
+  assert.equal(
+    ((reviewedDocuments.json.data as Row).result as Row).workflowStatus,
+    'WAITING_MATERIAL',
+  );
+  const reviewedDocumentsReplay = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: createdOrderId,
+      expectedVersion: 3,
+      requestId: 'b2345678-1234-4234-8234-123456789012',
+      action: 'REVIEW_DOCUMENTS',
+      reason: 'Synthetic operator confirms the current documents and enters material review.',
+    },
+  });
+  assert.equal(reviewedDocumentsReplay.status, 200);
+  assert.equal(
+    (reviewedDocumentsReplay.json.data as Row).result &&
+      ((reviewedDocumentsReplay.json.data as Row).result as Row).status,
+    'REPLAYED',
+  );
+  assert.equal(
+    fake.orders.find(row => row.id === createdOrderId)?.workflow_status,
+    'WAITING_MATERIAL',
+  );
+
+  const revisionOrderId = 'd2345678-1234-4234-8234-123456789012';
+  fake.orders.push({
+    ...fake.orders.find(row => row.id === createdOrderId)!,
+    id: revisionOrderId,
+    order_number: 'WOS-SYNTHETIC-RETURN-REVISION',
+    workflow_status: 'WORKSHOP_REVIEW',
+    version: 3,
+  });
+
+  const returned = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: revisionOrderId,
+      expectedVersion: 3,
+      requestId: 'c2345678-1234-4234-8234-123456789012',
       action: 'RETURN_FOR_INFORMATION',
       reason: 'Synthetic acceptance standard and print position are incomplete.',
     },
@@ -929,9 +991,9 @@ try {
     method: 'POST',
     body: {
       operation: 'SAVE_CORRECTION',
-      orderId: createdOrderId,
+      orderId: revisionOrderId,
       expectedVersion: 4,
-      requestId: 'c2345678-1234-4234-8234-123456789012',
+      requestId: 'd2345678-1234-4234-8234-123456789012',
       reason: 'Synthetic office corrects product name and acceptance details.',
       patch: { productName: 'Corrected Synthetic Cup' },
     },
@@ -944,9 +1006,9 @@ try {
     method: 'POST',
     body: {
       operation: 'RESUBMIT_ORDER',
-      orderId: createdOrderId,
+      orderId: revisionOrderId,
       expectedVersion: 5,
-      requestId: 'd2345678-1234-4234-8234-123456789012',
+      requestId: 'e2345678-1234-4234-8234-123456789012',
       reason: 'Synthetic office resubmits the saved current revision.',
     },
   });
@@ -958,9 +1020,9 @@ try {
     method: 'POST',
     body: {
       operation: 'REVIEW_CORRECTION',
-      orderId: createdOrderId,
+      orderId: revisionOrderId,
       expectedVersion: 6,
-      requestId: 'e2345678-1234-4234-8234-123456789012',
+      requestId: 'f2345678-1234-4234-8234-123456789012',
       note: 'Synthetic operator reviews the current resubmitted revision.',
     },
   });
@@ -970,7 +1032,7 @@ try {
     'WAITING_MATERIAL',
   );
 
-  const finalOrder = fake.orders.find(row => row.id === createdOrderId);
+  const finalOrder = fake.orders.find(row => row.id === revisionOrderId);
   assert.equal(finalOrder?.version, 7);
   assert.equal(finalOrder?.workflow_status, 'WAITING_MATERIAL');
   assert.equal(fake.submissions.size, 1);

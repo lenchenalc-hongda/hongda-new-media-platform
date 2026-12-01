@@ -266,7 +266,7 @@ const operation = z.discriminatedUnion('operation', [
     orderId: uuid,
     expectedVersion: version,
     requestId: uuid,
-    action: z.enum(['ACCEPT', 'RETURN_FOR_INFORMATION']),
+    action: z.enum(['ACCEPT', 'REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']),
     reason: note,
   }).strict(),
   z.object({
@@ -668,7 +668,11 @@ export function isWosV1RpcResult(
       && row.expectedVersion === request.expectedVersion
       && row.version === request.expectedVersion + 1
       && row.workflowStatus === (
-        request.action === 'ACCEPT' ? 'WORKSHOP_REVIEW' : 'NEEDS_INFORMATION')
+        request.action === 'ACCEPT'
+          ? 'WORKSHOP_REVIEW'
+          : request.action === 'REVIEW_DOCUMENTS'
+            ? 'WAITING_MATERIAL'
+            : 'NEEDS_INFORMATION')
       && row.canStart === false;
   }
   if (request.operation === 'SAVE_CORRECTION'

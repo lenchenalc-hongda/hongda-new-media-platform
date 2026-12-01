@@ -52,8 +52,8 @@ assert.deepEqual(
     item: workshopReview,
     history: [],
   }).map(option => option.action),
-  ['RETURN_FOR_INFORMATION'],
-  'review correction must stay unavailable before a current-version resubmission proof',
+  ['REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION'],
+  'normal workshop review must expose the document-to-material entry',
 );
 
 const history = [{

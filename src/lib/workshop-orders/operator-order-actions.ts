@@ -5,6 +5,7 @@ import type {
 
 export const WOS_OPERATOR_WORKFLOW_ACTIONS = [
   'ACCEPT',
+  'REVIEW_DOCUMENTS',
   'RETURN_FOR_INFORMATION',
   'REVIEW_CORRECTION',
 ] as const;
@@ -25,6 +26,12 @@ const OPTIONS: Readonly<Record<WosOperatorWorkflowAction, WosOperatorWorkflowAct
     label: '确认接单',
     description: '接单只进入车间审阅，不代表准许开工。',
     defaultNote: '已核对当前版本订单资料，确认接单并进入车间审阅。',
+  },
+  REVIEW_DOCUMENTS: {
+    action: 'REVIEW_DOCUMENTS',
+    label: '资料核对通过，进入物料验收',
+    description: '只确认当前版本资料可以进入物料准备，不代表图片 Proof 有效或允许开工。',
+    defaultNote: '已核对当前版本订单资料，确认进入物料验收。',
   },
   RETURN_FOR_INFORMATION: {
     action: 'RETURN_FOR_INFORMATION',
@@ -100,12 +107,9 @@ export function getWosOperatorWorkflowActions(
     return [OPTIONS.ACCEPT, OPTIONS.RETURN_FOR_INFORMATION];
   }
   if (item.workflowStatus === 'WORKSHOP_REVIEW') {
-    return [
-      ...(detail && hasCurrentWosResubmission(item, detail)
-        ? [OPTIONS.REVIEW_CORRECTION]
-        : []),
-      OPTIONS.RETURN_FOR_INFORMATION,
-    ];
+    return detail && hasCurrentWosResubmission(item, detail)
+      ? [OPTIONS.REVIEW_CORRECTION, OPTIONS.RETURN_FOR_INFORMATION]
+      : [OPTIONS.REVIEW_DOCUMENTS, OPTIONS.RETURN_FOR_INFORMATION];
   }
   return [];
 }
