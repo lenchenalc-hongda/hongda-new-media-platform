@@ -398,6 +398,51 @@ REVOKE ALL ON FUNCTION public.commercial_delivery_assert_snapshot(
   jsonb,uuid,uuid,uuid,boolean
 ) FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.commercial_delivery_assert_photo_paths(
+  p_snapshot jsonb,
+  p_org_id uuid,
+  p_owner_profile_id uuid
+) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $photos$
+DECLARE
+  v_item jsonb;
+  v_path text;
+  v_item_id text;
+  v_folders text[];
+BEGIN
+  FOR v_item IN
+    SELECT value FROM jsonb_array_elements(p_snapshot->'items')
+  LOOP
+    v_path := btrim(COALESCE(v_item->>'photoPath',''));
+    CONTINUE WHEN v_path = '';
+
+    v_item_id := COALESCE(v_item->>'id','');
+    v_folders := storage.foldername(v_path);
+    IF v_item_id !~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+      OR COALESCE(array_length(v_folders,1),0) <> 4
+      OR v_folders[1] <> 'organizations'
+      OR v_folders[2] <> p_org_id::text
+      OR v_folders[3] <> p_owner_profile_id::text
+      OR v_folders[4] !~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'
+      OR storage.filename(v_path) <> v_item_id || '.jpg'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM storage.objects object
+        WHERE object.bucket_id = 'commercial-delivery-note-item-images'
+          AND object.name = v_path
+      )
+    THEN
+      RAISE EXCEPTION 'DELIVERY_PHOTO_REFERENCE_INVALID' USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+END;
+$photos$;
+
+REVOKE ALL ON FUNCTION public.commercial_delivery_assert_photo_paths(
+  jsonb,uuid,uuid
+) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.commercial_delivery_save_draft(
   p_draft_id uuid,
   p_expected_revision integer,
@@ -469,6 +514,9 @@ BEGIN
     IF COALESCE(p_expected_revision, 0) <> 0 THEN
       RAISE EXCEPTION 'VERSION_CONFLICT' USING ERRCODE = 'PT409';
     END IF;
+    PERFORM public.commercial_delivery_assert_photo_paths(
+      p_snapshot, v_actor.org_id, v_actor.id
+    );
     v_id := gen_random_uuid();
     v_revision := 1;
     INSERT INTO public.commercial_delivery_drafts (
@@ -499,6 +547,9 @@ BEGIN
     IF v_draft.owner_profile_id <> v_actor.id THEN
       RAISE EXCEPTION 'DRAFT_READ_ONLY' USING ERRCODE = '42501';
     END IF;
+    PERFORM public.commercial_delivery_assert_photo_paths(
+      p_snapshot, v_actor.org_id, v_draft.owner_profile_id
+    );
     IF v_draft.revision <> p_expected_revision THEN
       RAISE EXCEPTION 'VERSION_CONFLICT' USING ERRCODE = 'PT409';
     END IF;
@@ -643,9 +694,17 @@ BEGIN
     THEN
       RAISE EXCEPTION 'SAVE_DRAFT_BEFORE_ISSUE' USING ERRCODE = 'PT409';
     END IF;
+    PERFORM public.commercial_delivery_assert_photo_paths(
+      p_snapshot, v_actor.org_id, v_draft.owner_profile_id
+    );
   END IF;
 
   IF p_note_id IS NULL THEN
+    IF p_draft_id IS NULL THEN
+      PERFORM public.commercial_delivery_assert_photo_paths(
+        p_snapshot, v_actor.org_id, v_actor.id
+      );
+    END IF;
     v_period := to_char(
       clock_timestamp() AT TIME ZONE 'Asia/Shanghai',
       'YYMM'
@@ -695,6 +754,9 @@ BEGIN
     IF v_note.latest_version <> p_expected_version THEN
       RAISE EXCEPTION 'VERSION_CONFLICT' USING ERRCODE = 'PT409';
     END IF;
+    PERFORM public.commercial_delivery_assert_photo_paths(
+      p_snapshot, v_actor.org_id, v_note.owner_profile_id
+    );
     v_document_no := v_note.document_no;
     v_final_snapshot := jsonb_set(
       p_snapshot, '{documentNo}', to_jsonb(v_document_no), true
@@ -872,6 +934,7 @@ BEGIN
     OR length(btrim(p_received_by_name)) NOT BETWEEN 1 AND 200
     OR p_received_at IS NULL OR p_received_at > clock_timestamp() + interval '5 minutes'
     OR length(btrim(p_evidence_source)) NOT BETWEEN 3 AND 300
+    OR NULLIF(btrim(COALESCE(p_evidence_path,'')),'') IS NOT NULL
   THEN
     RAISE EXCEPTION 'INVALID_RECEIPT' USING ERRCODE = '22023';
   END IF;
@@ -1056,21 +1119,10 @@ USING (
   )
 );
 
+-- V1 intentionally has no authenticated DELETE policy. Removing a photo from
+-- a draft only unlinks it; immutable formal versions retain the Storage object.
 DROP POLICY IF EXISTS commercial_delivery_note_images_delete
   ON storage.objects;
-CREATE POLICY commercial_delivery_note_images_delete
-ON storage.objects FOR DELETE TO authenticated
-USING (
-  bucket_id = 'commercial-delivery-note-item-images'
-  AND EXISTS (
-    SELECT 1 FROM public.profiles p
-    WHERE p.user_id = (SELECT auth.uid())
-      AND p.is_active
-      AND p.role IN ('admin','manager','sales')
-      AND p.org_id::text = (storage.foldername(name))[2]
-      AND p.id::text = (storage.foldername(name))[3]
-  )
-);
 
 COMMIT;
 

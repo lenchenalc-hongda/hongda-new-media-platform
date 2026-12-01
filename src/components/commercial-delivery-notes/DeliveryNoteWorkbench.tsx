@@ -622,7 +622,7 @@ export default function DeliveryNoteWorkbench({
     }
     setNoteStatus('RECEIPT_RECORDED');
     setReceiptOpen(false);
-    setMessage('真实签收回执已登记');
+    setMessage('内部签收记录已登记');
     await loadLibraries();
   }
 
@@ -1002,13 +1002,14 @@ export default function DeliveryNoteWorkbench({
           )}
 
           {readOnly && noteStatus === 'ISSUED' && (
-            <Card title="真实签收登记">
+            <Card title="内部签收登记">
               <p className="text-xs text-slate-600">
-                正式开具不等于已签收。只有取得真实签收凭据后才能登记。
+                正式开具不等于已签收。本记录仅登记员工收到的人工签收凭据，
+                不代表系统验证了客户电子签名。只有取得真实凭据后才能登记。
               </p>
               <button type="button" className="btn-secondary btn-sm"
                 onClick={() => setReceiptOpen(open => !open)}>
-                {receiptOpen ? '收起签收登记' : '登记真实签收'}
+                {receiptOpen ? '收起签收登记' : '登记内部签收'}
               </button>
               {receiptOpen && (
                 <div className="grid gap-3 sm:grid-cols-2">

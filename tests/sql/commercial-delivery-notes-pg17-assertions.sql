@@ -40,6 +40,12 @@ INSERT INTO public.cpc_projects(
   '20000000-0000-4000-8000-000000000001'
 );
 
+INSERT INTO storage.objects(bucket_id,name,owner_id) VALUES (
+  'commercial-delivery-note-item-images',
+  'organizations/10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000001/61000000-0000-4000-8000-000000000001/40000000-0000-4000-8000-000000000001.jpg',
+  '21000000-0000-4000-8000-000000000001'
+);
+
 SELECT set_config(
   'request.jwt.claim.sub',
   '21000000-0000-4000-8000-000000000001',
@@ -83,7 +89,8 @@ DECLARE
       'quantity','500000',
       'unit','pcs',
       'unitPrice','0.0064',
-      'note','First batch'
+      'note','First batch',
+      'photoPath','organizations/10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000001/61000000-0000-4000-8000-000000000001/40000000-0000-4000-8000-000000000001.jpg'
     )),
     'logistics',jsonb_build_object(
       'method','company','carrier','Hongda Truck','trackingNo','',
@@ -126,6 +133,18 @@ BEGIN
     );
     RAISE EXCEPTION 'DRAFT_IDEMPOTENCY_CONFLICT_ALLOWED';
   EXCEPTION WHEN SQLSTATE '23505' THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.commercial_delivery_save_draft(
+      NULL,0,'50000000-0000-4000-8000-000000000022',
+      jsonb_set(
+        v_snapshot,
+        '{items,0,photoPath}',
+        to_jsonb('organizations/10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000003/61000000-0000-4000-8000-000000000002/40000000-0000-4000-8000-000000000001.jpg'::text)
+      )
+    );
+    RAISE EXCEPTION 'INVALID_PHOTO_OWNER_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
   END;
 END;
 $save$;
@@ -203,6 +222,27 @@ BEGIN
     RAISE EXCEPTION 'DELIVERY_EVENT_MUTABLE';
   EXCEPTION WHEN SQLSTATE '42501' THEN NULL;
   END;
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.objects
+    WHERE bucket_id='commercial-delivery-note-item-images'
+      AND name=(
+        SELECT snapshot#>>'{items,0,photoPath}'
+        FROM public.commercial_delivery_note_versions
+        WHERE note_id=v_note AND version=1
+      )
+  ) THEN
+    RAISE EXCEPTION 'DELIVERY_V1_PHOTO_MISSING';
+  END IF;
+  BEGIN
+    PERFORM public.commercial_delivery_record_receipt(
+      v_note,2,'50000000-0000-4000-8000-000000000023',
+      'Receiver',clock_timestamp(),'500000 pcs','',
+      'organizations/forged/receipt.jpg',
+      'Unsupported receipt evidence path'
+    );
+    RAISE EXCEPTION 'RECEIPT_EVIDENCE_PATH_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
 
   PERFORM public.commercial_delivery_record_receipt(
     v_note,2,'50000000-0000-4000-8000-000000000004',
@@ -267,9 +307,19 @@ BEGIN
   IF has_table_privilege('authenticated','public.commercial_delivery_notes','INSERT')
     OR has_table_privilege('authenticated','public.commercial_delivery_note_versions','UPDATE')
   THEN RAISE EXCEPTION 'DELIVERY_DIRECT_WRITE_GRANTED'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname='storage'
+      AND tablename='objects'
+      AND policyname='commercial_delivery_note_images_delete'
+      AND cmd='DELETE'
+  ) THEN
+    RAISE EXCEPTION 'DELIVERY_HISTORICAL_PHOTO_DELETE_POLICY_PRESENT';
+  END IF;
 END;
 $bucket$;
 
 SELECT 'COMMERCIAL_DELIVERY_NOTES_PG17=PASS' AS check_name;
 SELECT 'COMMERCIAL_DELIVERY_NOTES_IDEMPOTENCY_AND_VERSIONING=PASS' AS check_name;
 SELECT 'COMMERCIAL_DELIVERY_NOTES_RBAC_AND_RECEIPT=PASS' AS check_name;
+SELECT 'COMMERCIAL_DELIVERY_NOTES_PHOTO_REFERENCE_AND_DELETE_POLICY=PASS' AS check_name;

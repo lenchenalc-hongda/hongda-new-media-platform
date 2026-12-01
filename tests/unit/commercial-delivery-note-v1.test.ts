@@ -91,6 +91,9 @@ for (const marker of [
   'CUSTOMER_REFERENCE_MISMATCH',
   'PROJECT_REFERENCE_MISMATCH',
   'RECEIPTED_NOTE_REQUIRES_MANAGER',
+  'commercial_delivery_assert_photo_paths',
+  'DELIVERY_PHOTO_REFERENCE_INVALID',
+  'V1 intentionally has no authenticated DELETE policy',
 ]) assert(migration.includes(marker), 'delivery migration missing ' + marker);
 
 for (const marker of [
@@ -101,7 +104,8 @@ for (const marker of [
   '保存云端草稿',
   '确认开具送货单',
   '创建修订版本',
-  '登记真实签收',
+  '内部签收登记',
+  '登记内部签收',
   '草稿修订历史',
   'Escape',
   '请填写正确的实际签收时间',
