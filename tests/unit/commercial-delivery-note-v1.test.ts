@@ -103,6 +103,8 @@ for (const marker of [
   '创建修订版本',
   '登记真实签收',
   '草稿修订历史',
+  'Escape',
+  '请填写正确的实际签收时间',
   'deliveryPhotoPath',
 ]) assert(workbench.includes(marker), 'delivery workbench missing ' + marker);
 

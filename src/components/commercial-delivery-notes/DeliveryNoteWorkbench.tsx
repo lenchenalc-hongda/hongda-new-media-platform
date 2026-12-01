@@ -593,6 +593,11 @@ export default function DeliveryNoteWorkbench({
   async function recordReceipt() {
     if (!noteId || receipt.receivedByName.trim().length === 0
       || receipt.evidenceSource.trim().length < 3) return;
+    const receivedAt = new Date(receipt.receivedAt);
+    if (Number.isNaN(receivedAt.getTime())) {
+      setMessage('请填写正确的实际签收时间');
+      return;
+    }
     const response = await fetch(
       '/api/commercial-documents/delivery-notes/' + encodeURIComponent(noteId),
       {
@@ -603,7 +608,7 @@ export default function DeliveryNoteWorkbench({
           expectedVersion: noteVersion,
           requestId: crypto.randomUUID(),
           receivedByName: receipt.receivedByName,
-          receivedAt: new Date(receipt.receivedAt).toISOString(),
+          receivedAt: receivedAt.toISOString(),
           receivedQuantity: receipt.receivedQuantity,
           differenceNote: receipt.differenceNote,
           evidenceSource: receipt.evidenceSource,
@@ -755,7 +760,14 @@ export default function DeliveryNoteWorkbench({
           </Card>
 
           <Card title="02 客户及收货信息">
-            <div className="relative">
+            <div className="relative"
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  setCustomerOpen(false);
+                  setCustomers([]);
+                  setCustomerError('');
+                }
+              }}>
               <Field label="客户名称" value={snapshot.customerName} required
                 disabled={readOnly}
                 placeholder="输入关键字搜索 CPC 客户，也可手动填写"
