@@ -35,6 +35,7 @@ import {
 
 type Action =
   | { readonly action: 'ACCEPT'; readonly reason: string }
+  | { readonly action: 'REVIEW_DOCUMENTS'; readonly reason: string }
   | { readonly action: 'RETURN_FOR_INFORMATION'; readonly reason: string }
   | { readonly action: 'REVIEW_CORRECTION'; readonly reason: string };
 
@@ -59,10 +60,9 @@ function OperatorActions({
   const legal = (order.workflow_status === 'SUBMITTED'
     ? ['ACCEPT', 'RETURN_FOR_INFORMATION']
     : order.workflow_status === 'WORKSHOP_REVIEW'
-      ? [
-          ...(hasCurrentResubmission(detail) ? ['REVIEW_CORRECTION'] : []),
-          'RETURN_FOR_INFORMATION',
-        ]
+      ? hasCurrentResubmission(detail)
+        ? ['REVIEW_CORRECTION', 'RETURN_FOR_INFORMATION']
+        : ['REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']
       : []) as Action['action'][];
   const [selected, setSelected] = useState<Action['action']>(
     legal[0] ?? 'RETURN_FOR_INFORMATION',
@@ -145,6 +145,8 @@ function OperatorActions({
               ? 'rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white'
               : 'rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800'}>
             {action === 'ACCEPT' ? '接单'
+              : action === 'REVIEW_DOCUMENTS'
+                ? '资料核对通过，进入物料验收'
               : action === 'RETURN_FOR_INFORMATION' ? '退回资料'
                 : '复核当前修订'}
           </button>
@@ -163,7 +165,7 @@ function OperatorActions({
       </button>
       {message && <p role="status" className="text-xs text-slate-800">{message}</p>}
       <p className="text-xs text-red-800">
-        canStart=false。接单、退回或复核不会直接进入生产。
+        canStart=false。接单、资料核对、退回或复核不会直接进入生产。
       </p>
     </section>
   );

@@ -484,6 +484,40 @@ assert.equal(isWosV1RpcResult(accept, {
   canStart: false,
 }), false);
 
+const reviewDocuments = parseWosV1AppRequest({
+  operation: 'OPERATOR_ACTION',
+  orderId,
+  expectedVersion: 3,
+  requestId,
+  action: 'REVIEW_DOCUMENTS',
+  reason: 'Synthetic operator accepts the current documents for material review.',
+});
+assert(reviewDocuments);
+assert.equal(wosV1OperationRoleAllowed(reviewDocuments, 'operator'), true);
+assert.equal(wosV1OperationRoleAllowed(reviewDocuments, 'admin'), true);
+assert.equal(wosV1OperationRoleAllowed(reviewDocuments, 'manager'), true);
+assert.equal(wosV1OperationRoleAllowed(reviewDocuments, 'sales'), false);
+assert.equal(isWosV1RpcResult(reviewDocuments, {
+  status: 'APPLIED',
+  orderId,
+  requestId,
+  expectedVersion: 3,
+  version: 4,
+  versionLabel: 'V1',
+  workflowStatus: 'WAITING_MATERIAL',
+  canStart: false,
+}), true);
+assert.equal(isWosV1RpcResult(reviewDocuments, {
+  status: 'APPLIED',
+  orderId,
+  requestId,
+  expectedVersion: 3,
+  version: 5,
+  versionLabel: 'V1',
+  workflowStatus: 'WAITING_MATERIAL',
+  canStart: false,
+}), false);
+
 const save = parseWosV1AppRequest({
   operation: 'SAVE_CORRECTION',
   orderId,
