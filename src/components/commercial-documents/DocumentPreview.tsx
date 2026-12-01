@@ -11,7 +11,7 @@ function safeDisplay(value: string, fallback = '—'): string {
   return value.trim() || fallback;
 }
 
-const printStyles = [
+export const commercialPrintStyles = [
   '@page { size: A4; margin: 13mm 12mm; }',
   '.commercial-print { font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif; }',
   '.commercial-print thead { display: table-header-group; }',
@@ -97,7 +97,7 @@ export default function DocumentPreview({ draft, selectedMethod, imageUrls = {} 
 
   return (
     <article id="commercial-print" className={`commercial-print${imageHeader ? " compact-quotation" : ""} bg-white text-gray-900 w-full max-w-[810px] mx-auto border border-gray-200 shadow-sm p-7 sm:p-10`}>
-      <style>{printStyles}</style>
+      <style>{commercialPrintStyles}</style>
       <header className="no-split">
         {imageHeader ? (
           <img
