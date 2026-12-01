@@ -28,7 +28,7 @@ jobs:
           pnpm exec tailwindcss -i src/app/globals.css -o output/quotation-qa/styles.css --minify
           pnpm exec tsx scripts/commercial-documents/pdf-fixtures.tsx
           npm install --prefix /tmp/quotation-browser playwright@1.56.1
-          /tmp/quotation-browser/node_modules/.bin/playwright install --with-deps chromium
+          /tmp/quotation-browser/node_modules/.bin/playwright install chromium
           sudo apt-get update -qq
           sudo apt-get install -y fonts-noto-cjk poppler-utils
           node scripts/commercial-documents/print-pdf.mjs
