@@ -226,6 +226,92 @@ try {
     results.push({ ...fixture, header, layout, pageCount });
     await page.close();
   }
+
+  // Regression: exercise the actual client-side React component while toggling
+  // the mode repeatedly. Static SSR PDF fixtures cannot detect stale 7-column
+  // table layout after switching back to the 5-column no-amounts view.
+  const togglePage = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
+  let togglePageError = null;
+  togglePage.on('pageerror', error => { togglePageError = error.message; });
+  await togglePage.goto('file://' + resolve('output/delivery-qa/delivery-amount-toggle.html'));
+  await togglePage.waitForSelector('table[data-delivery-amount-mode="without-amounts"]');
+  const toggleResults = [];
+  for (const width of [1280, 390, 360]) {
+    await togglePage.setViewportSize({ width, height: 1200 });
+    for (const [step, mode] of [
+      'without-amounts',
+      'with-amounts',
+      'without-amounts',
+      'with-amounts',
+      'without-amounts',
+    ].entries()) {
+      if (step > 0) await togglePage.locator('#qa-toggle-amounts').click();
+      await togglePage.waitForFunction(
+        expected => document.querySelector(
+          '#commercial-print table[data-delivery-amount-mode]',
+        )?.getAttribute('data-delivery-amount-mode') === expected,
+        mode,
+      );
+      const metrics = await togglePage.evaluate(() => {
+        const table = document.querySelector('#commercial-print .document-section table');
+        const title = table?.querySelector('thead tr:first-child th');
+        const product = table?.querySelector('thead tr:nth-child(2) th:nth-child(2)');
+        if (!table || !title || !product) throw new Error('Missing amount-toggle table');
+        return {
+          mode: table.getAttribute('data-delivery-amount-mode'),
+          cols: table.querySelectorAll('colgroup col').length,
+          headings: table.querySelectorAll('thead tr:nth-child(2) th').length,
+          titleSpan: title.colSpan,
+          titleWidth: title.getBoundingClientRect().width,
+          productWidth: product.getBoundingClientRect().width,
+          tableWidth: table.getBoundingClientRect().width,
+          parentWidth: table.parentElement.getBoundingClientRect().width,
+        };
+      });
+      const count = mode === 'with-amounts' ? 7 : 5;
+      if (togglePageError
+        || metrics.mode !== mode
+        || metrics.cols !== count
+        || metrics.headings !== count
+        || metrics.titleSpan !== count
+        || metrics.tableWidth < metrics.parentWidth * 0.98
+        || metrics.titleWidth < metrics.tableWidth * 0.97
+        || metrics.productWidth < metrics.tableWidth * (count === 5 ? 0.28 : 0.22)) {
+        throw new Error(
+          'Amount toggle breaks product table at ' + width + 'px, step '
+            + step + ': ' + JSON.stringify({ metrics, togglePageError }),
+        );
+      }
+      toggleResults.push({ viewport: width, step, ...metrics });
+      if ((step === 0 || step === 2) && width !== 390) {
+        await togglePage.screenshot({
+          path: 'output/delivery-qa/delivery-amount-toggle-' + width + '-' + step + '.png',
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await togglePage.emulateMedia({ media: 'print' });
+  await togglePage.pdf({
+    path: 'output/delivery-qa/delivery-amount-toggle-after-off.pdf',
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  const toggledPdfPageCount = Number(
+    execFileSync('pdfinfo', [
+      'output/delivery-qa/delivery-amount-toggle-after-off.pdf',
+    ], { encoding: 'utf8' }).match(/^Pages:\s+(\d+)$/m)?.[1],
+  );
+  if (toggledPdfPageCount !== 1) {
+    throw new Error('Amount-toggle off should print one A4 page');
+  }
+  results.push({
+    name: 'live-react-amount-toggle',
+    steps: toggleResults.length,
+    widths: [1280, 390, 360],
+    pdfPages: toggledPdfPageCount,
+  });
+  await togglePage.close();
 } finally {
   await browser.close();
 }

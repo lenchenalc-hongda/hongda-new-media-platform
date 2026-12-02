@@ -50,6 +50,9 @@ export default function DeliveryNotePreview({
   const total = deliveryTotalThousandths(snapshot);
   const quantitySummaries = deliveryQuantitySummaries(snapshot.items);
   const logistics = snapshot.logistics;
+  // Changing 7 amount columns to 5 quantity-only columns must recreate the
+  // table, otherwise Chromium may keep stale colgroup layout slots.
+  const tableMode = snapshot.showAmounts ? 'with-amounts' : 'without-amounts';
   const hasDeliveryDetails = Boolean(
     snapshot.deliveryAddress.trim()
     || logistics.packaging.trim()
@@ -102,7 +105,11 @@ export default function DeliveryNotePreview({
 
       <main className="document-body pt-5 space-y-5">
         <section className="document-section">
-          <table className="w-full table-fixed text-xs border-collapse">
+          <table
+            key={tableMode}
+            data-delivery-amount-mode={tableMode}
+            className="w-full table-fixed text-xs border-collapse"
+          >
             <colgroup>
               {snapshot.showAmounts
                 ? [5, 30, 12, 9, 11, 12, 21].map(width => (

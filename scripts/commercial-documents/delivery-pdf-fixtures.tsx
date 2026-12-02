@@ -1,4 +1,5 @@
 import React from 'react';
+import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import DeliveryNotePreview from '../../src/components/commercial-delivery-notes/DeliveryNotePreview';
@@ -89,3 +90,23 @@ for (const fixture of fixtures) {
     `<!doctype html><html lang="${fixture.language}"><meta charset="utf-8"><style>${css}</style><body><main><div class="commercial-root"><div class="commercial-workspace"><div class="commercial-preview-shell"><div class="commercial-preview-inner"><div class="commercial-preview-scroll">${html}</div></div></div></div></div></main></body></html>`,
   );
 }
+
+// The static PDF fixtures above only cover initial render. Bundle the actual
+// React component into a browser fixture to test 5-column <-> 7-column mode
+// transitions without relying on production credentials or private APIs.
+const localRequire = createRequire(import.meta.url);
+const { build } = createRequire(localRequire.resolve('tsx'))('esbuild');
+await build({
+  entryPoints: ['scripts/commercial-documents/delivery-amount-toggle-client.tsx'],
+  outfile: 'output/delivery-qa/delivery-amount-toggle-client.js',
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"' },
+  logLevel: 'error',
+});
+writeFileSync(
+  'output/delivery-qa/delivery-amount-toggle.html',
+  `<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="qa-delivery-root"></div><script src="./delivery-amount-toggle-client.js"></script></body></html>`,
+);
