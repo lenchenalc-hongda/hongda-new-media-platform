@@ -45,6 +45,32 @@ export function parseProductPayload(value: unknown): Record<string, unknown> | n
     && row.basePriceThousandths !== null
     && (!Number.isSafeInteger(row.basePriceThousandths)
       || Number(row.basePriceThousandths) < 0)) return null;
+  if (row.salesPriceEnabled !== undefined
+    && typeof row.salesPriceEnabled !== 'boolean') return null;
+  if (row.salesPrices !== undefined) {
+    if (!row.salesPrices || typeof row.salesPrices !== 'object'
+      || Array.isArray(row.salesPrices)) return null;
+    for (const [currency, price] of Object.entries(
+      row.salesPrices as Record<string, unknown>,
+    )) {
+      if (!['CNY','USD','EUR'].includes(currency)) return null;
+      if (price !== null && (!Number.isSafeInteger(price) || Number(price) < 0)) {
+        return null;
+      }
+    }
+  }
+  if (row.addons !== undefined) {
+    if (!Array.isArray(row.addons) || row.addons.length > 100) return null;
+    for (const addon of row.addons) {
+      if (!addon || typeof addon !== 'object' || Array.isArray(addon)) return null;
+      const parsed = addon as Record<string, unknown>;
+      if (typeof parsed.productId !== 'string'
+        || !UUID_PATTERN.test(parsed.productId)
+        || !['LINKED','INDEPENDENT'].includes(String(parsed.quantityMode))) {
+        return null;
+      }
+    }
+  }
   return row;
 }
 

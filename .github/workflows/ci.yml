@@ -201,6 +201,9 @@ jobs:
       - name: Commercial Supplier Production Baseline Replay PG17
         run: bash tests/sql/run-commercial-supplier-production-baseline-pg17.sh
 
+      - name: Commercial Standard Product Catalog PG17
+        run: bash tests/sql/run-commercial-standard-product-catalog-pg17.sh
+
       - name: Agent Control Reliability V2 failure-injection tests
         run: pnpm exec tsx tests/unit/agent-control-reliability-v2.test.ts
 

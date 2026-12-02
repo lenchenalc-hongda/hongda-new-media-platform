@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { unitPriceToTenThousandths } from '@/lib/commercial-documents/template';
 import {
   formatSupplierMoney,
   toThousandths,
@@ -41,6 +42,17 @@ type Product = {
   status: 'active' | 'inactive';
   version: number;
   last_purchase_price_thousandths?: number | null;
+  sales_price_enabled?: boolean;
+  standard_sales_price_cny_ten_thousandths?: number | null;
+  standard_sales_price_usd_ten_thousandths?: number | null;
+  standard_sales_price_eur_ten_thousandths?: number | null;
+  sales_price_version?: number;
+  salesPrices?: Record<'CNY' | 'USD' | 'EUR', number | null>;
+  addons?: Array<{
+    addon_product_id: string;
+    quantity_mode: 'LINKED' | 'INDEPENDENT';
+    sort_order: number;
+  }>;
 };
 
 type PriceHistory = {
@@ -52,6 +64,19 @@ type PriceHistory = {
   changed_by_profile_id: string;
   change_note: string;
   created_at: string;
+};
+
+type SalesPriceHistory = {
+  id: string;
+  product_id: string;
+  currency: 'CNY' | 'USD' | 'EUR';
+  old_price_ten_thousandths: number | null;
+  new_price_ten_thousandths: number | null;
+  old_sales_price_enabled: boolean;
+  new_sales_price_enabled: boolean;
+  sales_price_version: number;
+  effective_at: string;
+  change_note: string;
 };
 
 type OrderSummary = {
@@ -83,16 +108,42 @@ const emptySupplier = {
 
 const emptyProduct = {
   name: '',
-  category: '热转印花膜',
+  category: '',
   specModel: '',
   materialProcess: '',
-  unit: '卷',
+  unit: '',
   imagePath: '',
   priceType: 'NEGOTIATED',
   basePrice: '',
+  salesPriceEnabled: false,
+  salesPrices: {
+    CNY: '',
+    USD: '',
+    EUR: '',
+  } as Record<'CNY' | 'USD' | 'EUR', string>,
+  addons: [] as Array<{
+    productId: string;
+    quantityMode: 'LINKED' | 'INDEPENDENT';
+  }>,
   notes: '',
   status: 'active',
 };
+
+function priceTenThousandthsToInput(value: number | null | undefined) {
+  if (value === null || value === undefined) return '';
+  return (value / 10000).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function salesPriceSummaries(product: Product) {
+  const prices = product.salesPrices ?? {
+    CNY: product.standard_sales_price_cny_ten_thousandths ?? null,
+    USD: product.standard_sales_price_usd_ten_thousandths ?? null,
+    EUR: product.standard_sales_price_eur_ten_thousandths ?? null,
+  };
+  return (['CNY','USD','EUR'] as const)
+    .filter(currency => prices[currency] !== null && prices[currency] !== undefined)
+    .map(currency => currency + ' ' + priceTenThousandthsToInput(prices[currency]));
+}
 
 function Field({
   label,
@@ -150,6 +201,7 @@ export default function SupplierManagementWorkbench({
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [priceHistory, setPriceHistory] = useState<PriceHistory[]>([]);
+  const [salesPriceHistory, setSalesPriceHistory] = useState<SalesPriceHistory[]>([]);
   const [supplierForm, setSupplierForm] = useState({ ...emptySupplier });
   const [productForm, setProductForm] = useState({ ...emptyProduct });
   const [editingProductId, setEditingProductId] = useState('');
@@ -242,6 +294,14 @@ export default function SupplierManagementWorkbench({
       imagePath: productForm.imagePath.trim(),
       priceType: productForm.priceType,
       basePriceThousandths: basePrice === null ? null : Number(basePrice),
+      salesPriceEnabled: productForm.salesPriceEnabled,
+      salesPrices: Object.fromEntries(
+        (['CNY','USD','EUR'] as const).map(currency => {
+          const raw = productForm.salesPrices[currency].trim();
+          return [currency, raw ? unitPriceToTenThousandths(raw) : null];
+        }),
+      ),
+      addons: productForm.addons,
       notes: productForm.notes.trim(),
       status: productForm.status,
     };
@@ -263,6 +323,7 @@ export default function SupplierManagementWorkbench({
       setProducts(json.products ?? []);
       setOrders(json.orders ?? []);
       setPriceHistory(json.priceHistory ?? []);
+      setSalesPriceHistory(json.salesPriceHistory ?? []);
       setSupplierForm({
         companyName: supplier.company_name,
         category: supplier.category,
@@ -290,6 +351,7 @@ export default function SupplierManagementWorkbench({
     setProducts([]);
     setOrders([]);
     setPriceHistory([]);
+    setSalesPriceHistory([]);
     setSupplierForm({ ...emptySupplier });
     setEditingProductId('');
     setProductForm({ ...emptyProduct });
@@ -360,6 +422,22 @@ export default function SupplierManagementWorkbench({
       basePrice: product.base_price_thousandths === null
         ? ''
         : (product.base_price_thousandths / 1000).toFixed(3).replace(/0+$/, '').replace(/\.$/, ''),
+      salesPriceEnabled: product.sales_price_enabled === true,
+      salesPrices: {
+        CNY: priceTenThousandthsToInput(
+          product.salesPrices?.CNY ?? product.standard_sales_price_cny_ten_thousandths,
+        ),
+        USD: priceTenThousandthsToInput(
+          product.salesPrices?.USD ?? product.standard_sales_price_usd_ten_thousandths,
+        ),
+        EUR: priceTenThousandthsToInput(
+          product.salesPrices?.EUR ?? product.standard_sales_price_eur_ten_thousandths,
+        ),
+      },
+      addons: (product.addons ?? []).map(addon => ({
+        productId: addon.addon_product_id,
+        quantityMode: addon.quantity_mode,
+      })),
       notes: product.notes,
       status: product.status,
     });
@@ -371,22 +449,43 @@ export default function SupplierManagementWorkbench({
     if (!selected || !canManage || busy) return;
     const validation: string[] = [];
     if (!productForm.name.trim()) validation.push('请填写产品名称');
-    if (!productForm.unit.trim()) validation.push('请填写产品单位');
     if (productForm.priceType === 'FIXED' && toThousandths(productForm.basePrice) === null) {
       validation.push('固定价格产品必须填写有效基准价');
+    }
+    for (const currency of ['CNY','USD','EUR'] as const) {
+      const raw = productForm.salesPrices[currency].trim();
+      if (raw && unitPriceToTenThousandths(raw) === null) {
+        validation.push(currency + ' 标准销售价格式无效（最多4位小数）');
+      }
     }
     if (validation.length > 0) {
       setErrors(validation);
       return;
     }
     const current = products.find(row => row.id === editingProductId);
-    let changeNote = '';
-    if (current
-      && current.price_type === 'FIXED'
-      && current.base_price_thousandths !== productPayload().basePriceThousandths) {
-      const entered = window.prompt('固定基准价发生变化，请填写价格变更说明');
+    const nextProduct = productPayload();
+    let changeNote = !current && productForm.salesPriceEnabled
+      ? '创建标准销售价'
+      : '';
+    const currentSalesPrices = current?.salesPrices ?? {
+      CNY: current?.standard_sales_price_cny_ten_thousandths ?? null,
+      USD: current?.standard_sales_price_usd_ten_thousandths ?? null,
+      EUR: current?.standard_sales_price_eur_ten_thousandths ?? null,
+    };
+    const salesPricesChanged = !!current && (
+      current.sales_price_enabled !== nextProduct.salesPriceEnabled
+      || (['CNY','USD','EUR'] as const).some(currency =>
+        (currentSalesPrices[currency] ?? null)
+          !== (nextProduct.salesPrices as Record<string, unknown>)[currency])
+    );
+    if (current && (
+      (current.price_type === 'FIXED'
+        && current.base_price_thousandths !== nextProduct.basePriceThousandths)
+      || salesPricesChanged
+    )) {
+      const entered = window.prompt('采购基准价或标准销售价发生变化，请填写价格变更说明');
       if (!entered || entered.trim().length < 2) {
-        setMessage('修改固定基准价必须填写价格变更说明');
+        setMessage('修改采购基准价或标准销售价必须填写价格变更说明');
         return;
       }
       changeNote = entered.trim();
@@ -403,7 +502,7 @@ export default function SupplierManagementWorkbench({
           body: JSON.stringify({
             requestId: crypto.randomUUID(),
             expectedVersion: current?.version ?? 0,
-            product: productPayload(),
+            product: nextProduct,
             changeNote,
           }),
         },
@@ -630,6 +729,16 @@ export default function SupplierManagementWorkbench({
                               ? '暂无'
                               : '¥ ' + formatSupplierMoney(product.last_purchase_price_thousandths)}
                           </p>
+                          <p className="mt-1 text-xs text-emerald-800">
+                            标准销售价：{salesPriceSummaries(product).join(' · ') || '未设置'}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            可选附加项：{product.addons?.length
+                              ? product.addons.map(addon =>
+                                products.find(row => row.id === addon.addon_product_id)?.name
+                                  ?? '未知产品').join('、')
+                              : '无'}
+                          </p>
                         </div>
                         <div className="flex flex-col items-end gap-2">
                           {product.image_path && imageUrls[product.image_path] && (
@@ -645,6 +754,19 @@ export default function SupplierManagementWorkbench({
                           <p key={row.id}>
                             调价：{row.old_price_thousandths === null ? '初始' : '¥' + formatSupplierMoney(row.old_price_thousandths)}
                             {' → '}¥{formatSupplierMoney(row.new_price_thousandths)}
+                            {' · '}{dateTime(row.effective_at)} · {row.change_note}
+                          </p>
+                        ))}
+                        {salesPriceHistory.filter(row => row.product_id === product.id).slice(0, 2).map(row => (
+                          <p key={row.id}>
+                            销售价 {row.currency}：
+                            {row.old_price_ten_thousandths === null
+                              ? '未设置'
+                              : priceTenThousandthsToInput(row.old_price_ten_thousandths)}
+                            {' → '}
+                            {row.new_price_ten_thousandths === null
+                              ? '未设置'
+                              : priceTenThousandthsToInput(row.new_price_ten_thousandths)}
                             {' · '}{dateTime(row.effective_at)} · {row.change_note}
                           </p>
                         ))}
@@ -664,19 +786,21 @@ export default function SupplierManagementWorkbench({
                     <Field label="产品名称" required value={productForm.name}
                       onChange={value => setProductForm(prev => ({ ...prev, name: value }))} />
                     <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-slate-600">产品分类</span>
-                      <select value={productForm.category}
+                      <span className="mb-1 block text-xs font-medium text-slate-600">产品分类（可自由填写）</span>
+                      <input list="supplier-product-categories" value={productForm.category}
                         onChange={event => setProductForm(prev => ({ ...prev, category: event.target.value }))}
-                        className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
-                        {PRODUCT_CATEGORIES.map(value => <option key={value}>{value}</option>)}
-                      </select>
+                        placeholder="如：机器设备、版费、特殊工艺"
+                        className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm" />
+                      <datalist id="supplier-product-categories">
+                        {PRODUCT_CATEGORIES.map(value => <option key={value} value={value} />)}
+                      </datalist>
                     </label>
                     <Field label="规格 / 型号" value={productForm.specModel}
                       onChange={value => setProductForm(prev => ({ ...prev, specModel: value }))} />
                     <Field label="材质 / 工艺" value={productForm.materialProcess}
                       onChange={value => setProductForm(prev => ({ ...prev, materialProcess: value }))} />
                     <div className="grid grid-cols-2 gap-2">
-                      <Field label="单位" required value={productForm.unit}
+                      <Field label="单位（可留空，可自由填写）" value={productForm.unit}
                         onChange={value => setProductForm(prev => ({ ...prev, unit: value }))} />
                       <label className="block">
                         <span className="mb-1 block text-xs font-medium text-slate-600">状态</span>
@@ -705,6 +829,81 @@ export default function SupplierManagementWorkbench({
                       <Field label="基准价格（元）" required type="number" value={productForm.basePrice}
                         onChange={value => setProductForm(prev => ({ ...prev, basePrice: value }))} />
                     )}
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-emerald-950">
+                        <input type="checkbox" checked={productForm.salesPriceEnabled}
+                          onChange={event => setProductForm(prev => ({
+                            ...prev,
+                            salesPriceEnabled: event.target.checked,
+                          }))} />
+                        启用对外标准销售报价
+                      </label>
+                      <p className="text-[11px] text-emerald-900">
+                        采购价不会自动带入客户报价。三种币种独立维护，不做汇率换算。
+                      </p>
+                      {(['CNY','USD','EUR'] as const).map(currency => (
+                        <Field key={currency} label={currency + ' 标准销售单价（最多4位小数）'}
+                          value={productForm.salesPrices[currency]}
+                          onChange={value => setProductForm(prev => ({
+                            ...prev,
+                            salesPrices: { ...prev.salesPrices, [currency]: value },
+                          }))} />
+                      ))}
+                    </div>
+                    <div className="rounded-md border border-slate-200 bg-white p-3 space-y-2">
+                      <p className="text-xs font-semibold text-slate-800">可选附加产品 / 收费项目</p>
+                      <p className="text-[11px] text-slate-500">
+                        仅建立单层关系；附加项价格独立。勾选后可设置随主产品数量联动或独立数量。
+                      </p>
+                      <div className="max-h-52 space-y-1 overflow-auto">
+                        {products
+                          .filter(product =>
+                            product.id !== editingProductId && product.status === 'active')
+                          .map(addon => {
+                            const selectedAddon = productForm.addons.find(
+                              row => row.productId === addon.id,
+                            );
+                            return (
+                              <div key={addon.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-100 px-2 py-1.5">
+                                <label className="flex min-w-0 items-center gap-2 text-xs text-slate-700">
+                                  <input type="checkbox" checked={!!selectedAddon}
+                                    onChange={event => setProductForm(prev => ({
+                                      ...prev,
+                                      addons: event.target.checked
+                                        ? [...prev.addons, {
+                                          productId: addon.id,
+                                          quantityMode: 'LINKED' as const,
+                                        }]
+                                        : prev.addons.filter(row => row.productId !== addon.id),
+                                    }))} />
+                                  <span className="truncate">{addon.name} · {addon.product_no}</span>
+                                </label>
+                                {selectedAddon && (
+                                  <select value={selectedAddon.quantityMode}
+                                    onChange={event => setProductForm(prev => ({
+                                      ...prev,
+                                      addons: prev.addons.map(row => row.productId === addon.id
+                                        ? {
+                                          ...row,
+                                          quantityMode: event.target.value as
+                                            'LINKED' | 'INDEPENDENT',
+                                        }
+                                        : row),
+                                    }))}
+                                    className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">
+                                    <option value="LINKED">随主产品数量</option>
+                                    <option value="INDEPENDENT">独立数量</option>
+                                  </select>
+                                )}
+                              </div>
+                            );
+                          })}
+                        {products.every(product => product.id === editingProductId) && (
+                          <p className="text-xs text-slate-500">请先新增其他产品，再配置附加项。</p>
+                        )}
+                      </div>
+                    </div>
                     <Field label="备注" value={productForm.notes} multiline maxLength={3000}
                       onChange={value => setProductForm(prev => ({ ...prev, notes: value }))} />
                     <div className="flex flex-wrap items-center gap-2">

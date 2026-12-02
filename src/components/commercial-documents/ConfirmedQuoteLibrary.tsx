@@ -49,6 +49,7 @@ export default function ConfirmedQuoteLibrary({profileId}:{profileId:string}) {
      <td className="p-3">V{row.latest_version}<div className="text-xs text-gray-500">{new Date(row.confirmed_at||row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</div></td>
      <td className="p-3 flex flex-wrap gap-2">
       <button className="btn-secondary btn-sm" onClick={()=>void detail(row.id)}>历史与详情</button>
+      <button className="btn-secondary btn-sm" onClick={()=>router.push('/commercial-documents?confirmedId='+encodeURIComponent(row.id)+'&copy=1')}>复制为新报价</button>
       {row.owner_profile_id===profileId&&<button className="btn-secondary btn-sm" onClick={()=>router.push('/commercial-documents?confirmedId='+encodeURIComponent(row.id))}>编辑修改</button>}
      </td></tr>)}</tbody></table>
     {rows.length===0&&!loading&&<p className="text-center p-8 text-gray-500">暂无已确认报价</p>}

@@ -107,6 +107,30 @@ export interface DocumentItem {
   note: string;
   /** Optional private image object reference. Never store a signed URL or image bytes. */
   photoPath?: string;
+  /** Internal provenance and immutable sales-price snapshot. Never printed to customers. */
+  sourceSupplierId?: string;
+  sourceSupplierProductId?: string;
+  sourceSalesPriceVersion?: number;
+  sourceSalesCurrency?: 'CNY' | 'USD' | 'EUR';
+  sourceStandardUnitPrice?: string;
+  sourcePriceAdjusted?: boolean;
+  sourceAddons?: DocumentItemAddonSnapshot[];
+  sourceParentItemId?: string;
+  sourceQuantityMode?: 'LINKED' | 'INDEPENDENT';
+}
+
+export interface DocumentItemAddonSnapshot {
+  supplierProductId: string;
+  productNo?: string;
+  name: string;
+  specification?: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  salesPriceVersion: number;
+  salesPriceCurrency: 'CNY' | 'USD' | 'EUR';
+  quantityMode?: 'LINKED' | 'INDEPENDENT';
+  priceAdjusted: boolean;
 }
 
 export interface DocumentSection {
@@ -389,7 +413,36 @@ export function isDraftShape(value: unknown): value is CommercialDocumentDraft {
         && ['amount', 'catalog'].includes(i?.mode)
         && ['name', 'specification', 'quantity', 'unit', 'unitPrice', 'note']
           .every(k => typeof (i as unknown as Record<string, unknown>)[k] === 'string')
-        && (i.photoPath === undefined || i.photoPath === '' || isQuotationImagePath(i.photoPath))))
+        && (i.photoPath === undefined || i.photoPath === '' || isQuotationImagePath(i.photoPath))
+        && (i.sourceSupplierId === undefined || typeof i.sourceSupplierId === 'string')
+        && (i.sourceSupplierProductId === undefined
+          || typeof i.sourceSupplierProductId === 'string')
+        && (i.sourceSalesPriceVersion === undefined
+          || Number.isSafeInteger(i.sourceSalesPriceVersion)
+            && i.sourceSalesPriceVersion >= 0)
+        && (i.sourceSalesCurrency === undefined
+          || ['CNY','USD','EUR'].includes(i.sourceSalesCurrency))
+        && (i.sourceStandardUnitPrice === undefined
+          || typeof i.sourceStandardUnitPrice === 'string')
+        && (i.sourcePriceAdjusted === undefined || typeof i.sourcePriceAdjusted === 'boolean')
+        && (i.sourceParentItemId === undefined || typeof i.sourceParentItemId === 'string')
+        && (i.sourceQuantityMode === undefined
+          || i.sourceQuantityMode === 'LINKED'
+          || i.sourceQuantityMode === 'INDEPENDENT')
+        && (i.sourceAddons === undefined || (
+          Array.isArray(i.sourceAddons)
+          && i.sourceAddons.length <= 100
+          && i.sourceAddons.every(addon =>
+            typeof addon?.supplierProductId === 'string'
+            && typeof addon?.name === 'string'
+            && typeof addon?.unit === 'string'
+            && typeof addon?.quantity === 'string'
+            && typeof addon?.unitPrice === 'string'
+            && Number.isSafeInteger(addon?.salesPriceVersion)
+            && typeof addon?.salesPriceCurrency === 'string'
+            && ['CNY','USD','EUR'].includes(addon.salesPriceCurrency)
+            && typeof addon?.priceAdjusted === 'boolean')
+        ))))
   );
 }
 

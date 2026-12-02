@@ -4,12 +4,17 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const require = createRequire('/tmp/quotation-browser/package.json');
 const { chromium } = require('playwright');
-const browser = await chromium.launch({ headless: true });
+const executablePath = process.env.QUOTATION_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+});
 const results = [];
 try {
   for (const name of [
     'short', 'medium', 'long', 'all_types', 'qr_pair', 'three_decimal',
-    'en-short', 'en-medium', 'en-long', 'en-all_types', 'en-qr_pair', 'en-three_decimal',
+    'standard_blank_unit', 'en-short', 'en-medium', 'en-long', 'en-all_types',
+    'en-qr_pair', 'en-three_decimal', 'en-standard_blank_unit',
   ]) {
     const english = name.startsWith('en-');
     const baseName = name.replace(/^en-/, '');
@@ -20,7 +25,8 @@ try {
     if (image.width !== (english ? 2048 : 2047) || image.height !== (english ? 464 : 515)) throw new Error('Header did not decode');
     await page.screenshot({ path: `output/quotation-qa/${name}-preview.png`, fullPage: true });
     const noticeTitles = await page.locator('.document-product-note strong').allTextContents();
-    const expectedTypes = baseName === 'short' || baseName === 'qr_pair' || baseName === 'three_decimal'
+    const expectedTypes = baseName === 'short' || baseName === 'qr_pair'
+      || baseName === 'three_decimal' || baseName === 'standard_blank_unit'
       ? 1 : baseName === 'all_types' ? 5 : 3;
     if (noticeTitles.length !== expectedTypes) {
       throw new Error('Unexpected product notice count: ' + JSON.stringify({ name, noticeTitles, expectedTypes }));
@@ -124,6 +130,25 @@ try {
         throw new Error('Bilingual third-decimal preview lost precision: ' + JSON.stringify({ name, ...decimalDisplay }));
       }
     }
+    if (baseName === 'standard_blank_unit') {
+      const blankUnitDisplay = await page.evaluate(() => {
+        const cells = Array.from(document.querySelectorAll('#commercial-print tbody tr:first-child td'))
+          .map(cell => cell.textContent?.trim() ?? '');
+        return {
+          quantity: cells[2] ?? '',
+          unitPrice: cells[3] ?? '',
+          pageText: document.querySelector('#commercial-print')?.textContent ?? '',
+        };
+      });
+      if (blankUnitDisplay.quantity !== '10'
+          || blankUnitDisplay.unitPrice !== '100'
+          || blankUnitDisplay.pageText.includes('undefined')
+          || blankUnitDisplay.pageText.includes('null')
+          || blankUnitDisplay.pageText.includes('100 /')) {
+        throw new Error('Blank standard-product unit rendered incorrectly: '
+          + JSON.stringify({ name, ...blankUnitDisplay }));
+      }
+    }
     const pdfFile = `output/quotation-qa/${name}.pdf`;
     await page.pdf({ path: pdfFile, preferCSSPageSize: true, printBackground: true, displayHeaderFooter: false });
     if (baseName === 'three_decimal') {
@@ -132,6 +157,13 @@ try {
         if (!pdfText.includes(exactNumber)) {
           throw new Error('Bilingual Chromium PDF text lost third decimal ' + exactNumber + ' in ' + name);
         }
+      }
+    }
+    if (baseName === 'standard_blank_unit') {
+      const pdfText = execFileSync('pdftotext', ['-layout', pdfFile, '-'], { encoding: 'utf8' });
+      if (!pdfText.includes('10') || !pdfText.includes('100')
+          || pdfText.includes('100 /') || /undefined|null/.test(pdfText)) {
+        throw new Error('Blank standard-product unit broke PDF spacing in ' + name);
       }
     }
     results.push({ name, image, totalLayout, noticeTitles });
