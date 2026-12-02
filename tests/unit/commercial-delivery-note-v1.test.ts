@@ -173,6 +173,13 @@ for (const removedMarker of [
   'min-h-[34mm]',
 ]) assert(!preview.includes(removedMarker), 'obsolete delivery preview content remains: ' + removedMarker);
 
+assert(
+  preview.includes('key={tableMode}')
+    && preview.includes('data-delivery-amount-mode={tableMode}')
+    && preview.includes("const tableMode = snapshot.showAmounts ? 'with-amounts' : 'without-amounts';"),
+  'delivery product table must remount when switching between 7 and 5 columns',
+);
+
 console.log('commercial-delivery-note-v1.test.ts: PASS');
 console.log('DELIVERY_NOTE_AMOUNT_AND_UNIT_MATH=PASS');
 console.log('DELIVERY_NOTE_CPC_AND_CLOUD_FLOW=PASS');
