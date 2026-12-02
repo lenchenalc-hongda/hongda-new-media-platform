@@ -55,6 +55,15 @@ snapshot.items[0].unitPrice = '';
 assert.equal(deliveryTotalThousandths(snapshot), null);
 assert.deepEqual(validateDeliveryNote(snapshot), []);
 
+snapshot.logistics.method = 'pickup';
+snapshot.logistics.carrier = 'legacy carrier';
+snapshot.logistics.trackingNo = 'legacy tracking';
+assert.deepEqual(
+  validateDeliveryNote(snapshot),
+  [],
+  'hidden legacy logistics values must not block editing or issuing',
+);
+
 snapshot.customerName = '';
 snapshot.deliveryAddress = '';
 snapshot.items[0].quantity = '-1';
@@ -99,7 +108,6 @@ for (const marker of [
 for (const marker of [
   'CPC 客户',
   '客户订单编号',
-  '关联报价编号',
   '显示单价及金额',
   '保存云端草稿',
   '确认开具送货单',
@@ -110,7 +118,23 @@ for (const marker of [
   'Escape',
   '请填写正确的实际签收时间',
   'deliveryPhotoPath',
+  '送货信息',
+  '包装方式',
+  '箱/件数',
+  '历史版本',
 ]) assert(workbench.includes(marker), 'delivery workbench missing ' + marker);
+
+for (const hiddenField of [
+  '关联报价编号',
+  '收货联系人',
+  '物流公司',
+  '物流单号',
+  '车牌号',
+  '送货人 / 司机',
+  '预计到货日期',
+  '特殊要求',
+  '补充说明',
+]) assert(!workbench.includes(hiddenField), 'obsolete delivery form field remains: ' + hiddenField);
 
 for (const marker of [
   'hongda-quotation-header-zh.png',
@@ -123,9 +147,34 @@ for (const marker of [
   '送货单',
   'DELIVERY NOTE',
   '签收确认',
+  'commercial-delivery-logistics',
+  "label('送货信息', 'DELIVERY DETAILS')",
+  "label('包装方式', 'Packaging')",
+  "label('箱/件数', 'Packages')",
+  'data-delivery-field',
 ]) assert(preview.includes(marker), 'delivery preview missing ' + marker);
+
+for (const removedMarker of [
+  "label('客户', 'Customer')",
+  "label('联系人', 'Contact Person')",
+  "label('报价单号', 'Quotation No.')",
+  '送货及物流信息',
+  "label('送货方式', 'Delivery Method')",
+  "label('物流公司', 'Carrier')",
+  "label('物流单号', 'Tracking No.')",
+  "label('车牌号', 'Vehicle No.')",
+  "label('送货人 / 司机', 'Delivered By')",
+  "label('预计到货日期', 'Expected Arrival')",
+  "label('特殊要求', 'Special Requirements')",
+  "label('备注', 'Remarks')",
+  '________________',
+  'commercial-delivery-signoff-column',
+  'border-t border-gray-400',
+  'min-h-[34mm]',
+]) assert(!preview.includes(removedMarker), 'obsolete delivery preview content remains: ' + removedMarker);
 
 console.log('commercial-delivery-note-v1.test.ts: PASS');
 console.log('DELIVERY_NOTE_AMOUNT_AND_UNIT_MATH=PASS');
 console.log('DELIVERY_NOTE_CPC_AND_CLOUD_FLOW=PASS');
 console.log('DELIVERY_NOTE_QUOTATION_VISUAL_REUSE=PASS');
+console.log('DELIVERY_NOTE_SIMPLIFIED_LAYOUT=PASS');

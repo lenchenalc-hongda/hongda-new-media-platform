@@ -27,18 +27,26 @@ jobs:
       - run: pnpm exec tsx tests/unit/commercial-document-template.test.ts
       - run: pnpm typecheck
       - run: |
-          mkdir -p output/quotation-qa
+          mkdir -p output/quotation-qa output/delivery-qa
           pnpm exec tailwindcss -i src/app/globals.css -o output/quotation-qa/styles.css --minify
+          pnpm exec tailwindcss -i src/app/globals.css -o output/delivery-qa/styles.css --minify
           pnpm exec tsx scripts/commercial-documents/pdf-fixtures.tsx
+          pnpm exec tsx scripts/commercial-documents/delivery-pdf-fixtures.tsx
           npm install --prefix /tmp/quotation-browser playwright@1.65.1
           /tmp/quotation-browser/node_modules/.bin/playwright install --with-deps chromium
           sudo apt-get update -qq
           sudo apt-get install -y fonts-noto-cjk poppler-utils
           node scripts/commercial-documents/print-pdf.mjs
+          node scripts/commercial-documents/delivery-print-pdf.mjs
           for name in short medium long; do
             pdfinfo "output/quotation-qa/$name.pdf" > "output/quotation-qa/$name-info.txt"
             pdftoppm -scale-to 1600 -png "output/quotation-qa/$name.pdf" "output/quotation-qa/$name-page"
             pdftotext -layout "output/quotation-qa/$name.pdf" "output/quotation-qa/$name.txt"
+          done
+          for name in delivery-zh delivery-en delivery-zh-amounts delivery-zh-history; do
+            pdfinfo "output/delivery-qa/$name.pdf" > "output/delivery-qa/$name-info.txt"
+            pdftoppm -scale-to 1600 -png "output/delivery-qa/$name.pdf" "output/delivery-qa/$name-page"
+            pdftotext -layout "output/delivery-qa/$name.pdf" "output/delivery-qa/$name.txt"
           done
           test "$(pdfinfo output/quotation-qa/short.pdf | awk '/Pages:/ {print $2}')" = 1
           test "$(pdfinfo output/quotation-qa/long.pdf | awk '/Pages:/ {print $2}')" -gt 1
@@ -65,5 +73,7 @@ jobs:
         if: always()
         with:
           name: quotation-pdf-qa
-          path: output/quotation-qa/
+          path: |
+            output/quotation-qa/
+            output/delivery-qa/
           retention-days: 14
