@@ -313,10 +313,14 @@ try {
     const expectedCopyLabel = fixture.language === 'en'
       ? 'CUSTOMER COPY / COMPANY COPY'
       : '客户联 / 公司留存联';
-    const hasHistoricalVersion = fixture.name === 'delivery-zh-history';
-    if (layout.footerLabels.length !== (hasHistoricalVersion ? 2 : 1)
+    const expectedVersionLabel = fixture.name === 'delivery-zh-history'
+      ? '版本 V2'
+      : fixture.name === 'delivery-zh-legacy'
+        ? '版本 V1'
+        : null;
+    if (layout.footerLabels.length !== (expectedVersionLabel ? 2 : 1)
       || layout.footerLabels.at(-1) !== expectedCopyLabel
-      || (hasHistoricalVersion && layout.footerLabels[0] !== '版本 V2')
+      || (expectedVersionLabel && layout.footerLabels[0] !== expectedVersionLabel)
       || layout.footerLabels.some(value =>
         /草稿预览|未正式开具|DRAFT PREVIEW|NOT ISSUED/i.test(value))) {
       throw new Error('Draft footer or copy alignment incorrect in '
