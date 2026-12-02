@@ -11,3 +11,7 @@ export function supplierOrdersEnabled(): boolean {
       process.env.SUPPLIER_ORDERS_PRODUCTION_APPROVED !== 'true') return false;
   return true;
 }
+
+export function supplierManagementEnabled(): boolean {
+  return supplierOrdersEnabled();
+}

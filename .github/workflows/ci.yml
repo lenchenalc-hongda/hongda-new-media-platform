@@ -195,6 +195,12 @@ jobs:
       - name: Workshop Order System full contract suite
         run: pnpm exec tsx tests/unit/workshop-order-suite.test.ts
 
+      - name: Commercial Supplier Management PG17
+        run: bash tests/sql/run-commercial-supplier-management-pg17.sh
+
+      - name: Commercial Supplier Production Baseline Replay PG17
+        run: bash tests/sql/run-commercial-supplier-production-baseline-pg17.sh
+
       - name: Agent Control Reliability V2 failure-injection tests
         run: pnpm exec tsx tests/unit/agent-control-reliability-v2.test.ts
 

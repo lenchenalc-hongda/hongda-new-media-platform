@@ -178,7 +178,8 @@ export const PORTAL_GROUPS: PortalGroup[] = [
     items: [
       { label: '报价 / 合同模板', path: '/commercial-documents', icon: '📄', matchExact: true },
       { label: '送货单', path: '/commercial-documents/delivery-notes', icon: '🚚' },
-      { label: '供应商布产单', path: '/commercial-documents/production-orders', icon: '🏭' },
+      { label: '外协布产单', path: '/commercial-documents/production-orders', icon: '🏭' },
+      { label: '供应商管理', path: '/commercial-documents/suppliers', icon: '🏢' },
       { label: '月度对账单', path: '/commercial-documents/statement', icon: '🧾' },
       { label: '云端草稿箱', path: '/commercial-documents/drafts', icon: '📁' },
       { label: '已保存报价', path: '/commercial-documents/confirmed', icon: '✅' },
@@ -250,10 +251,19 @@ export function getVisiblePortalGroups({
     // The supplier orders are code-integrated before Production schema approval;
     // do not expose an action that cannot save safely in the live system.
     if (group.id === 'commercial') {
-      return { ...group, items: group.items.filter(item =>
-        item.path !== '/commercial-documents/production-orders'
-        || process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'
-      ) };
+      return {
+        ...group,
+        items: group.items.filter(item => {
+          if (item.path === '/commercial-documents/production-orders') {
+            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true';
+          }
+          if (item.path === '/commercial-documents/suppliers') {
+            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'
+              && ['admin','manager'].includes(currentRole || '');
+          }
+          return true;
+        }),
+      };
     }
     if (group.id !== 'sales') return group;
 
