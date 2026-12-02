@@ -102,6 +102,10 @@ assert(editor.includes('本次成交单价'));
 assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
 assert(editor.includes('一键保存并打印'));
+assert(editor.includes('attachSupplierPrintDocument'),
+  'Printing must detach the A4 document from scroll and sticky layout ancestors');
+assert(editor.includes('body > *:not(#supplier-print)'),
+  'Print CSS must render only the detached supplier document');
 assert(management.includes('供应商常用产品与价格库'));
 assert(management.includes('修改固定基准价必须填写价格变更说明'));
 assert(supplierApi.includes("rpc('commercial_supplier_save_supplier'"));

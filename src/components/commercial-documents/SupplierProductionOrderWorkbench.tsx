@@ -254,6 +254,22 @@ async function waitForSupplierPrintReady() {
       window.requestAnimationFrame(() => resolve())));
 }
 
+function attachSupplierPrintDocument(): () => void {
+  const printRoot = document.getElementById('supplier-print');
+  if (!printRoot?.parentNode) {
+    throw new Error('supplier print root is unavailable');
+  }
+  const placeholder = document.createComment('supplier-print-placeholder');
+  printRoot.parentNode.replaceChild(placeholder, printRoot);
+  document.body.appendChild(printRoot);
+  let restored = false;
+  return () => {
+    if (restored) return;
+    restored = true;
+    placeholder.parentNode?.replaceChild(printRoot, placeholder);
+  };
+}
+
 export default function SupplierProductionOrderWorkbench({
   userName,
   userRole,
@@ -715,7 +731,12 @@ export default function SupplierProductionOrderWorkbench({
       }
       setMessage('正在准备打印最新正式布产单…');
       await waitForSupplierPrintReady();
-      window.print();
+      const restorePrintDocument = attachSupplierPrintDocument();
+      try {
+        window.print();
+      } finally {
+        restorePrintDocument();
+      }
       setMessage('打印窗口已打开；如未显示可再次点击，不会重复开具');
     } catch {
       setMessage('单据已保存，但打印窗口操作失败；可再次点击打印');
@@ -1455,10 +1476,21 @@ export default function SupplierProductionOrderWorkbench({
 
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
-          body * { visibility: hidden !important; }
-          #supplier-print, #supplier-print * { visibility: visible !important; }
-          #supplier-print { position: absolute; left: 0; top: 0; width: 100%; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
-          #supplier-print tr, #supplier-print footer { break-inside: avoid; }
+          html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+          body > *:not(#supplier-print) { display: none !important; }
+          #supplier-print {
+            position: static !important;
+            display: block !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+            border: 0 !important;
+            box-shadow: none !important;
+          }
+          #supplier-print thead { display: table-header-group; }
+          #supplier-print tr, #supplier-print footer { break-inside: avoid; page-break-inside: avoid; }
           @page { size: A4; margin: 12mm; }
         }
       ` }} />
