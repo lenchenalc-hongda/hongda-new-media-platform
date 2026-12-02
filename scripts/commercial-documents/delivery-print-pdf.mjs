@@ -278,6 +278,7 @@ try {
         signoffTitleBorderBottom: getComputedStyle(signoffTitle).borderBottomWidth,
         signoffBottomToVersionTop: versionBox.top - signoffBox.bottom,
         signoffText: signoff.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        footerLabels: [...versionNote.children].map(node => node.textContent?.trim() ?? ''),
         signoffGridDisplay: getComputedStyle(signoffGrid).display,
         signoffLeftInset: leftRect.left - signoffBox.left,
         signoffRightInset: signoffBox.right - rightRect.right,
@@ -309,6 +310,23 @@ try {
       throw new Error(`Obsolete signature placeholders remain in ${fixture.name}: ${layout.signoffText}`);
     }
 
+    const expectedCopyLabel = fixture.language === 'en'
+      ? 'CUSTOMER COPY / COMPANY COPY'
+      : '客户联 / 公司留存联';
+    const expectedVersionLabel = fixture.name === 'delivery-zh-history'
+      ? '版本 V2'
+      : fixture.name === 'delivery-zh-legacy'
+        ? '版本 V1'
+        : null;
+    if (layout.footerLabels.length !== (expectedVersionLabel ? 2 : 1)
+      || layout.footerLabels.at(-1) !== expectedCopyLabel
+      || (expectedVersionLabel && layout.footerLabels[0] !== expectedVersionLabel)
+      || layout.footerLabels.some(value =>
+        /草稿预览|未正式开具|DRAFT PREVIEW|NOT ISSUED/i.test(value))) {
+      throw new Error('Draft footer or copy alignment incorrect in '
+        + fixture.name + ': ' + JSON.stringify(layout.footerLabels));
+    }
+
     const pdfPath = `output/delivery-qa/${fixture.name}.pdf`;
     await page.pdf({
       path: pdfPath,
@@ -334,6 +352,13 @@ try {
       if (compactPdfText.includes(compact(text))) {
         throw new Error(`PDF still contains obsolete label "${text}" in ${fixture.name}`);
       }
+    }
+    const obsoleteDraftLabels = fixture.language === 'en'
+      ? ['DRAFT PREVIEW', 'NOT ISSUED']
+      : ['草稿预览', '未正式开具'];
+    if (obsoleteDraftLabels.some(value => compactPdfText.includes(compact(value)))) {
+      throw new Error('Obsolete draft footer text remains in printed '
+        + fixture.name + ': ' + obsoleteDraftLabels.join(', '));
     }
     if (/SHOULD-NOT-PRINT|____/.test(compactPdfText)) {
       throw new Error(`PDF contains hidden delivery content in ${fixture.name}`);

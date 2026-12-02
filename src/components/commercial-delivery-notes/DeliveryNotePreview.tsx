@@ -293,12 +293,10 @@ export default function DeliveryNotePreview({
       </footer>
 
       <div className="commercial-delivery-version-note document-draft-notice no-split mt-7 pt-2 border-t border-gray-200 text-[10px] text-gray-500 flex justify-between gap-3">
-        <span>
-          {version
-            ? label('版本 V' + version, 'VERSION V' + version)
-            : label('草稿预览 · 未正式开具', 'DRAFT PREVIEW · NOT ISSUED')}
-        </span>
-        <span>{label('客户联 / 公司留存联', 'CUSTOMER COPY / COMPANY COPY')}</span>
+        {version ? (
+          <span>{label('版本 V' + version, 'VERSION V' + version)}</span>
+        ) : null}
+        <span className="ml-auto">{label('客户联 / 公司留存联', 'CUSTOMER COPY / COMPANY COPY')}</span>
       </div>
     </article>
   );
