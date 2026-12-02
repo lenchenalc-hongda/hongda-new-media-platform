@@ -7,6 +7,7 @@ import {
   supplierUuid,
   validSupplierFileObjectPath,
 } from '@/lib/commercial-supplier-orders/server';
+import { initialProductChangeNote } from '@/lib/commercial-supplier-orders/validation';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -106,7 +107,7 @@ export async function POST(request: NextRequest, { params }: Context) {
     p_expected_version: 0,
     p_request_id: requestId,
     p_product: product,
-    p_change_note: String(payload.changeNote ?? ''),
+    p_change_note: initialProductChangeNote(payload.changeNote),
   });
   if (result.error) {
     const conflict = result.error.message.includes('VERSION_CONFLICT')

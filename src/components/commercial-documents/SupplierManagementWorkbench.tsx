@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { unitPriceToTenThousandths } from '@/lib/commercial-documents/template';
 import {
   formatSupplierMoney,
+  INITIAL_SUPPLIER_PRODUCT_CHANGE_NOTE,
   toThousandths,
   supplierOrderFilePath,
 } from '@/lib/commercial-supplier-orders/validation';
@@ -87,6 +88,8 @@ type OrderSummary = {
   created_at: string;
 };
 
+type Currency = 'CNY' | 'USD' | 'EUR';
+
 const SUPPLIER_CATEGORIES = [
   '花膜供应商','设备供应商','夹具供应商','制版供应商','加工供应商','材料供应商','其他',
 ];
@@ -152,6 +155,7 @@ function Field({
   type = 'text',
   multiline = false,
   required = false,
+  disabled = false,
   maxLength = 300,
 }: {
   label: string;
@@ -160,6 +164,7 @@ function Field({
   type?: string;
   multiline?: boolean;
   required?: boolean;
+  disabled?: boolean;
   maxLength?: number;
 }) {
   return (
@@ -169,12 +174,14 @@ function Field({
       </span>
       {multiline ? (
         <textarea rows={3} value={value} maxLength={maxLength}
+          disabled={disabled}
           onChange={event => onChange(event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm" />
+          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100 disabled:text-slate-500" />
       ) : (
         <input type={type} value={value} maxLength={maxLength}
+          disabled={disabled}
           onChange={event => onChange(event.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm" />
+          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100 disabled:text-slate-500" />
       )}
     </label>
   );
@@ -209,6 +216,9 @@ export default function SupplierManagementWorkbench({
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
   const [productSearch, setProductSearch] = useState('');
+  const [productMessage, setProductMessage] = useState('');
+  const [productErrors, setProductErrors] = useState<string[]>([]);
+  const [savedProductId, setSavedProductId] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -298,9 +308,14 @@ export default function SupplierManagementWorkbench({
       salesPrices: Object.fromEntries(
         (['CNY','USD','EUR'] as const).map(currency => {
           const raw = productForm.salesPrices[currency].trim();
-          return [currency, raw ? unitPriceToTenThousandths(raw) : null];
+          return [
+            currency,
+            productForm.salesPriceEnabled && raw
+              ? unitPriceToTenThousandths(raw)
+              : null,
+          ];
         }),
-      ),
+      ) as Record<Currency, number | null>,
       addons: productForm.addons,
       notes: productForm.notes.trim(),
       status: productForm.status,
@@ -337,6 +352,9 @@ export default function SupplierManagementWorkbench({
       });
       setEditingProductId('');
       setProductForm({ ...emptyProduct });
+      setProductMessage('');
+      setProductErrors([]);
+      setSavedProductId('');
       setMessage('已载入供应商档案');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '供应商读取失败');
@@ -355,6 +373,9 @@ export default function SupplierManagementWorkbench({
     setSupplierForm({ ...emptySupplier });
     setEditingProductId('');
     setProductForm({ ...emptyProduct });
+    setProductMessage('');
+    setProductErrors([]);
+    setSavedProductId('');
     setErrors([]);
     setMessage('正在新建供应商档案');
   }
@@ -405,6 +426,9 @@ export default function SupplierManagementWorkbench({
     }
     setEditingProductId('');
     setProductForm({ ...emptyProduct });
+    setProductMessage('');
+    setProductErrors([]);
+    setSavedProductId('');
     setErrors([]);
     setMessage('正在新建供应商常用产品');
   }
@@ -442,12 +466,16 @@ export default function SupplierManagementWorkbench({
       status: product.status,
     });
     setErrors([]);
+    setProductErrors([]);
+    setSavedProductId('');
     setMessage('正在编辑供应商产品');
   }
 
   async function saveProduct() {
     if (!selected || !canManage || busy) return;
     const validation: string[] = [];
+    setProductErrors([]);
+    setProductMessage('');
     if (!productForm.name.trim()) validation.push('请填写产品名称');
     if (productForm.priceType === 'FIXED' && toThousandths(productForm.basePrice) === null) {
       validation.push('固定价格产品必须填写有效基准价');
@@ -459,14 +487,12 @@ export default function SupplierManagementWorkbench({
       }
     }
     if (validation.length > 0) {
-      setErrors(validation);
+      setProductErrors(validation);
       return;
     }
     const current = products.find(row => row.id === editingProductId);
     const nextProduct = productPayload();
-    let changeNote = !current && productForm.salesPriceEnabled
-      ? '创建标准销售价'
-      : '';
+    let changeNote = current ? '' : INITIAL_SUPPLIER_PRODUCT_CHANGE_NOTE;
     const currentSalesPrices = current?.salesPrices ?? {
       CNY: current?.standard_sales_price_cny_ten_thousandths ?? null,
       USD: current?.standard_sales_price_usd_ten_thousandths ?? null,
@@ -476,7 +502,7 @@ export default function SupplierManagementWorkbench({
       current.sales_price_enabled !== nextProduct.salesPriceEnabled
       || (['CNY','USD','EUR'] as const).some(currency =>
         (currentSalesPrices[currency] ?? null)
-          !== (nextProduct.salesPrices as Record<string, unknown>)[currency])
+          !== nextProduct.salesPrices[currency])
     );
     if (current && (
       (current.price_type === 'FIXED'
@@ -509,12 +535,56 @@ export default function SupplierManagementWorkbench({
       );
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.message || '产品保存失败');
-      await openSupplier(selected.id);
+      const result = (json.result ?? {}) as {
+        id?: string;
+        productNo?: string;
+        version?: number;
+        status?: Product['status'];
+        priceType?: Product['price_type'];
+        basePriceThousandths?: number | null;
+        salesPriceEnabled?: boolean;
+        salesPriceVersion?: number;
+      };
+      const savedId = String(result.id ?? editingProductId);
+      if (!savedId) throw new Error('产品已保存，但数据库未返回产品编号');
+      const savedProduct: Product = {
+        id: savedId,
+        supplier_id: selected.id,
+        product_no: result.productNo ?? current?.product_no ?? '',
+        name: nextProduct.name,
+        category: nextProduct.category || '其他',
+        spec_model: nextProduct.specModel,
+        material_process: nextProduct.materialProcess,
+        unit: nextProduct.unit,
+        image_path: nextProduct.imagePath || null,
+        price_type: (result.priceType ?? nextProduct.priceType) as Product['price_type'],
+        base_price_thousandths: result.basePriceThousandths ?? nextProduct.basePriceThousandths,
+        notes: nextProduct.notes,
+        status: (result.status ?? nextProduct.status) as Product['status'],
+        version: Number(result.version ?? (current?.version ?? 0) + 1),
+        last_purchase_price_thousandths: current?.last_purchase_price_thousandths ?? null,
+        sales_price_enabled: result.salesPriceEnabled ?? nextProduct.salesPriceEnabled,
+        standard_sales_price_cny_ten_thousandths: nextProduct.salesPrices.CNY,
+        standard_sales_price_usd_ten_thousandths: nextProduct.salesPrices.USD,
+        standard_sales_price_eur_ten_thousandths: nextProduct.salesPrices.EUR,
+        sales_price_version: Number(result.salesPriceVersion ?? current?.sales_price_version ?? 0),
+        salesPrices: nextProduct.salesPrices,
+        addons: nextProduct.addons.map((addon, index) => ({
+          addon_product_id: addon.productId,
+          quantity_mode: addon.quantityMode,
+          sort_order: index,
+        })),
+      };
+      setProducts(previous => editingProductId
+        ? previous.map(product => product.id === savedId ? savedProduct : product)
+        : [savedProduct, ...previous.filter(product => product.id !== savedId)]);
       setProductForm({ ...emptyProduct });
       setEditingProductId('');
-      setMessage('供应商产品及价格已保存');
+      setSavedProductId(savedId);
+      setProductMessage('供应商产品及价格已保存');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '产品保存失败');
+      const detail = error instanceof Error ? error.message : '产品保存失败';
+      setProductErrors([detail]);
     } finally {
       setBusy(false);
     }
@@ -549,6 +619,16 @@ export default function SupplierManagementWorkbench({
       if (imageInput.current) imageInput.current.value = '';
     }
   }
+
+  useEffect(() => {
+    if (!savedProductId) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById('supplier-product-' + savedProductId)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setSavedProductId('');
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [products, savedProductId]);
 
   const visibleProducts = useMemo(() => {
     const term = productSearch.trim().toLocaleLowerCase('zh-CN');
@@ -703,9 +783,10 @@ export default function SupplierManagementWorkbench({
                 placeholder="搜索产品编号、名称或规格"
                 className="mb-3 w-full rounded-md border border-slate-300 p-2 text-sm" />
               <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
-                <div className="max-h-[560px] space-y-2 overflow-auto">
+                <div id="supplier-product-list" className="max-h-[560px] space-y-2 overflow-auto">
                   {visibleProducts.map(product => (
-                    <div key={product.id} className="rounded-md border border-slate-200 p-3">
+                    <div key={product.id} id={'supplier-product-' + product.id}
+                      className="rounded-md border border-slate-200 p-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -835,6 +916,9 @@ export default function SupplierManagementWorkbench({
                           onChange={event => setProductForm(prev => ({
                             ...prev,
                             salesPriceEnabled: event.target.checked,
+                            salesPrices: event.target.checked
+                              ? prev.salesPrices
+                              : { CNY: '', USD: '', EUR: '' },
                           }))} />
                         启用对外标准销售报价
                       </label>
@@ -844,6 +928,7 @@ export default function SupplierManagementWorkbench({
                       {(['CNY','USD','EUR'] as const).map(currency => (
                         <Field key={currency} label={currency + ' 标准销售单价（最多4位小数）'}
                           value={productForm.salesPrices[currency]}
+                          disabled={!productForm.salesPriceEnabled}
                           onChange={value => setProductForm(prev => ({
                             ...prev,
                             salesPrices: { ...prev.salesPrices, [currency]: value },
@@ -915,7 +1000,20 @@ export default function SupplierManagementWorkbench({
                         <span className="max-w-full truncate text-[11px] text-slate-500">{productForm.imagePath}</span>
                       )}
                     </div>
-                    <button type="button" className="btn-primary w-full" disabled={busy}
+                    {productErrors.length > 0 && (
+                      <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                        <ul className="list-disc pl-4">
+                          {productErrors.map(error => <li key={error}>{error}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {productErrors.length === 0 && productMessage && (
+                      <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                        {productMessage}
+                      </p>
+                    )}
+                    <button type="button" className="btn-primary w-full"
+                      disabled={busy || !canManage}
                       onClick={() => { void saveProduct(); }}>
                       {busy ? '保存中…' : editingProductId ? '保存产品修改' : '保存为常用产品'}
                     </button>
