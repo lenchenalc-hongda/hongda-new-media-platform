@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import DeliveryNotePreview from './DeliveryNotePreview';
 import {
+  createDeliveryDocumentNo,
+  DELIVERY_DOCUMENT_NO_MAX_LENGTH,
   DELIVERY_UNITS,
   deliveryTotalThousandths,
   deliveryPhotoPath,
@@ -31,6 +33,7 @@ function Field({
   required = false,
   disabled = false,
   type = 'text',
+  maxLength,
 }: {
   label: string;
   value: string;
@@ -40,6 +43,7 @@ function Field({
   required?: boolean;
   disabled?: boolean;
   type?: string;
+  maxLength?: number;
 }) {
   return (
     <label className="block min-w-0">
@@ -53,7 +57,7 @@ function Field({
           disabled={disabled}
           onChange={event => onChange(event.target.value)}
           placeholder={placeholder}
-          maxLength={2000}
+          maxLength={maxLength ?? 2000}
           className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100"
         />
       ) : (
@@ -63,7 +67,7 @@ function Field({
           disabled={disabled}
           onChange={event => onChange(event.target.value)}
           placeholder={placeholder}
-          maxLength={300}
+          maxLength={maxLength ?? 300}
           className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100"
         />
       )}
@@ -201,6 +205,12 @@ export default function DeliveryNoteWorkbench({
   }, []);
 
   useEffect(() => {
+    setSnapshot(previous => previous.documentNo.trim()
+      ? previous
+      : { ...previous, documentNo: createDeliveryDocumentNo() });
+  }, []);
+
+  useEffect(() => {
     const pathKey = snapshot.items.map(item => item.photoPath || '').filter(Boolean).join('|');
     if (!pathKey) {
       setPhotoUrls({});
@@ -287,7 +297,7 @@ export default function DeliveryNoteWorkbench({
   }, [snapshot.customerReferenceId]);
 
   function newDocument() {
-    setSnapshot(initialDeliveryNote(userName));
+    setSnapshot(initialDeliveryNote(userName, createDeliveryDocumentNo()));
     setDraftId('');
     setDraftRevision(0);
     setDraftRevisions([]);
@@ -495,11 +505,14 @@ export default function DeliveryNoteWorkbench({
         setMessage(json?.message || '草稿读取失败');
         return;
       }
-      setSnapshot(json.draft);
+      const draft = json.draft.documentNo.trim()
+        ? json.draft
+        : { ...json.draft, documentNo: createDeliveryDocumentNo() };
+      setSnapshot(draft);
       setDraftId(json.id);
       setDraftRevision(json.revision);
       setDraftRevisions(json.revisions ?? []);
-      setLastSavedSnapshot(JSON.stringify(json.draft));
+      setLastSavedSnapshot(JSON.stringify(draft));
       setNoteId('');
       setNoteVersion(0);
       setNoteStatus('');
@@ -746,7 +759,10 @@ export default function DeliveryNoteWorkbench({
         <div className={'commercial-editor space-y-4 ' + (activePane === 'edit' ? '' : 'hidden lg:block')}>
           <Card title="01 基本信息">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="送货单编号" value={snapshot.documentNo || '未正式开具'} disabled onChange={() => {}} />
+              <Field label="送货单编号" value={snapshot.documentNo} required
+                maxLength={DELIVERY_DOCUMENT_NO_MAX_LENGTH}
+                disabled={Boolean(noteId)}
+                onChange={value => patch('documentNo', value)} />
               <Field label="送货日期" type="date" value={snapshot.date} required
                 disabled={readOnly} onChange={value => patch('date', value)} />
               <Field label="业务负责人" value={snapshot.salespersonName} disabled onChange={() => {}} />

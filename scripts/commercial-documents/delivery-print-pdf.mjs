@@ -257,15 +257,22 @@ try {
         const title = table?.querySelector('thead tr:first-child th');
         const product = table?.querySelector('thead tr:nth-child(2) th:nth-child(2)');
         if (!table || !title || !product) throw new Error('Missing amount-toggle table');
+        const headers = [...table.querySelectorAll('thead tr:nth-child(2) th')];
+        const compactHeaders = headers.filter(header =>
+          ['数量', '单位', '单价', '金额'].includes(header.textContent?.trim() ?? ''));
         return {
           mode: table.getAttribute('data-delivery-amount-mode'),
           cols: table.querySelectorAll('colgroup col').length,
-          headings: table.querySelectorAll('thead tr:nth-child(2) th').length,
+          headings: headers.length,
           titleSpan: title.colSpan,
           titleWidth: title.getBoundingClientRect().width,
           productWidth: product.getBoundingClientRect().width,
           tableWidth: table.getBoundingClientRect().width,
           parentWidth: table.parentElement.getBoundingClientRect().width,
+          compactHeadersHorizontal: compactHeaders.every(header =>
+            getComputedStyle(header).writingMode === 'horizontal-tb'),
+          compactHeadersNowrap: compactHeaders.every(header =>
+            getComputedStyle(header).whiteSpace === 'nowrap'),
         };
       });
       const count = mode === 'with-amounts' ? 7 : 5;
@@ -276,14 +283,17 @@ try {
         || metrics.titleSpan !== count
         || metrics.tableWidth < metrics.parentWidth * 0.98
         || metrics.titleWidth < metrics.tableWidth * 0.97
-        || metrics.productWidth < metrics.tableWidth * (count === 5 ? 0.28 : 0.22)) {
+        || metrics.productWidth < metrics.tableWidth * (count === 5 ? 0.28 : 0.22)
+        || !metrics.compactHeadersHorizontal
+        || !metrics.compactHeadersNowrap) {
         throw new Error(
           'Amount toggle breaks product table at ' + width + 'px, step '
             + step + ': ' + JSON.stringify({ metrics, togglePageError }),
         );
       }
       toggleResults.push({ viewport: width, step, ...metrics });
-      if ((step === 0 || step === 2) && width !== 390) {
+      if (((step === 0 || step === 2) && width !== 390)
+        || (step === 1 && width === 360)) {
         await togglePage.screenshot({
           path: 'output/delivery-qa/delivery-amount-toggle-' + width + '-' + step + '.png',
           fullPage: true,

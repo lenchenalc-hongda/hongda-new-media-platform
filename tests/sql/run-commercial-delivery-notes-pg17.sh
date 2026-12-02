@@ -47,6 +47,7 @@ docker exec "$CONTAINER" psql -X -v ON_ERROR_STOP=1 \
 psql_db -q -f /work/tests/sql/wos_production_bootstrap_fixture.sql
 psql_db -q -1 -f /work/supabase/production-bootstrap/20261123_app_schema.sql
 psql_db -q -f /work/supabase/migrations/20261201110000_commercial_delivery_notes.sql
+psql_db -q -f /work/supabase/migrations/20261202110000_commercial_delivery_editable_document_no.sql
 psql_db -q -f /work/tests/sql/commercial-delivery-notes-pg17-assertions.sql
 psql_db -q -f /work/tests/sql/commercial-delivery-notes-concurrency-seed.sql
 

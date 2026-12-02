@@ -197,6 +197,75 @@ BEGIN
 END;
 $issue$;
 
+DO $custom_document_no$
+DECLARE
+  v_base jsonb := (SELECT value::jsonb FROM delivery_test_ids WHERE key='snapshot');
+  v_snapshot jsonb;
+  v_result jsonb;
+  v_draft_id uuid;
+  v_custom_note uuid;
+  v_custom_document_no constant text := 'CUSTOM/CN-2026-001';
+BEGIN
+  v_snapshot := jsonb_set(
+    v_base, '{documentNo}', to_jsonb(v_custom_document_no), true
+  );
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'70000000-0000-4000-8000-000000000001',v_snapshot
+  );
+  v_draft_id := (v_result->>'draftId')::uuid;
+  v_result := public.commercial_delivery_issue_note(
+    v_draft_id,NULL,1,
+    '70000000-0000-4000-8000-000000000002',v_snapshot
+  );
+  IF v_result->>'documentNo' <> v_custom_document_no THEN
+    RAISE EXCEPTION 'CUSTOM_DOCUMENT_NO_NOT_HONORED';
+  END IF;
+  v_custom_note := (v_result->>'noteId')::uuid;
+
+  v_result := public.commercial_delivery_issue_note(
+    NULL,v_custom_note,1,
+    '70000000-0000-4000-8000-000000000003',
+    v_snapshot || '{"deliveryAddress":"Custom document number revision"}'::jsonb
+  );
+  IF v_result->>'documentNo' <> v_custom_document_no
+    OR (v_result->>'version')::int <> 2
+  THEN
+    RAISE EXCEPTION 'CUSTOM_DOCUMENT_NO_REVISION_FAILED';
+  END IF;
+
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'70000000-0000-4000-8000-000000000004',
+    jsonb_set(v_snapshot, '{customerOrderNo}', '"DOC-NO-COLLISION"'::jsonb)
+  );
+  v_draft_id := (v_result->>'draftId')::uuid;
+  BEGIN
+    PERFORM public.commercial_delivery_issue_note(
+      v_draft_id,NULL,1,
+      '70000000-0000-4000-8000-000000000005',
+      jsonb_set(v_snapshot, '{customerOrderNo}', '"DOC-NO-COLLISION"'::jsonb)
+    );
+    RAISE EXCEPTION 'DUPLICATE_CUSTOM_DOCUMENT_NO_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '23505' THEN NULL;
+  END;
+
+  v_snapshot := jsonb_set(
+    v_base, '{documentNo}', to_jsonb(repeat('X',81)), true
+  );
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'70000000-0000-4000-8000-000000000006',v_snapshot
+  );
+  v_draft_id := (v_result->>'draftId')::uuid;
+  BEGIN
+    PERFORM public.commercial_delivery_issue_note(
+      v_draft_id,NULL,1,
+      '70000000-0000-4000-8000-000000000007',v_snapshot
+    );
+    RAISE EXCEPTION 'OVERSIZED_DOCUMENT_NO_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+END;
+$custom_document_no$;
+
 DO $verify$
 DECLARE
   v_note uuid := (SELECT value::uuid FROM delivery_test_ids WHERE key='note');

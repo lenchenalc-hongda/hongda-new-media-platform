@@ -132,8 +132,8 @@ export default function DeliveryNotePreview({
                 <th className="p-2 text-right whitespace-nowrap">{label('数量', 'Qty')}</th>
                 <th className="p-2 text-right whitespace-nowrap">{label('单位', 'Unit')}</th>
                 {snapshot.showAmounts && <>
-                  <th className="p-2 text-right">{label('单价', 'Unit Price')}</th>
-                  <th className="p-2 text-right">{label('金额', 'Amount')}</th>
+                  <th className="p-2 text-right whitespace-nowrap">{label('单价', 'Unit Price')}</th>
+                  <th className="p-2 text-right whitespace-nowrap">{label('金额', 'Amount')}</th>
                   <th className="p-2 text-left">{label('批次 / 备注', 'Batch / Remarks')}</th>
                 </>}
                 {!snapshot.showAmounts && (
