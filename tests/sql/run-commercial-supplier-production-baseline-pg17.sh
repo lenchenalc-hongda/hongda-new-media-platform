@@ -30,12 +30,21 @@ docker run -d \
   -e POSTGRES_PASSWORD=postgres \
   "$IMAGE" >/dev/null
 
+ready=0
 for _ in {1..90}; do
-  if docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+  if docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 \
+    && docker exec "$CONTAINER" psql -X -U postgres -d postgres \
+      -Atqc 'select 1' >/dev/null 2>&1
+  then
+    ready=1
+    break
+  fi
   sleep 1
 done
-docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 \
-  || fail POSTGRES_NOT_READY
+if [[ "$ready" -ne 1 ]]; then
+  docker logs --tail 80 "$CONTAINER" >&2 || true
+  fail POSTGRES_NOT_READY
+fi
 
 psql_db() {
   docker exec -i "$CONTAINER" psql -X -v ON_ERROR_STOP=1 \
