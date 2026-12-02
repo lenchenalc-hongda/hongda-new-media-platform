@@ -110,6 +110,34 @@ BEGIN
         v_note_id,v_expected,v_request_a,
         'Concurrent void authorization test'
       );
+    ELSIF v_mode = 'return' THEN
+      SELECT value::uuid INTO v_note_id
+      FROM public.delivery_concurrency_context WHERE key = 'return_note';
+      SELECT value::uuid INTO v_request_a
+      FROM public.delivery_concurrency_context WHERE key = 'request_return';
+      v_result := public.commercial_delivery_return_note_to_draft(
+        v_note_id,1,v_request_a
+      );
+    ELSIF v_mode = 'reissue' THEN
+      SELECT value::uuid INTO v_note_id
+      FROM public.delivery_concurrency_context WHERE key = 'reissue_note';
+      SELECT value::uuid INTO v_draft_id
+      FROM public.delivery_concurrency_context WHERE key = 'reissue_draft';
+      SELECT value::uuid INTO v_request_a
+      FROM public.delivery_concurrency_context WHERE key = 'request_reissue';
+      SELECT draft_json INTO v_snapshot
+      FROM public.commercial_delivery_drafts WHERE id = v_draft_id;
+      v_result := public.commercial_delivery_reissue_note(
+        v_draft_id,v_note_id,1,1,v_request_a,v_snapshot
+      );
+    ELSIF v_mode = 'delete' THEN
+      SELECT value::uuid INTO v_note_id
+      FROM public.delivery_concurrency_context WHERE key = 'delete_note';
+      SELECT value::uuid INTO v_request_a
+      FROM public.delivery_concurrency_context WHERE key = 'request_delete';
+      v_result := public.commercial_delivery_delete_note(
+        v_note_id,1,v_request_a
+      );
     ELSE
       RAISE EXCEPTION 'UNKNOWN_CONCURRENCY_MODE';
     END IF;

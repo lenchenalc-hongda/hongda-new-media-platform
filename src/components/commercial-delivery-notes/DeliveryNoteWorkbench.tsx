@@ -13,6 +13,7 @@ import {
   initialDeliveryNote,
   isDeliveryNoteSnapshot,
   newDeliveryItem,
+  shouldIssueBeforeDeliveryPrint,
   validateDeliveryNote,
   type DeliveryDraftSummary,
   type DeliveryItem,
@@ -23,6 +24,14 @@ import {
 } from '@/lib/commercial-delivery-notes/contract';
 
 const IMAGE_BUCKET = 'commercial-delivery-note-item-images';
+
+type DeliveryIssueReceipt = {
+  noteId: string;
+  documentNo: string;
+  version: number;
+  workflowStatus: string;
+  snapshot: DeliveryNoteSnapshot;
+};
 
 function Field({
   label,
@@ -89,6 +98,20 @@ function dateTimeLocalValue(date = new Date()): string {
   return shifted.toISOString().slice(0, 16);
 }
 
+async function waitForPrintReady() {
+  if (document.fonts?.ready) await document.fonts.ready;
+  const images = Array.from(
+    document.querySelectorAll<HTMLImageElement>('#commercial-print img'),
+  );
+  await Promise.race([
+    Promise.all(images.map(image => image.decode().catch(() => undefined))),
+    new Promise(resolve => window.setTimeout(resolve, 3000)),
+  ]);
+  await new Promise<void>(resolve =>
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => resolve())));
+}
+
 async function compressDeliveryPhoto(file: File): Promise<File> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     throw new Error('只支持 JPG、PNG 或 WebP');
@@ -133,6 +156,8 @@ export default function DeliveryNoteWorkbench({
   );
   const [draftId, setDraftId] = useState('');
   const [draftRevision, setDraftRevision] = useState(0);
+  const [sourceNoteId, setSourceNoteId] = useState('');
+  const [sourceNoteVersion, setSourceNoteVersion] = useState(0);
   const [draftRevisions, setDraftRevisions] = useState<Array<{
     revision: number;
     editor_profile_id: string;
@@ -172,6 +197,8 @@ export default function DeliveryNoteWorkbench({
   const photoItemId = useRef('');
   const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const issueRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
+  const issueInFlight = useRef(false);
+  const printInFlight = useRef(false);
   const unsaved = Boolean(
     lastSavedSnapshot
     && JSON.stringify(snapshot) !== lastSavedSnapshot
@@ -300,6 +327,8 @@ export default function DeliveryNoteWorkbench({
     setSnapshot(initialDeliveryNote(userName, createDeliveryDocumentNo()));
     setDraftId('');
     setDraftRevision(0);
+    setSourceNoteId('');
+    setSourceNoteVersion(0);
     setDraftRevisions([]);
     setNoteId('');
     setNoteVersion(0);
@@ -422,41 +451,64 @@ export default function DeliveryNoteWorkbench({
     }
   }
 
-  async function issueDocument() {
+  async function issueDocument({
+    openLibraryAfter = false,
+  }: {
+    openLibraryAfter?: boolean;
+  } = {}): Promise<DeliveryIssueReceipt | null> {
+    if (issueInFlight.current) return null;
     const validation = validateDeliveryNote(snapshot);
     if (validation.length > 0) {
       setErrors(validation);
       setMessage('正式开具前请修正必填项');
-      return;
+      return null;
     }
-    let targetDraftId = draftId;
-    let targetVersion = noteId ? noteVersion : draftRevision;
-    if (!noteId) {
-      const saved = await saveDraft();
-      if (!saved) return;
-      targetDraftId = saved.id;
-      targetVersion = saved.revision;
-    }
-    const fingerprint = JSON.stringify({
-      draftId: targetDraftId || null,
-      noteId: noteId || null,
-      version: targetVersion,
-      snapshot,
-    });
-    const requestId = issueRequest.current?.fingerprint === fingerprint
-      ? issueRequest.current.requestId
-      : crypto.randomUUID();
-    issueRequest.current = { fingerprint, requestId };
+
+    issueInFlight.current = true;
     setBusy(true);
-    setMessage('正在执行正式开具事务…');
     try {
+      let targetDraftId = draftId;
+      let targetVersion = noteId ? noteVersion : draftRevision;
+      if (!noteId) {
+        const draftIsCurrent = Boolean(
+          draftId
+          && draftRevision > 0
+          && lastSavedSnapshot === JSON.stringify(snapshot),
+        );
+        if (!draftIsCurrent) {
+          const saved = await saveDraft();
+          if (!saved) return null;
+          targetDraftId = saved.id;
+          targetVersion = saved.revision;
+        }
+      }
+
+      const fingerprint = JSON.stringify({
+        draftId: targetDraftId || null,
+        noteId: noteId || null,
+        sourceNoteId: sourceNoteId || null,
+        version: targetVersion,
+        sourceNoteVersion: sourceNoteId ? sourceNoteVersion : null,
+        snapshot,
+      });
+      const requestId = issueRequest.current?.fingerprint === fingerprint
+        ? issueRequest.current.requestId
+        : crypto.randomUUID();
+      issueRequest.current = { fingerprint, requestId };
+      setBusy(true);
+      setMessage(sourceNoteId
+        ? '正在重新开具并保存正式版本…'
+        : '正在执行正式开具事务…');
       const response = await fetch('/api/commercial-documents/delivery-notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           draftId: targetDraftId || null,
           noteId: noteId || null,
+          sourceNoteId: sourceNoteId || null,
           expectedVersion: targetVersion,
+          expectedRevision: sourceNoteId ? targetVersion : null,
+          expectedNoteVersion: sourceNoteId ? sourceNoteVersion : null,
           requestId,
           snapshot,
         }),
@@ -466,29 +518,86 @@ export default function DeliveryNoteWorkbench({
       if (!response.ok || !json?.ok) {
         setMessage(json?.message || '正式开具失败，事务已回滚');
         setErrors(json?.errors ?? []);
-        return;
+        return null;
       }
       const result = json.result as Record<string, unknown>;
       const issuedNo = String(result.documentNo ?? '');
       const issuedVersion = Number(result.version ?? 1);
-      setNoteId(String(result.noteId ?? ''));
+      const issuedSnapshot = isDeliveryNoteSnapshot(result.snapshot)
+        ? result.snapshot
+        : {
+          ...snapshot,
+          documentNo: issuedNo || snapshot.documentNo,
+        };
+      const workflowStatus = String(result.workflowStatus ?? 'ISSUED');
+      const issuedNoteId = String(result.noteId ?? '');
+      setSnapshot(issuedSnapshot);
+      setNoteId(issuedNoteId);
       setNoteVersion(issuedVersion);
-      setNoteStatus(String(result.workflowStatus ?? 'ISSUED'));
+      setNoteStatus(workflowStatus);
       setRevising(false);
-      setSnapshot(previous => ({ ...previous, documentNo: issuedNo }));
-      setLastSavedSnapshot(JSON.stringify({ ...snapshot, documentNo: issuedNo }));
+      setLastSavedSnapshot(JSON.stringify(issuedSnapshot));
       setDraftId('');
       setDraftRevision(0);
+      setSourceNoteId('');
+      setSourceNoteVersion(0);
       setDraftRevisions([]);
       setMessage('已正式开具 ' + issuedNo + ' · V' + issuedVersion);
       issueRequest.current = null;
-      await loadLibraries();
-      setLibraryOpen(true);
-      setLibraryTab('notes');
+      void loadLibraries();
+      if (openLibraryAfter) {
+        setLibraryOpen(true);
+        setLibraryTab('notes');
+      }
+      return {
+        noteId: issuedNoteId,
+        documentNo: issuedNo,
+        version: issuedVersion,
+        workflowStatus,
+        snapshot: issuedSnapshot,
+      };
     } catch {
       setMessage('网络结果未知；保持内容不变重试会复用请求号');
+      return null;
+    } finally {
+      issueInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function printDocument() {
+    if (printInFlight.current || issueInFlight.current) return;
+    printInFlight.current = true;
+    setActivePane('preview');
+    try {
+      const alreadyIssued = !shouldIssueBeforeDeliveryPrint({
+        noteId,
+        noteVersion,
+        revising,
+        unsaved,
+        noteStatus,
+      });
+      if (!alreadyIssued) {
+        const issued = await issueDocument();
+        if (!issued) return;
+        setMessage(
+          '已正式开具 ' + issued.documentNo + ' · V' + issued.version
+          + '，正在打开打印；若窗口未弹出，再次点击不会重复开具',
+        );
+      } else {
+        setBusy(true);
+        setMessage('正在准备打印当前正式版本…');
+      }
+      await waitForPrintReady();
+      window.print();
+      if (!alreadyIssued) {
+        setMessage('打印窗口已打开；如未显示，可再次点击，系统只会重印当前版本');
+      }
+    } catch {
+      setMessage('单据已保存，但打印窗口操作失败；可再次点击打印，不会重复开具');
     } finally {
       setBusy(false);
+      printInFlight.current = false;
     }
   }
 
@@ -515,8 +624,10 @@ export default function DeliveryNoteWorkbench({
       setSnapshot(draft);
       setDraftId(json.id);
       setDraftRevision(json.revision);
+      setSourceNoteId(json.sourceNoteId || '');
+      setSourceNoteVersion(Number(json.sourceNoteVersion ?? 0));
       setDraftRevisions(json.revisions ?? []);
-      setLastSavedSnapshot(JSON.stringify(json.draft));
+      setLastSavedSnapshot(JSON.stringify(draft));
       setNoteId('');
       setNoteVersion(0);
       setNoteStatus('');
@@ -550,10 +661,92 @@ export default function DeliveryNoteWorkbench({
       setVersions(json.versions ?? []);
       setDraftId('');
       setDraftRevision(0);
+      setSourceNoteId('');
+      setSourceNoteVersion(0);
       setDraftRevisions([]);
       setLastSavedSnapshot(JSON.stringify(json.selected.snapshot));
       setLibraryOpen(false);
       setMessage('已载入 ' + json.note.document_no + ' · V' + json.selected.version);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function returnNoteToDraft(id: string, version: number) {
+    const confirmed = window.confirm(
+      '确定将这张已开具送货单退回草稿箱吗？退回后可以继续修改，原开具记录和历史版本将保留。',
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setMessage('正在将送货单退回草稿箱…');
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/delivery-notes/' + encodeURIComponent(id),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'RETURN_TO_DRAFT',
+            expectedVersion: version,
+            requestId: crypto.randomUUID(),
+          }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) {
+        setMessage(json?.message || '退回草稿箱失败');
+        return;
+      }
+      const result = json.result as Record<string, unknown>;
+      setLibraryTab('drafts');
+      await loadLibraries();
+      const returnedDraftId = String(result.draftId ?? '');
+      if (returnedDraftId) {
+        await openDraft(returnedDraftId);
+        setMessage(
+          '已退回草稿箱，原单号 ' + String(result.documentNo ?? '')
+          + ' 保持不变；重新开具后生成 V' + (Number(result.sourceVersion) + 1),
+        );
+      } else {
+        setMessage('已退回草稿箱');
+      }
+    } catch {
+      setMessage('网络结果未知，请刷新草稿箱核对后再操作');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteIssuedNote(id: string, version: number) {
+    const confirmed = window.confirm(
+      '确定删除这张已开具送货单吗？删除后不会再出现在正常列表中，原历史版本和审计记录仍会保留。',
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setMessage('正在删除送货单…');
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/delivery-notes/' + encodeURIComponent(id),
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            expectedVersion: version,
+            requestId: crypto.randomUUID(),
+          }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) {
+        setMessage(json?.message || '删除失败');
+        return;
+      }
+      if (noteId === id) newDocument();
+      await loadLibraries();
+      setLibraryTab('notes');
+      setMessage('送货单已删除，历史版本和审计记录继续保留');
+    } catch {
+      setMessage('网络结果未知，请刷新列表核对后再操作');
     } finally {
       setBusy(false);
     }
@@ -704,7 +897,10 @@ export default function DeliveryNoteWorkbench({
           <p className="text-xs text-slate-500">HongdaOS / 商务单据</p>
           <h1 className="text-xl font-semibold text-slate-950">送货单</h1>
           <p className="mt-1 text-xs text-slate-600">
-            {draftId ? '云端草稿 · 修订 V' + draftRevision : noteId
+            {sourceNoteId
+              ? '退回草稿 · 原单 ' + snapshot.documentNo + ' · 基于 V' + sourceNoteVersion
+                + ' · 修订 V' + draftRevision
+              : draftId ? '云端草稿 · 修订 V' + draftRevision : noteId
               ? (snapshot.documentNo || '已开具送货单') + ' · V' + noteVersion
               : '未正式开具'}
             {unsaved ? ' · 有未保存修改' : ''}
@@ -724,7 +920,8 @@ export default function DeliveryNoteWorkbench({
             }))}>
             {snapshot.language === 'zh' ? 'English' : '中文'}
           </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => window.print()}>
+          <button type="button" className="btn-secondary btn-sm" disabled={busy}
+            onClick={() => { void printDocument(); }}>
             打印 / PDF
           </button>
           {noteId && noteStatus === 'ISSUED' && !revising && (
@@ -765,7 +962,7 @@ export default function DeliveryNoteWorkbench({
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="送货单编号" value={snapshot.documentNo} required
                 maxLength={DELIVERY_DOCUMENT_NO_MAX_LENGTH}
-                disabled={Boolean(noteId)}
+                disabled={Boolean(noteId || sourceNoteId)}
                 onChange={value => patch('documentNo', value)} />
               <Field label="送货日期" type="date" value={snapshot.date} required
                 disabled={readOnly} onChange={value => patch('date', value)} />
@@ -965,7 +1162,11 @@ export default function DeliveryNoteWorkbench({
               </button>
               <button type="button" className="btn-primary" disabled={busy}
                 onClick={() => { void issueDocument(); }}>
-                {noteId ? '确认开具新版本 V' + (noteVersion + 1) : '确认开具送货单'}
+                {sourceNoteId
+                  ? '确认重新开具 V' + (sourceNoteVersion + 1)
+                  : noteId
+                    ? '确认开具新版本 V' + (noteVersion + 1)
+                    : '确认开具送货单'}
               </button>
               {noteId && (
                 <button type="button" className="btn-secondary" disabled={busy}
@@ -1048,7 +1249,7 @@ export default function DeliveryNoteWorkbench({
               <DeliveryNotePreview
                 snapshot={snapshot}
                 imageUrls={photoUrls}
-                version={noteVersion || undefined}
+                version={noteVersion || sourceNoteVersion || undefined}
               />
             </div>
           </div>
@@ -1091,14 +1292,18 @@ export default function DeliveryNoteWorkbench({
                       <div>
                         <strong>{row.customer_name || '客户未填写'}</strong>
                         <p className="text-xs text-slate-500">
-                          {row.project_name || '无项目'} · 修订 V{row.revision} ·
+                          {row.project_name || '无项目'}
+                          {row.source_note_id
+                            ? ' · 已退回正式单 · 基于 V' + row.source_note_version
+                            : ''}
+                          {' '}· 修订 V{row.revision} ·
                           {' '}{new Date(row.updated_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
                         </p>
                       </div>
                       <div className="flex gap-2">
                         <button type="button" className="btn-secondary btn-sm"
                           onClick={() => { void openDraft(row.id); }}>打开</button>
-                        {row.owner_profile_id === profileId && (
+                        {row.owner_profile_id === profileId && !row.source_note_id && (
                           <button type="button" className="btn-secondary btn-sm"
                             onClick={() => { void deleteDraft(row.id, row.revision); }}>移入回收</button>
                         )}
@@ -1119,8 +1324,31 @@ export default function DeliveryNoteWorkbench({
                           {' '}V{row.latest_version} · {row.status}
                         </p>
                       </div>
-                      <button type="button" className="btn-secondary btn-sm"
-                        onClick={() => { void openNote(row.id); }}>查看 / 打印</button>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="btn-secondary btn-sm"
+                          disabled={busy}
+                          onClick={() => { void openNote(row.id); }}>查看 / 打印</button>
+                        {row.status === 'ISSUED'
+                          && (row.owner_profile_id === profileId
+                            || ['admin', 'manager'].includes(userRole)) && (
+                          <>
+                            <button type="button" className="btn-secondary btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                void returnNoteToDraft(row.id, row.latest_version);
+                              }}>
+                              退回草稿箱
+                            </button>
+                            <button type="button" className="btn-danger btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                void deleteIssuedNote(row.id, row.latest_version);
+                              }}>
+                              删除
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

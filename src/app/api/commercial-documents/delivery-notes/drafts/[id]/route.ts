@@ -18,7 +18,7 @@ export async function GET(_request: NextRequest, { params }: Context) {
   const ctx = await deliveryContext();
   if (!ctx) return deliveryResponse({ ok: false }, 403);
   let query = ctx.db.from('commercial_delivery_drafts')
-    .select('id,owner_profile_id,revision,draft_json,updated_at')
+    .select('id,owner_profile_id,revision,draft_json,source_note_id,source_note_version,updated_at')
     .eq('id', params.id)
     .eq('org_id', ctx.profile.org_id)
     .eq('status', 'active');
@@ -41,6 +41,8 @@ export async function GET(_request: NextRequest, { params }: Context) {
     draft: draft.data.draft_json,
     id: draft.data.id,
     revision: draft.data.revision,
+    sourceNoteId: draft.data.source_note_id,
+    sourceNoteVersion: draft.data.source_note_version,
     updatedAt: draft.data.updated_at,
     canEdit: draft.data.owner_profile_id === ctx.profile.id,
     revisions: revisions.data ?? [],
@@ -111,12 +113,19 @@ export async function DELETE(request: NextRequest, { params }: Context) {
     p_expected_revision: revision,
   });
   if (result.error) {
+    const returnedDraft = result.error.message.includes(
+      'RETURNED_DRAFT_DELETE_FORBIDDEN',
+    );
     return deliveryResponse({
       ok: false,
-      message: result.error.message.includes('VERSION_CONFLICT')
+      message: returnedDraft
+        ? '退回草稿关联原正式送货单，不能直接移入回收'
+        : result.error.message.includes('VERSION_CONFLICT')
         ? '草稿已改变，不能直接删除'
         : '删除失败',
-    }, result.error.message.includes('VERSION_CONFLICT') ? 409 : 503);
+    }, returnedDraft
+      ? 403
+      : result.error.message.includes('VERSION_CONFLICT') ? 409 : 503);
   }
   return deliveryResponse({ ok: true });
 }

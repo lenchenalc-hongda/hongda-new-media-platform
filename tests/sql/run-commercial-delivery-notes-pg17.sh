@@ -48,7 +48,9 @@ psql_db -q -f /work/tests/sql/wos_production_bootstrap_fixture.sql
 psql_db -q -1 -f /work/supabase/production-bootstrap/20261123_app_schema.sql
 psql_db -q -f /work/supabase/migrations/20261201110000_commercial_delivery_notes.sql
 psql_db -q -f /work/supabase/migrations/20261202110000_commercial_delivery_editable_document_no.sql
+psql_db -q -f /work/supabase/migrations/20261202160000_commercial_delivery_draft_actions.sql
 psql_db -q -f /work/tests/sql/commercial-delivery-notes-pg17-assertions.sql
+psql_db -q -f /work/tests/sql/commercial-delivery-notes-draft-actions-pg17-assertions.sql
 psql_db -q -f /work/tests/sql/commercial-delivery-notes-concurrency-seed.sql
 
 run_pair() {
@@ -63,7 +65,7 @@ run_pair() {
   wait "$second_pid"
 }
 
-for mode in save-create save-conflict save-cas issue issue-conflict revise receipt void; do
+for mode in save-create save-conflict save-cas issue issue-conflict revise receipt void return reissue delete; do
   run_pair "$mode"
 done
 psql_db -q -f /work/tests/sql/commercial-delivery-notes-concurrency-assertions.sql

@@ -60,14 +60,23 @@ export interface DeliveryDraftSummary {
   language: DeliveryLanguage;
   customer_name: string;
   project_name: string;
+  source_note_id: string | null;
+  source_note_version: number | null;
   updated_at: string;
 }
+
+export type DeliveryNoteStatus =
+  | 'ISSUED'
+  | 'RECEIPT_RECORDED'
+  | 'VOID'
+  | 'RETURNED_TO_DRAFT'
+  | 'DELETED';
 
 export interface DeliveryNoteSummary {
   id: string;
   owner_profile_id: string;
   document_no: string;
-  status: 'ISSUED' | 'RECEIPT_RECORDED' | 'VOID';
+  status: DeliveryNoteStatus;
   latest_version: number;
   customer_name: string;
   project_name: string;
@@ -363,6 +372,28 @@ export function validateDeliveryNote(snapshot: DeliveryNoteSnapshot): string[] {
     errors.push('金额计算失败，请核对数量与单价');
   }
   return errors;
+}
+
+export function shouldIssueBeforeDeliveryPrint({
+  noteId,
+  noteVersion,
+  revising,
+  unsaved,
+  noteStatus,
+}: {
+  noteId: string;
+  noteVersion: number;
+  revising: boolean;
+  unsaved: boolean;
+  noteStatus: string;
+}): boolean {
+  return !(
+    noteId
+    && noteVersion > 0
+    && !revising
+    && !unsaved
+    && ['ISSUED', 'RECEIPT_RECORDED', 'VOID'].includes(noteStatus)
+  );
 }
 
 export function deliveryNoteFingerprint(snapshot: DeliveryNoteSnapshot): string {

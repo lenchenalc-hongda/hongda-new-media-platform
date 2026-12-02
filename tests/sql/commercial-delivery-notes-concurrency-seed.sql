@@ -136,7 +136,10 @@ BEGIN
     ('request_revise_a','55000000-0000-4000-8000-000000000007'),
     ('request_revise_b','55000000-0000-4000-8000-000000000008'),
     ('request_receipt','55000000-0000-4000-8000-000000000009'),
-    ('request_void','55000000-0000-4000-8000-000000000010');
+    ('request_void','55000000-0000-4000-8000-000000000010'),
+    ('request_return','55000000-0000-4000-8000-000000000020'),
+    ('request_reissue','55000000-0000-4000-8000-000000000021'),
+    ('request_delete','55000000-0000-4000-8000-000000000022');
 
   v_result := public.commercial_delivery_save_draft(
     NULL,0,'55000000-0000-4000-8000-000000000011',v_snapshot
@@ -191,5 +194,41 @@ BEGIN
   );
   INSERT INTO public.delivery_concurrency_context
   VALUES ('void_note',v_result->>'noteId');
+
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'55000000-0000-4000-8000-000000000023',v_snapshot
+  );
+  v_result := public.commercial_delivery_issue_note(
+    (v_result->>'draftId')::uuid,NULL,1,
+    '55000000-0000-4000-8000-000000000024',v_snapshot
+  );
+  INSERT INTO public.delivery_concurrency_context
+  VALUES ('return_note',v_result->>'noteId');
+
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'55000000-0000-4000-8000-000000000025',v_snapshot
+  );
+  v_result := public.commercial_delivery_issue_note(
+    (v_result->>'draftId')::uuid,NULL,1,
+    '55000000-0000-4000-8000-000000000026',v_snapshot
+  );
+  INSERT INTO public.delivery_concurrency_context
+  VALUES ('reissue_note',v_result->>'noteId');
+  v_result := public.commercial_delivery_return_note_to_draft(
+    (v_result->>'noteId')::uuid,1,
+    '55000000-0000-4000-8000-000000000027'
+  );
+  INSERT INTO public.delivery_concurrency_context
+  VALUES ('reissue_draft',v_result->>'draftId');
+
+  v_result := public.commercial_delivery_save_draft(
+    NULL,0,'55000000-0000-4000-8000-000000000028',v_snapshot
+  );
+  v_result := public.commercial_delivery_issue_note(
+    (v_result->>'draftId')::uuid,NULL,1,
+    '55000000-0000-4000-8000-000000000029',v_snapshot
+  );
+  INSERT INTO public.delivery_concurrency_context
+  VALUES ('delete_note',v_result->>'noteId');
 END;
 $seed$;
