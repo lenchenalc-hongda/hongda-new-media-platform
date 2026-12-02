@@ -22,6 +22,7 @@ trap cleanup EXIT INT TERM
 [[ "$CONTAINER" =~ ^codex-supplier-management-pg17-[A-Za-z0-9_.-]+$ ]] \
   || fail CONTAINER_NAME_NOT_OWNED
 
+sleep 2
 docker run -d \
   --name "$CONTAINER" \
   --network none \
@@ -31,13 +32,18 @@ docker run -d \
   "$IMAGE" >/dev/null
 
 ready=0
+stable_checks=0
 for _ in {1..90}; do
-  if docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 \
-    && docker exec "$CONTAINER" psql -X -U postgres -d postgres \
-      -Atqc 'select 1' >/dev/null 2>&1
+  if docker exec "$CONTAINER" psql -X -U postgres -d postgres \
+    -Atqc 'select 1' >/dev/null 2>&1
   then
-    ready=1
-    break
+    stable_checks=$((stable_checks + 1))
+    if [[ "$stable_checks" -ge 3 ]]; then
+      ready=1
+      break
+    fi
+  else
+    stable_checks=0
   fi
   sleep 1
 done
