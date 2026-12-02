@@ -105,6 +105,12 @@ assert(editor.includes('本次成交单价'));
 assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
 assert(editor.includes('一键保存并打印'));
+assert(!editor.includes('关联 CPC 客户（可选）'),
+  'Supplier order editor must not expose the optional CPC customer association');
+assert(!editor.includes('关联 CPC 项目（可选）'),
+  'Supplier order editor must not expose the optional CPC project association');
+assert(!editor.includes('<strong>关联客户 / 项目：</strong>'),
+  'Supplier order preview must not print the removed CPC association');
 assert(editor.includes('attachSupplierPrintDocument'),
   'Printing must detach the A4 document from scroll and sticky layout ancestors');
 assert(editor.includes('body > *:not(#supplier-print)'),

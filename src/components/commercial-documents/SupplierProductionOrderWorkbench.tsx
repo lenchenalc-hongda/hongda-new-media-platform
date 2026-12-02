@@ -79,6 +79,7 @@ type OrderFields = Record<string, string> & {
   orderDate: string;
   deliveryDate: string;
   buyerName: string;
+  // Compatibility-only legacy keys: hidden in the UI, preserved for historical snapshots.
   customerReferenceId: string;
   customerName: string;
   cpcProjectId: string;
@@ -312,10 +313,6 @@ export default function SupplierProductionOrderWorkbench({
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [supplierProducts, setSupplierProducts] = useState<Product[]>([]);
   const [productSearch, setProductSearch] = useState('');
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [customers, setCustomers] = useState<Array<{ id: string; name: string }>>([]);
-  const [projects, setProjects] = useState<Array<{ id: string; title: string }>>([]);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [attachmentBusy, setAttachmentBusy] = useState('');
   const [linePhotoItemId, setLinePhotoItemId] = useState<number | null>(null);
@@ -400,51 +397,6 @@ export default function SupplierProductionOrderWorkbench({
       controller.abort();
     };
   }, [supplierOpen, supplierSearch]);
-
-  useEffect(() => {
-    if (!customerOpen) return;
-    const term = customerSearch.trim();
-    if (!term) {
-      setCustomers([]);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      const response = await fetch(
-        '/api/commercial-documents/suppliers/cpc-options?q=' + encodeURIComponent(term),
-        { cache: 'no-store', signal: controller.signal },
-      ).catch(() => null);
-      const json = response ? await response.json().catch(() => null) : null;
-      if (!controller.signal.aborted) {
-        setCustomers(response?.ok && json?.ok ? json.customers ?? [] : []);
-      }
-    }, 240);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [customerOpen, customerSearch]);
-
-  useEffect(() => {
-    if (!order.customerReferenceId) {
-      setProjects([]);
-      return;
-    }
-    const controller = new AbortController();
-    void fetch(
-      '/api/commercial-documents/suppliers/cpc-options?customerId='
-      + encodeURIComponent(order.customerReferenceId),
-      { cache: 'no-store', signal: controller.signal },
-    ).then(async response => {
-      const json = await response.json().catch(() => null);
-      if (!controller.signal.aborted) {
-        setProjects(response.ok && json?.ok ? json.projects ?? [] : []);
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setProjects([]);
-    });
-    return () => controller.abort();
-  }, [order.customerReferenceId]);
 
   useEffect(() => {
     const paths = Array.from(new Set([
@@ -1042,56 +994,6 @@ export default function SupplierProductionOrderWorkbench({
               <Field label="要求交货日期" type="date" required value={order.deliveryDate}
                 onChange={value => patchOrder('deliveryDate', value)} />
             </div>
-            <div className="relative">
-              <Field label="关联 CPC 客户（可选）" value={order.customerName}
-                placeholder="搜索 CPC 客户"
-                onChange={value => {
-                  patchOrder('customerName', value);
-                  setCustomerSearch(value);
-                  setCustomerOpen(true);
-                }} />
-              {customerOpen && customerSearch.trim() && (
-                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-lg">
-                  {customers.map(customer => (
-                    <button key={customer.id} type="button"
-                      className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-100"
-                      onClick={() => {
-                        setSnapshot(previous => ({
-                          ...previous,
-                          order: {
-                            ...previous.order,
-                            customerReferenceId: customer.id,
-                            customerName: customer.name,
-                            cpcProjectId: '',
-                            project: '',
-                          },
-                        }));
-                        setCustomerOpen(false);
-                      }}>{customer.name}</button>
-                  ))}
-                  {customers.length === 0 && <p className="p-3 text-xs text-slate-500">没有匹配客户</p>}
-                </div>
-              )}
-            </div>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">关联 CPC 项目（可选）</span>
-              <select value={order.cpcProjectId} disabled={!order.customerReferenceId}
-                onChange={event => {
-                  const project = projects.find(row => row.id === event.target.value);
-                  setSnapshot(previous => ({
-                    ...previous,
-                    order: {
-                      ...previous.order,
-                      cpcProjectId: project?.id ?? '',
-                      project: project?.title ?? '',
-                    },
-                  }));
-                }}
-                className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100">
-                <option value="">不关联项目</option>
-                {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
-              </select>
-            </label>
           </Card>
 
           <Card title="02 供应商信息">
@@ -1343,7 +1245,6 @@ export default function SupplierProductionOrderWorkbench({
                   <p><strong>下单日期：</strong>{order.orderDate || '—'}</p>
                   <p><strong>要求交货：</strong>{order.deliveryDate || '—'}</p>
                   <p><strong>采购 / 业务负责人：</strong>{order.buyerName || userName}</p>
-                  <p><strong>关联客户 / 项目：</strong>{[order.customerName, order.project].filter(Boolean).join(' / ') || '—'}</p>
                   <p className="col-span-2"><strong>供应商：</strong>{order.supplier || '—'} · {order.contact || '—'} · {order.phone || '—'}</p>
                   <p className="col-span-2"><strong>供应商地址：</strong>{order.address || '—'}</p>
                 </section>
