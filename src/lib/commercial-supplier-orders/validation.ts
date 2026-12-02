@@ -11,10 +11,22 @@ export interface SupplierOrderLine {
   quantity: string;
   price: string;
   note: string;
+  supplierProductId?: string;
+  productNo?: string;
+  material?: string;
+  priceType?: 'FIXED' | 'NEGOTIATED' | 'TEMPORARY';
+  priceSource?: string;
+  photoPath?: string;
+}
+export interface SupplierOrderAttachment {
+  path: string;
+  name: string;
+  mimeType: string;
 }
 export interface SupplierOrderPayload {
   order: Record<string, string>;
   lines: SupplierOrderLine[];
+  attachments?: SupplierOrderAttachment[];
 }
 export interface SupplierOrderPrintableLine {
   line: SupplierOrderLine;
@@ -39,7 +51,7 @@ export function toThousandths(text: string): bigint | null {
 export function lineAmountThousandths(quantity: string, price: string): bigint | null {
   const q = toThousandths(quantity);
   const p = toThousandths(price);
-  if (q === null || p === null || q <= BigInt(0)) return null;
+  if (q === null || p === null || q <= BigInt(0) || p <= BigInt(0)) return null;
   return (q * p + BigInt(500)) / BigInt(1000); // HALF_UP to 0.001 yuan, per line
 }
 
@@ -128,6 +140,22 @@ export function validateSupplierOrder(snapshot: unknown): SupplierOrderValidatio
         ) || !(line.name as string).trim() || !(line.unit as string).trim()) {
       return { ok: false, message: '请核对生产明细内容、名称和单位' };
     }
+    for (const key of [
+      'supplierProductId','productNo','material','priceType','priceSource','photoPath',
+    ]) {
+      if (line[key] !== undefined
+        && (typeof line[key] !== 'string' || (line[key] as string).length > 3000)) {
+        return { ok: false, message: '生产明细扩展字段格式无效' };
+      }
+    }
+    if (line.priceType !== undefined
+      && !['FIXED','NEGOTIATED','TEMPORARY'].includes(String(line.priceType))) {
+      return { ok: false, message: '产品价格类型无效' };
+    }
+    if (line.supplierProductId
+      && !UUID_PATTERN.test(String(line.supplierProductId))) {
+      return { ok: false, message: '供应商产品引用无效' };
+    }
     const value = lineAmountThousandths(line.quantity as string, line.price as string);
     if (value === null) {
       return { ok: false, message: '数量必须大于0，单价不能为负，最多支持三位小数' };
@@ -137,5 +165,45 @@ export function validateSupplierOrder(snapshot: unknown): SupplierOrderValidatio
       return { ok: false, message: '订单金额超过安全计算范围' };
     }
   }
+  if (object.attachments !== undefined) {
+    if (!Array.isArray(object.attachments) || object.attachments.length > 10) {
+      return { ok: false, message: '技术附件最多10个' };
+    }
+    for (const raw of object.attachments) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { ok: false, message: '技术附件格式无效' };
+      }
+      const attachment = raw as Record<string, unknown>;
+      if (typeof attachment.path !== 'string'
+        || !attachment.path.trim()
+        || attachment.path.length > 1000
+        || typeof attachment.name !== 'string'
+        || attachment.name.length > 300
+        || typeof attachment.mimeType !== 'string'
+        || attachment.mimeType.length > 100) {
+        return { ok: false, message: '技术附件信息不完整' };
+      }
+    }
+  }
   return { ok: true, snapshot: snapshot as SupplierOrderPayload, amountThousandths: Number(total) };
+}
+
+export function supplierOrderFilePath(
+  orgId: string,
+  folder: 'orders' | 'suppliers',
+  ownerOrSupplierId: string,
+  fileName: string,
+  objectNonce = crypto.randomUUID(),
+): string {
+  const safeName = fileName
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(-120) || 'attachment';
+  return [
+    'organizations',
+    orgId,
+    folder,
+    ownerOrSupplierId,
+    objectNonce + '-' + safeName,
+  ].join('/');
 }

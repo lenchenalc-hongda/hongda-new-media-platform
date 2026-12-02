@@ -1,237 +1,1467 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
 import {
   buildSupplierOrderPrintableSnapshot,
   formatSupplierMoney,
+  supplierOrderFilePath,
+  toThousandths,
   validateSupplierOrder,
+  type SupplierOrderAttachment,
+  type SupplierOrderLine,
+  type SupplierOrderPayload,
 } from '@/lib/commercial-supplier-orders/validation';
+import { SUPPLIER_FILE_BUCKET } from '@/lib/commercial-supplier-orders/server';
 
-type Line = { id: number; category: string; name: string; spec: string; unit: string; quantity: string; price: string; note: string };
-type Order = { supplier: string; contact: string; phone: string; address: string; orderDate: string; deliveryDate: string; project: string; receiver: string; deliveryAddress: string; quality: string; technical: string; payment: string; shipping: string; tax: string; remarks: string };
-const CATEGORIES = ['机器设备','夹具与配件','热转印花膜','数码花膜','版费 / 制版','加工费用','其他费用','自定义大项'];
+type Supplier = {
+  id: string;
+  supplier_no: string;
+  company_name: string;
+  category: string;
+  contact_name: string;
+  phone: string;
+  address: string;
+  default_payment_terms: string;
+  default_delivery_terms: string;
+  status: 'active' | 'inactive';
+  version: number;
+};
+
+type Product = {
+  id: string;
+  supplier_id: string;
+  product_no: string;
+  name: string;
+  category: string;
+  spec_model: string;
+  material_process: string;
+  unit: string;
+  image_path: string | null;
+  price_type: 'FIXED' | 'NEGOTIATED';
+  base_price_thousandths: number | null;
+  last_purchase_price_thousandths: number | null;
+  notes: string;
+  status: 'active' | 'inactive';
+  version: number;
+};
+
+type DraftSummary = {
+  id: string;
+  supplier_name: string;
+  revision: number;
+  updated_at: string;
+};
+
+type ConfirmedSummary = {
+  id: string;
+  order_no: string;
+  latest_version: number;
+  supplier_id: string | null;
+  supplier_mode: string;
+};
+
+type VersionRow = {
+  version: number;
+  snapshot: SupplierOrderPayload;
+  saved_at: string;
+};
+
+type OrderFields = Record<string, string> & {
+  supplierId: string;
+  supplierMode: 'REGISTERED' | 'TEMPORARY';
+  supplier: string;
+  supplierNo: string;
+  supplierCategory: string;
+  contact: string;
+  phone: string;
+  address: string;
+  orderDate: string;
+  deliveryDate: string;
+  buyerName: string;
+  customerReferenceId: string;
+  customerName: string;
+  cpcProjectId: string;
+  project: string;
+  material: string;
+  dimensionsColors: string;
+  printingProcess: string;
+  sampleRequirement: string;
+  qualityStandard: string;
+  packagingRequirement: string;
+  inspectionRequirement: string;
+  specialRequirements: string;
+  receiver: string;
+  receiverPhone: string;
+  deliveryAddress: string;
+  shipping: string;
+  freightPayer: string;
+  tax: string;
+  payment: string;
+  remarks: string;
+};
+
+const CATEGORIES = [
+  '机器设备','夹具与配件','热转印花膜','数码花膜','版费 / 制版','加工费用','其他费用',
+];
 const today = () => new Date().toLocaleDateString('en-CA');
-const emptyOrder = (): Order => ({ supplier: '', contact: '', phone: '', address: '', orderDate: today(), deliveryDate: '', project: '', receiver: '', deliveryAddress: '', quality: '', technical: '', payment: '', shipping: '', tax: '未约定', remarks: '' });
-function Input({ label, value, onChange, type = 'text', area = false }: { label: string; value: string; onChange: (v: string) => void; type?: string; area?: boolean }) {
-  return <label className="block min-w-0"><span className="block text-xs font-medium text-gray-600 mb-1">{label}</span>{area
-    ? <textarea rows={2} value={value} onChange={e => onChange(e.target.value)} maxLength={3000} className="w-full border rounded-lg p-2 text-sm" />
-    : <input type={type} value={value} onChange={e => onChange(e.target.value)} maxLength={300} className="w-full border rounded-lg p-2 text-sm" />}</label>;
+
+function emptyOrder(userName: string): OrderFields {
+  return {
+    supplierId: '',
+    supplierMode: 'TEMPORARY',
+    supplier: '',
+    supplierNo: '',
+    supplierCategory: '',
+    contact: '',
+    phone: '',
+    address: '',
+    orderDate: today(),
+    deliveryDate: '',
+    buyerName: userName,
+    customerReferenceId: '',
+    customerName: '',
+    cpcProjectId: '',
+    project: '',
+    material: '',
+    dimensionsColors: '',
+    printingProcess: '',
+    sampleRequirement: '',
+    qualityStandard: '',
+    packagingRequirement: '',
+    inspectionRequirement: '',
+    specialRequirements: '',
+    receiver: '',
+    receiverPhone: '',
+    deliveryAddress: '',
+    shipping: '',
+    freightPayer: '供方承担',
+    tax: '未约定',
+    payment: '',
+    remarks: '',
+  };
 }
-export default function SupplierProductionOrderWorkbench({ userName }: { userName: string }) {
-  const [order, setOrder] = useState<Order>(emptyOrder);
-  const [lines, setLines] = useState<Line[]>([]);
+
+function emptySnapshot(userName: string): SupplierOrderPayload {
+  return { order: emptyOrder(userName), lines: [], attachments: [] };
+}
+
+function newLine(id: number, category: string, product?: Product): SupplierOrderLine {
+  if (!product) {
+    return {
+      id,
+      category,
+      name: '',
+      spec: '',
+      material: '',
+      unit: '项',
+      quantity: '1',
+      price: '',
+      note: '',
+      priceType: 'TEMPORARY',
+      priceSource: 'MANUAL_TEMPORARY',
+    };
+  }
+  const fixed = product.price_type === 'FIXED';
+  return {
+    id,
+    category: product.category,
+    supplierProductId: product.id,
+    productNo: product.product_no,
+    name: product.name,
+    spec: product.spec_model,
+    material: product.material_process,
+    unit: product.unit,
+    quantity: '1',
+    price: fixed && product.base_price_thousandths !== null
+      ? (product.base_price_thousandths / 1000).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+      : '',
+    note: fixed
+      ? product.notes
+      : [
+        product.notes,
+        product.last_purchase_price_thousandths === null
+          ? ''
+          : '最近采购参考价：¥' + formatSupplierMoney(product.last_purchase_price_thousandths),
+      ].filter(Boolean).join('\n'),
+    priceType: fixed ? 'FIXED' : 'NEGOTIATED',
+    priceSource: fixed ? 'SUPPLIER_FIXED' : 'SUPPLIER_NEGOTIATED',
+    photoPath: product.image_path || undefined,
+  };
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  multiline = false,
+  required = false,
+  disabled = false,
+  placeholder,
+  maxLength = 500,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  type?: string;
+  multiline?: boolean;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1 block text-xs font-medium text-slate-600">
+        {label}{required && <span className="ml-1 text-red-600">*</span>}
+      </span>
+      {multiline ? (
+        <textarea rows={3} value={value} disabled={disabled} maxLength={maxLength}
+          placeholder={placeholder}
+          onChange={event => onChange(event.target.value)}
+          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100" />
+      ) : (
+        <input type={type} value={value} disabled={disabled} maxLength={maxLength}
+          placeholder={placeholder}
+          onChange={event => onChange(event.target.value)}
+          className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100" />
+      )}
+    </label>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+async function waitForSupplierPrintReady() {
+  if (document.fonts?.ready) await document.fonts.ready;
+  const images = Array.from(
+    document.querySelectorAll<HTMLImageElement>('#supplier-print img'),
+  );
+  await Promise.race([
+    Promise.all(images.map(image => image.decode().catch(() => undefined))),
+    new Promise(resolve => window.setTimeout(resolve, 3000)),
+  ]);
+  await new Promise<void>(resolve =>
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => resolve())));
+}
+
+export default function SupplierProductionOrderWorkbench({
+  userName,
+  userRole,
+  profileId,
+  orgId,
+}: {
+  userName: string;
+  userRole: string;
+  profileId: string;
+  orgId: string;
+}) {
+  const [snapshot, setSnapshot] = useState<SupplierOrderPayload>(
+    () => emptySnapshot(userName),
+  );
   const [nextId, setNextId] = useState(1);
-  const [printError, setPrintError] = useState('');
-  const [draftId, setDraftId] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
-  const [savedList, setSavedList] = useState<Array<{id:string;supplier_name:string;revision:number;updated_at:string}>>([]);
-  const [listOpen, setListOpen] = useState(false);
+  const [draftId, setDraftId] = useState('');
+  const [draftRevision, setDraftRevision] = useState(0);
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState('');
+  const [confirmedId, setConfirmedId] = useState('');
+  const [confirmedVersion, setConfirmedVersion] = useState(0);
+  const [confirmedNo, setConfirmedNo] = useState('');
+  const [displayedVersion, setDisplayedVersion] = useState(0);
+  const [versionHistory, setVersionHistory] = useState<VersionRow[]>([]);
+  const [revising, setRevising] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
-  const [confirmedId,setConfirmedId] = useState<string|null>(null);
-  const [confirmedVersion,setConfirmedVersion] = useState(0);
-  const [confirmedNo,setConfirmedNo] = useState('');
-  const [confirmedList,setConfirmedList] = useState<Array<{id:string;order_no:string;latest_version:number}>>([]);
-  const [historyOpen,setHistoryOpen] = useState(false);
-  const [confirming,setConfirming] = useState(false);
-  const [confirmRequestId,setConfirmRequestId] = useState<string|null>(null);
-  const [ownerReadOnly,setOwnerReadOnly] = useState(false);
-  const [displayedVersion,setDisplayedVersion] = useState(0);
-  const [versionHistory,setVersionHistory] = useState<Array<{
-    version:number; snapshot:{order:Order;lines:Line[]};saved_at:string;
-  }>>([]);
-  const viewVersion = (version:number) => {
-    const selected = versionHistory.find(entry=>entry.version===version);
-    if(!selected) return;
-    setOrder(selected.snapshot.order);
-    setLines(selected.snapshot.lines);
-    setNextId(Math.max(0,...selected.snapshot.lines.map(l=>Number(l.id)||0))+1);
-    setDisplayedVersion(version);
-    setReadOnly(ownerReadOnly || version!==confirmedVersion);
-    setConfirmRequestId(null);
-    setSaveMessage(version===confirmedVersion?'正在查看最新版本':'正在查看历史 V'+version+'（只读，允许打印）');
+  const [ownerReadOnly, setOwnerReadOnly] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [errors, setErrors] = useState<string[]>([]);
+  const [activePane, setActivePane] = useState<'edit' | 'preview'>('edit');
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<'drafts' | 'confirmed'>('drafts');
+  const [libraryQuery, setLibraryQuery] = useState('');
+  const [drafts, setDrafts] = useState<DraftSummary[]>([]);
+  const [confirmedOrders, setConfirmedOrders] = useState<ConfirmedSummary[]>([]);
+  const [supplierOpen, setSupplierOpen] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const [supplierOptions, setSupplierOptions] = useState<Supplier[]>([]);
+  const [suppliersLoading, setSuppliersLoading] = useState(false);
+  const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
+  const [supplierProducts, setSupplierProducts] = useState<Product[]>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customers, setCustomers] = useState<Array<{ id: string; name: string }>>([]);
+  const [projects, setProjects] = useState<Array<{ id: string; title: string }>>([]);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [attachmentBusy, setAttachmentBusy] = useState('');
+  const [linePhotoItemId, setLinePhotoItemId] = useState<number | null>(null);
+  const linePhotoInput = useRef<HTMLInputElement | null>(null);
+  const attachmentInput = useRef<HTMLInputElement | null>(null);
+  const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
+  const issueRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
+  const issueInFlight = useRef(false);
+  const printInFlight = useRef(false);
+
+  const order = snapshot.order as OrderFields;
+  const lines = snapshot.lines;
+  const attachments = snapshot.attachments ?? [];
+  const printable = useMemo(
+    () => buildSupplierOrderPrintableSnapshot(snapshot),
+    [snapshot],
+  );
+  const unsaved = Boolean(
+    lastSavedSnapshot
+    && JSON.stringify(snapshot) !== lastSavedSnapshot,
+  );
+  const canManageProducts = ['admin', 'manager'].includes(userRole);
+
+  const patchOrder = (key: keyof OrderFields, value: string) => {
+    setSnapshot(previous => ({
+      ...previous,
+      order: { ...previous.order, [key]: value },
+    }));
+    setErrors([]);
+    setMessage('');
+    issueRequest.current = null;
   };
-  const newOrder = () => {
-    if (!window.confirm('新建布产单会清空当前页面中未保存的内容，确定继续吗？')) return;
-    setOrder(emptyOrder()); setLines([]); setNextId(1);
-    setDraftId(null); setRevision(0); setReadOnly(false);
-    setConfirmedId(null); setConfirmedVersion(0); setConfirmedNo('');
-    setOwnerReadOnly(false);setDisplayedVersion(0);setVersionHistory([]);
-    setConfirmRequestId(null); setSaveMessage('已开始新建布产单'); setPrintError('');
+
+  const patchAttachment = (next: SupplierOrderAttachment[]) => {
+    setSnapshot(previous => ({ ...previous, attachments: next }));
+    issueRequest.current = null;
   };
-  const loadConfirmedList = async () => {
-    try {
-      const res=await fetch('/api/commercial-documents/production-orders/confirmed',{cache:'no-store'});
-      const data=await res.json();
-      if(!res.ok||!data.ok)throw Error(data.message||'查询失败');
-      setConfirmedList(data.orders);setHistoryOpen(true);setSaveMessage('');
-    }catch(e){setSaveMessage(e instanceof Error?e.message:'查询失败');}
-  };
-  const openConfirmed = async (id:string) => {
-    try {
-      const res=await fetch('/api/commercial-documents/production-orders/confirmed/'+id,{cache:'no-store'});
-      const data=await res.json();
-      if(!res.ok||!data.ok||!data.versions?.length)throw Error(data.message||'读取失败');
-      const snapshot=data.versions[0].snapshot;
-      if(!snapshot?.order||!Array.isArray(snapshot.lines))throw Error('版本内容无效');
-      setOrder(snapshot.order);setLines(snapshot.lines);
-      setNextId(Math.max(0,...snapshot.lines.map((l:Line)=>Number(l.id)||0))+1);
-      setConfirmedId(data.order.id);setConfirmedVersion(data.order.latest_version);setConfirmedNo(data.order.order_no);
-      setVersionHistory(data.versions);setDisplayedVersion(data.order.latest_version);
-      setOwnerReadOnly(Boolean(data.readOnly));setReadOnly(Boolean(data.readOnly));setHistoryOpen(false);
-      setDraftId(null);setRevision(0);setConfirmRequestId(null);
-      setSaveMessage(data.readOnly?'其他业务员订单：只读预览':'已载入正式订单，可修改后保存为新版本');
-    }catch(e){setSaveMessage(e instanceof Error?e.message:'读取失败');}
-  };
-  const saveConfirmed = async () => {
-    if(confirming||readOnly)return;
-    setConfirming(true);setSaveMessage('');
-    const requestId=confirmRequestId||crypto.randomUUID();
-    setConfirmRequestId(requestId);
-    try{
-      const res=await fetch('/api/commercial-documents/production-orders/confirmed',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({requestId,orderId:confirmedId,expectedVersion:confirmedVersion,snapshot:{order,lines}})
-      });
-      const data=await res.json();
-      if(!res.ok||!data.ok)throw Error(data.message||'保存失败');
-      setConfirmedId(data.orderId);setConfirmedVersion(data.version);setConfirmedNo(data.orderNo);
-      setDisplayedVersion(data.version);
-      setVersionHistory(prev=>[{version:data.version,snapshot:{order,lines},saved_at:data.savedAt},...prev]);
-      setConfirmRequestId(null);
-      setSaveMessage('已保存正式布产单 '+data.orderNo+' · V'+data.version+'（仅结构化数据，PDF 原件归档未完成）');
-    }catch(e){setSaveMessage(e instanceof Error?e.message:'保存失败，可重试；请保留当前页面');}
-    finally{setConfirming(false);}
-  };
-  const loadList = async () => {
-    try {
-      const res = await fetch('/api/commercial-documents/production-orders/drafts',{cache:'no-store'});
-      const data = await res.json();
-      if(!res.ok||!data.ok) throw Error(data.message||'查询失败');
-      setSavedList(data.drafts);setListOpen(true);setSaveMessage('');
-    } catch(e) {setSaveMessage(e instanceof Error?e.message:'读取失败');}
-  };
-  const openDraft = async (id:string) => {
-    try {
-      const res=await fetch('/api/commercial-documents/production-orders/drafts/'+id,{cache:'no-store'});
-      const data=await res.json();
-      if(!res.ok||!data.ok) throw Error(data.message||'打开失败');
-      if(!data.draft?.order||!Array.isArray(data.draft?.lines))throw Error('草稿内容不完整');
-      setOrder(data.draft.order);setLines(data.draft.lines);
-      setNextId(Math.max(0,...data.draft.lines.map((l:Line)=>Number(l.id)||0))+1);
-      setDraftId(data.id);setRevision(data.revision);setReadOnly(Boolean(data.readOnly));
-      setConfirmedId(null);setConfirmedVersion(0);setConfirmedNo('');setConfirmRequestId(null);
-      setOwnerReadOnly(false);setDisplayedVersion(0);setVersionHistory([]);
-      setListOpen(false);setSaveMessage(data.readOnly?'只读：其他负责人的草稿':'已打开云端草稿');
-    } catch(e){setSaveMessage(e instanceof Error?e.message:'打开失败');}
-  };
-  const saveDraft = async () => {
-    if(saving||readOnly)return;
-    setSaving(true);setSaveMessage('');
-    try {
-      const isUpdate=Boolean(draftId);
-      const res=await fetch('/api/commercial-documents/production-orders/drafts'+(draftId?'/'+draftId:''),{
-        method:isUpdate?'PATCH':'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({draft:{order,lines},...(isUpdate?{expectedRevision:revision}:{})})
-      });
-      const data=await res.json();
-      if(!res.ok||!data.ok)throw Error(data.message||'保存失败');
-      setDraftId(data.id);setRevision(data.revision);
-      setSaveMessage('云端草稿已保存 · '+new Date().toLocaleString('zh-CN'));
-    }catch(e){setSaveMessage(e instanceof Error?e.message:'保存失败，请保留当前内容');}
-    finally{setSaving(false);}
-  };
-  const [number] = useState(() => 'HD-BP-' + new Date().toISOString().slice(2,7).replace('-','') + '-' + Math.random().toString(36).slice(2,10).toUpperCase());
-  const printable = useMemo(() => buildSupplierOrderPrintableSnapshot({ order, lines }), [order, lines]);
-  const update = (field: keyof Order, value: string) => {setConfirmRequestId(null);setOrder(prev => ({ ...prev, [field]: value }));};
-  const add = (category: string) => { setConfirmRequestId(null);setLines(prev => [...prev, { id: nextId, category, name: category === '自定义大项' ? '' : category, spec: '', unit: '项', quantity: '1', price: '', note: '' }]); setNextId(n => n + 1); };
-  const updateLine = (id: number, field: keyof Line, value: string) => {setConfirmRequestId(null);setLines(prev => prev.map(line => line.id === id ? { ...line, [field]: value } : line));};
-  const print = () => {
-    const checked = validateSupplierOrder({ order, lines });
-    if (!checked.ok) {
-      setPrintError(checked.message); return;
+
+  function newOrder() {
+    if (unsaved && !window.confirm('当前内容尚未保存，确定新建布产单吗？')) return;
+    setSnapshot(emptySnapshot(userName));
+    setNextId(1);
+    setDraftId('');
+    setDraftRevision(0);
+    setLastSavedSnapshot('');
+    setConfirmedId('');
+    setConfirmedVersion(0);
+    setConfirmedNo('');
+    setDisplayedVersion(0);
+    setVersionHistory([]);
+    setSelectedSupplier(null);
+    setSupplierProducts([]);
+    setReadOnly(false);
+    setOwnerReadOnly(false);
+    setRevising(false);
+    setErrors([]);
+    setMessage('');
+  }
+
+  useEffect(() => {
+    if (!supplierOpen) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSuppliersLoading(true);
+      try {
+        const params = new URLSearchParams({ status: 'active' });
+        if (supplierSearch.trim()) params.set('search', supplierSearch.trim());
+        const response = await fetch(
+          '/api/commercial-documents/suppliers?' + params.toString(),
+          { cache: 'no-store', signal: controller.signal },
+        );
+        const json = await response.json().catch(() => null);
+        if (!controller.signal.aborted) {
+          setSupplierOptions(response.ok && json?.ok ? json.suppliers ?? [] : []);
+        }
+      } finally {
+        if (!controller.signal.aborted) setSuppliersLoading(false);
+      }
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [supplierOpen, supplierSearch]);
+
+  useEffect(() => {
+    if (!customerOpen) return;
+    const term = customerSearch.trim();
+    if (!term) {
+      setCustomers([]);
+      return;
     }
-    setPrintError(''); window.print();
-  };
-  return <div className="mx-auto max-w-[1600px] px-4 py-6">
-    <style>{`@media print { body * { visibility: hidden !important; } #supplier-print, #supplier-print * { visibility: visible !important; } #supplier-print { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; border: 0; padding: 12mm; } .supplier-no-print { display: none !important; } @page { size: A4; margin: 8mm; } .supplier-row { break-inside: avoid; } }`}</style>
-    <div className="supplier-no-print mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-gray-900">供应商布产单</h1><p className="mt-1 text-sm text-gray-500">东莞宏达外协委托生产 · 仅中文版</p></div>
-      <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={newOrder} className="rounded-lg border px-4 py-2.5 text-sm font-semibold hover:bg-gray-50">新建布产单</button>
-      <button type="button" onClick={loadConfirmedList} className="rounded-lg border px-4 py-2.5 text-sm font-semibold hover:bg-gray-50">已保存布产单</button>
-      <button type="button" onClick={saveConfirmed} disabled={confirming||readOnly} className="rounded-lg border border-emerald-600 px-4 py-2.5 text-sm font-semibold text-emerald-700 disabled:opacity-50">{confirming?'保存中...':'保存正式文件'}</button>
-      <button type="button" onClick={loadList} className="rounded-lg border px-4 py-2.5 text-sm font-semibold hover:bg-gray-50">云端草稿箱</button>
-      <button type="button" onClick={saveDraft} disabled={saving||readOnly} className="rounded-lg border border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-700 disabled:opacity-50">{saving?'保存中...':'保存到云端草稿'}</button>
-      <button type="button" onClick={print} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">校验并打印 / 另存 PDF</button>
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const response = await fetch(
+        '/api/commercial-documents/suppliers/cpc-options?q=' + encodeURIComponent(term),
+        { cache: 'no-store', signal: controller.signal },
+      ).catch(() => null);
+      const json = response ? await response.json().catch(() => null) : null;
+      if (!controller.signal.aborted) {
+        setCustomers(response?.ok && json?.ok ? json.customers ?? [] : []);
+      }
+    }, 240);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [customerOpen, customerSearch]);
+
+  useEffect(() => {
+    if (!order.customerReferenceId) {
+      setProjects([]);
+      return;
+    }
+    const controller = new AbortController();
+    void fetch(
+      '/api/commercial-documents/suppliers/cpc-options?customerId='
+      + encodeURIComponent(order.customerReferenceId),
+      { cache: 'no-store', signal: controller.signal },
+    ).then(async response => {
+      const json = await response.json().catch(() => null);
+      if (!controller.signal.aborted) {
+        setProjects(response.ok && json?.ok ? json.projects ?? [] : []);
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setProjects([]);
+    });
+    return () => controller.abort();
+  }, [order.customerReferenceId]);
+
+  useEffect(() => {
+    const paths = Array.from(new Set([
+      ...lines.map(line => line.photoPath || ''),
+      ...attachments.map(row => row.path),
+    ].filter(Boolean)));
+    if (paths.length === 0) {
+      setPhotoUrls({});
+      return;
+    }
+    const client = createClient();
+    if (!client) return;
+    let cancelled = false;
+    void Promise.all(paths.map(async path => {
+      const signed = await client.storage.from(SUPPLIER_FILE_BUCKET)
+        .createSignedUrl(path, 3600);
+      return signed.data?.signedUrl ? [path, signed.data.signedUrl] as const : null;
+    })).then(rows => {
+      if (!cancelled) {
+        setPhotoUrls(Object.fromEntries(rows.filter(
+          (row): row is readonly [string, string] => row !== null,
+        )));
+      }
+    });
+    return () => { cancelled = true; };
+  }, [lines, attachments]);
+
+  async function loadLibrary() {
+    const [draftResponse, confirmedResponse] = await Promise.all([
+      fetch('/api/commercial-documents/production-orders/drafts', { cache: 'no-store' }),
+      fetch('/api/commercial-documents/production-orders/confirmed', { cache: 'no-store' }),
+    ]);
+    const [draftJson, confirmedJson] = await Promise.all([
+      draftResponse.json().catch(() => null),
+      confirmedResponse.json().catch(() => null),
+    ]);
+    if (draftResponse.ok && draftJson?.ok) setDrafts(draftJson.drafts ?? []);
+    if (confirmedResponse.ok && confirmedJson?.ok) setConfirmedOrders(confirmedJson.orders ?? []);
+  }
+
+  async function openLibrary() {
+    await loadLibrary();
+    setLibraryOpen(true);
+  }
+
+  async function selectSupplier(supplier: Supplier) {
+    if (lines.length > 0
+      && order.supplierId !== supplier.id
+      && !window.confirm('切换供应商会清空当前产品明细，确定继续吗？')) return;
+    setSelectedSupplier(supplier);
+    setSupplierProducts([]);
+    setSnapshot(previous => ({
+      ...previous,
+      order: {
+        ...previous.order,
+        supplierId: supplier.id,
+        supplierMode: 'REGISTERED',
+        supplier: supplier.company_name,
+        supplierNo: supplier.supplier_no,
+        supplierCategory: supplier.category,
+        contact: supplier.contact_name,
+        phone: supplier.phone,
+        address: supplier.address,
+        payment: supplier.default_payment_terms,
+        shipping: supplier.default_delivery_terms,
+      },
+      lines: [],
+    }));
+    setNextId(1);
+    setSupplierOpen(false);
+    await openSupplierProducts(supplier.id);
+  }
+
+  function useTemporarySupplier() {
+    if (lines.length > 0
+      && !window.confirm('切换为临时供应商会清空当前产品明细，确定继续吗？')) return;
+    setSelectedSupplier(null);
+    setSupplierProducts([]);
+    setSnapshot(previous => ({
+      ...previous,
+      order: {
+        ...previous.order,
+        supplierId: '',
+        supplierMode: 'TEMPORARY',
+        supplierNo: '',
+        supplierCategory: '',
+      },
+      lines: [],
+    }));
+    setNextId(1);
+    setSupplierOpen(false);
+  }
+
+  function addProduct(product: Product) {
+    if (order.supplierId !== product.supplier_id) {
+      setMessage('该产品不属于当前供应商');
+      return;
+    }
+    setSnapshot(previous => ({
+      ...previous,
+      lines: [...previous.lines, newLine(nextId, product.category, product)],
+    }));
+    setNextId(value => value + 1);
+    issueRequest.current = null;
+  }
+
+  function addTemporaryLine(category = CATEGORIES[0]) {
+    setSnapshot(previous => ({
+      ...previous,
+      lines: [...previous.lines, newLine(nextId, category)],
+    }));
+    setNextId(value => value + 1);
+    issueRequest.current = null;
+  }
+
+  function updateLine(id: number, patch: Partial<SupplierOrderLine>) {
+    setSnapshot(previous => ({
+      ...previous,
+      lines: previous.lines.map(line => line.id === id ? { ...line, ...patch } : line),
+    }));
+    issueRequest.current = null;
+  }
+
+  function removeLine(id: number) {
+    setSnapshot(previous => ({
+      ...previous,
+      lines: previous.lines.filter(line => line.id !== id),
+    }));
+    issueRequest.current = null;
+  }
+
+  function moveLine(id: number, direction: -1 | 1) {
+    setSnapshot(previous => {
+      const index = previous.lines.findIndex(line => line.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= previous.lines.length) return previous;
+      const next = [...previous.lines];
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...previous, lines: next };
+    });
+    issueRequest.current = null;
+  }
+
+  async function saveDraft(): Promise<{ id: string; revision: number } | null> {
+    if (busy || readOnly) return null;
+    const fingerprint = JSON.stringify({ draftId, draftRevision, snapshot });
+    const requestId = saveRequest.current?.fingerprint === fingerprint
+      ? saveRequest.current.requestId
+      : crypto.randomUUID();
+    saveRequest.current = { fingerprint, requestId };
+    setBusy(true);
+    setMessage('正在保存外协布产单草稿…');
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/production-orders/drafts'
+        + (draftId ? '/' + encodeURIComponent(draftId) : ''),
+        {
+          method: draftId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId,
+            expectedRevision: draftRevision,
+            draft: snapshot,
+          }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) throw new Error(json?.message || '草稿保存失败');
+      const id = String(json.id ?? json.result?.id ?? '');
+      const revision = Number(json.revision ?? json.result?.revision ?? 0);
+      if (!id || revision < 1) throw new Error('草稿回执不完整');
+      setDraftId(id);
+      setDraftRevision(revision);
+      setLastSavedSnapshot(JSON.stringify(snapshot));
+      saveRequest.current = null;
+      await loadLibrary();
+      setMessage('云端草稿已保存');
+      return { id, revision };
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '草稿保存失败');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function issueDocument({
+    openLibraryAfter = false,
+  }: { openLibraryAfter?: boolean } = {}): Promise<SupplierOrderPayload | null> {
+    if (issueInFlight.current || (readOnly && !revising)) return null;
+    const checked = validateSupplierOrder(snapshot);
+    if (!checked.ok) {
+      setErrors([checked.message]);
+      setMessage('正式开具前请修正布产单');
+      return null;
+    }
+    issueInFlight.current = true;
+    setBusy(true);
+    try {
+      let targetDraftId = draftId;
+      const expectedVersion = confirmedId ? confirmedVersion : 0;
+      const draftIsCurrent = Boolean(
+        draftId && draftRevision > 0 && lastSavedSnapshot === JSON.stringify(snapshot),
+      );
+      if (!confirmedId && !draftIsCurrent) {
+        const saved = await saveDraft();
+        if (!saved) return null;
+        targetDraftId = saved.id;
+      }
+      const fingerprint = JSON.stringify({
+        confirmedId: confirmedId || null,
+        expectedVersion,
+        draftId: targetDraftId || null,
+        snapshot,
+      });
+      const requestId = issueRequest.current?.fingerprint === fingerprint
+        ? issueRequest.current.requestId
+        : crypto.randomUUID();
+      issueRequest.current = { fingerprint, requestId };
+      const response = await fetch(
+        '/api/commercial-documents/production-orders/confirmed',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId,
+            orderId: confirmedId || null,
+            draftId: targetDraftId || null,
+            expectedVersion,
+            snapshot,
+          }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) throw new Error(json?.message || '正式开具失败');
+      const confirmedSnapshot = json.snapshot as SupplierOrderPayload;
+      const version = Number(json.version ?? 1);
+      setSnapshot(confirmedSnapshot);
+      setConfirmedId(String(json.orderId ?? ''));
+      setConfirmedVersion(version);
+      setConfirmedNo(String(json.orderNo ?? ''));
+      setDisplayedVersion(version);
+      setLastSavedSnapshot(JSON.stringify(confirmedSnapshot));
+      setDraftId('');
+      setDraftRevision(0);
+      setRevising(false);
+      setReadOnly(false);
+      setVersionHistory(previous => [
+        {
+          version,
+          snapshot: confirmedSnapshot,
+          saved_at: String(json.savedAt ?? new Date().toISOString()),
+        },
+        ...previous.filter(row => row.version !== version),
+      ].sort((a, b) => b.version - a.version));
+      issueRequest.current = null;
+      await loadLibrary();
+      setMessage('已正式开具 ' + json.orderNo + ' · V' + version);
+      if (openLibraryAfter) {
+        setLibraryOpen(true);
+        setLibraryTab('confirmed');
+      }
+      return confirmedSnapshot;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '正式开具失败');
+      return null;
+    } finally {
+      issueInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function printDocument() {
+    if (printInFlight.current || issueInFlight.current) return;
+    printInFlight.current = true;
+    setActivePane('preview');
+    try {
+      const alreadyIssued = Boolean(
+        confirmedId && confirmedVersion > 0 && !revising && !unsaved,
+      );
+      if (!alreadyIssued) {
+        const confirmed = await issueDocument();
+        if (!confirmed) return;
+      }
+      setMessage('正在准备打印最新正式布产单…');
+      await waitForSupplierPrintReady();
+      window.print();
+      setMessage('打印窗口已打开；如未显示可再次点击，不会重复开具');
+    } catch {
+      setMessage('单据已保存，但打印窗口操作失败；可再次点击打印');
+    } finally {
+      printInFlight.current = false;
+    }
+  }
+
+  async function openDraft(id: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/production-orders/drafts/' + encodeURIComponent(id),
+        { cache: 'no-store' },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !json.draft?.order || !Array.isArray(json.draft.lines)) {
+        throw new Error(json?.message || '草稿读取失败');
+      }
+      const draft = json.draft as SupplierOrderPayload;
+      setSnapshot(draft);
+      setNextId(Math.max(0, ...draft.lines.map(line => line.id)) + 1);
+      setDraftId(json.id);
+      setDraftRevision(json.revision);
+      setLastSavedSnapshot(JSON.stringify(draft));
+      setConfirmedId('');
+      setConfirmedVersion(0);
+      setConfirmedNo('');
+      setDisplayedVersion(0);
+      setVersionHistory([]);
+      setReadOnly(Boolean(json.readOnly));
+      setOwnerReadOnly(Boolean(json.readOnly));
+      setRevising(false);
+      setSelectedSupplier(null);
+      setSupplierProducts([]);
+      if (draft.order.supplierId) {
+        const supplierResponse = await fetch(
+          '/api/commercial-documents/suppliers/' + encodeURIComponent(draft.order.supplierId),
+          { cache: 'no-store' },
+        );
+        const supplierJson = await supplierResponse.json().catch(() => null);
+        if (supplierResponse.ok && supplierJson?.ok) {
+          setSelectedSupplier(supplierJson.supplier);
+          setSupplierProducts(supplierJson.products ?? []);
+        }
+      }
+      setLibraryOpen(false);
+      setMessage('草稿已打开');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '草稿读取失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openConfirmed(id: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/production-orders/confirmed/' + encodeURIComponent(id),
+        { cache: 'no-store' },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !Array.isArray(json.versions) || json.versions.length < 1) {
+        throw new Error(json?.message || '正式布产单读取失败');
+      }
+      const versions = json.versions as VersionRow[];
+      const latest = versions[0];
+      setSnapshot(latest.snapshot);
+      setNextId(Math.max(0, ...latest.snapshot.lines.map(line => line.id)) + 1);
+      setConfirmedId(json.order.id);
+      setConfirmedVersion(json.order.latest_version);
+      setConfirmedNo(json.order.order_no);
+      setDisplayedVersion(latest.version);
+      setVersionHistory(versions);
+      setLastSavedSnapshot(JSON.stringify(latest.snapshot));
+      setDraftId('');
+      setDraftRevision(0);
+      setReadOnly(Boolean(json.readOnly));
+      setOwnerReadOnly(Boolean(json.readOnly));
+      setRevising(false);
+      setSelectedSupplier(null);
+      setSupplierProducts([]);
+      if (latest.snapshot.order.supplierId) {
+        const supplierResponse = await fetch(
+          '/api/commercial-documents/suppliers/' + encodeURIComponent(latest.snapshot.order.supplierId),
+          { cache: 'no-store' },
+        );
+        const supplierJson = await supplierResponse.json().catch(() => null);
+        if (supplierResponse.ok && supplierJson?.ok) {
+          setSelectedSupplier(supplierJson.supplier);
+          setSupplierProducts(supplierJson.products ?? []);
+        }
+      }
+      setLibraryOpen(false);
+      setMessage('已载入 ' + json.order.order_no + ' · V' + latest.version);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '正式布产单读取失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function viewVersion(version: number) {
+    const selected = versionHistory.find(row => row.version === version);
+    if (!selected) return;
+    setSnapshot(selected.snapshot);
+    setDisplayedVersion(version);
+    setReadOnly(ownerReadOnly || version !== confirmedVersion);
+    setRevising(false);
+    setMessage(version === confirmedVersion ? '正在查看最新正式版本' : '正在查看历史 V' + version);
+  }
+
+  async function uploadFile(file: File, kind: 'line' | 'attachment') {
+    if (!file) return;
+    const allowed = ['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type);
+    if (!allowed) {
+      setMessage('仅支持 JPG、PNG、WebP 或 PDF 文件');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage('附件不能超过 5MB');
+      return;
+    }
+    const itemId = linePhotoItemId;
+    setAttachmentBusy(kind === 'line' ? String(itemId ?? '') : 'order');
+    try {
+      const client = createClient();
+      if (!client) throw new Error('Storage 暂不可用');
+      const path = supplierOrderFilePath(orgId, 'orders', profileId, file.name);
+      const upload = await client.storage.from(SUPPLIER_FILE_BUCKET).upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+      if (upload.error) throw new Error(upload.error.message);
+      if (kind === 'line' && itemId !== null) {
+        updateLine(itemId, { photoPath: path });
+      } else {
+        patchAttachment([...attachments, {
+          path,
+          name: file.name,
+          mimeType: file.type,
+        }]);
+      }
+      setMessage('附件已上传');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '附件上传失败');
+    } finally {
+      setAttachmentBusy('');
+      setLinePhotoItemId(null);
+      if (linePhotoInput.current) linePhotoInput.current.value = '';
+      if (attachmentInput.current) attachmentInput.current.value = '';
+    }
+  }
+
+  async function saveTemporaryLineAsProduct(line: SupplierOrderLine) {
+    if (!canManageProducts || !selectedSupplier) {
+      setMessage('只有 Admin / Manager 可维护供应商常用产品');
+      return;
+    }
+    if (!line.name.trim() || toThousandths(line.price) === null) {
+      setMessage('请先填写产品名称和有效价格');
+      return;
+    }
+    const fixed = window.confirm('保存为固定价格产品？取消则保存为每次议价产品。');
+    const response = await fetch(
+      '/api/commercial-documents/suppliers/' + encodeURIComponent(selectedSupplier.id)
+      + '/products',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          expectedVersion: 0,
+          product: {
+            name: line.name,
+            category: line.category,
+            specModel: line.spec,
+            materialProcess: line.material || '',
+            unit: line.unit,
+            imagePath: line.photoPath || '',
+            priceType: fixed ? 'FIXED' : 'NEGOTIATED',
+            basePriceThousandths: fixed ? Number(toThousandths(line.price)) : null,
+            notes: line.note || '',
+            status: 'active',
+          },
+          changeNote: fixed ? '由外协布产单临时产品保存' : '',
+        }),
+      },
+    );
+    const json = await response.json().catch(() => null);
+    if (!response.ok || !json?.ok) {
+      setMessage(json?.message || '保存为常用产品失败');
+      return;
+    }
+    await openSupplierProducts(selectedSupplier.id);
+    setMessage('已保存为供应商常用产品');
+  }
+
+  async function openSupplierProducts(supplierId: string) {
+    const response = await fetch(
+      '/api/commercial-documents/suppliers/' + encodeURIComponent(supplierId)
+      + '/products?status=active',
+      { cache: 'no-store' },
+    );
+    const json = await response.json().catch(() => null);
+    if (response.ok && json?.ok) setSupplierProducts(json.products ?? []);
+  }
+
+  const visibleProducts = supplierProducts.filter(product =>
+    !productSearch.trim()
+    || [product.product_no, product.name, product.spec_model, product.category]
+      .some(value => value.toLocaleLowerCase('zh-CN').includes(
+        productSearch.trim().toLocaleLowerCase('zh-CN'),
+      )));
+  const filteredDrafts = drafts.filter(row =>
+    !libraryQuery.trim()
+    || [row.supplier_name, String(row.revision)]
+      .some(value => value.toLocaleLowerCase('zh-CN')
+        .includes(libraryQuery.trim().toLocaleLowerCase('zh-CN'))));
+  const filteredConfirmed = confirmedOrders.filter(row =>
+    !libraryQuery.trim()
+    || [row.order_no, row.supplier_mode]
+      .some(value => value.toLocaleLowerCase('zh-CN')
+        .includes(libraryQuery.trim().toLocaleLowerCase('zh-CN'))));
+
+  const documentNo = confirmedNo || '（正式开具后生成）';
+
+  return (
+    <section className="commercial-root mx-auto max-w-[1700px] space-y-4 px-4 py-6">
+      <input ref={linePhotoInput} type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden"
+        onChange={event => {
+          const file = event.target.files?.[0];
+          if (file) void uploadFile(file, 'line');
+        }} />
+      <input ref={attachmentInput} type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden"
+        onChange={event => {
+          const file = event.target.files?.[0];
+          if (file) void uploadFile(file, 'attachment');
+        }} />
+
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4">
+        <div>
+          <p className="text-xs text-slate-500">HongdaOS / 商务单据</p>
+          <h1 className="text-xl font-semibold text-slate-950">外协布产单</h1>
+          <p className="mt-1 text-xs text-slate-600">
+            {confirmedId ? confirmedNo + ' · V' + displayedVersion
+              : draftId ? '云端草稿 · 修订 V' + draftRevision : '未正式开具'}
+            {unsaved ? ' · 有未保存修改' : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary btn-sm" onClick={newOrder}>新建</button>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => { void openLibrary(); }}>
+            草稿箱 / 已开具
+          </button>
+          {canManageProducts && (
+            <a className="btn-secondary btn-sm" href="/commercial-documents/suppliers">供应商管理</a>
+          )}
+          <button type="button" className="btn-secondary btn-sm" disabled={busy}
+            onClick={() => { void printDocument(); }}>打印 / PDF</button>
+          {confirmedId && !revising && (
+            <button type="button" className="btn-secondary btn-sm"
+              onClick={() => {
+                setRevising(true);
+                setReadOnly(false);
+                setMessage('已进入修订模式，保存后生成下一个不可变版本');
+              }}>创建修订版本</button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex gap-2 rounded-lg border border-slate-200 bg-white p-2 lg:hidden">
+        {(['edit','preview'] as const).map(pane => (
+          <button key={pane} type="button"
+            className={'flex-1 rounded-md px-3 py-2 text-xs font-semibold '
+              + (activePane === pane ? 'bg-slate-900 text-white' : 'text-slate-700')}
+            onClick={() => setActivePane(pane)}>
+            {pane === 'edit' ? '填写布产单' : 'A4 预览'}
+          </button>
+        ))}
       </div>
-    </div>
-    <div className="supplier-no-print mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">当前支持云端草稿及正式结构化版本存档；PDF 原件归档、供应商发单及确认尚未上线。保存正式文件不等于已发单。</div>
-    {saveMessage && <div role="status" className="supplier-no-print mb-3 rounded-lg border bg-white p-3 text-sm">{saveMessage}</div>}
-    {historyOpen && <section className="supplier-no-print mb-4 rounded-xl border bg-white p-4 shadow-sm"><div className="mb-3 flex justify-between"><strong>已保存正式布产单</strong><button type="button" onClick={()=>setHistoryOpen(false)}>关闭</button></div>{confirmedList.length===0?<p className="text-sm text-gray-500">暂无记录</p>:<div className="space-y-2">{confirmedList.map(o=><button key={o.id} type="button" onClick={()=>openConfirmed(o.id)} className="block w-full rounded-lg border px-3 py-2 text-left text-sm hover:bg-blue-50">{o.order_no} · V{o.latest_version}</button>)}</div>}</section>}
-    {listOpen && <section className="supplier-no-print mb-4 rounded-xl border bg-white p-4 shadow-sm">
-      <div className="mb-3 flex justify-between"><strong>我的云端布产单草稿</strong><button type="button" onClick={()=>setListOpen(false)}>关闭</button></div>
-      {savedList.length===0?<p className="text-sm text-gray-500">暂无草稿</p>:<div className="space-y-2">{savedList.map(d=><button key={d.id} type="button" onClick={()=>openDraft(d.id)} className="block w-full rounded-lg border px-3 py-2 text-left text-sm hover:bg-blue-50"><strong>{d.supplier_name||'未填写供应商'}</strong><span className="ml-3 text-gray-500">修订 {d.revision} · {new Date(d.updated_at).toLocaleString('zh-CN')}</span></button>)}</div>}
-    </section>}
-    {printError && <div role="alert" className="supplier-no-print mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{printError}</div>}
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"><fieldset disabled={saving || confirming || readOnly} className="supplier-no-print min-w-0 space-y-4">
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">01 · 布产基本信息</h2><div className="grid gap-3 md:grid-cols-3">
-        <Input label="下单日期" type="date" value={order.orderDate} onChange={v=>update('orderDate',v)} />
-        <Input label="要求交货日期 *" type="date" value={order.deliveryDate} onChange={v=>update('deliveryDate',v)} />
-        <Input label="关联项目 / 客户参考" value={order.project} onChange={v=>update('project',v)} />
-      </div></section>
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">02 · 承制供应商</h2><div className="grid gap-3 md:grid-cols-2">
-        <Input label="供应商名称 *" value={order.supplier} onChange={v=>update('supplier',v)} />
-        <Input label="供应商联系人" value={order.contact} onChange={v=>update('contact',v)} />
-        <Input label="联系电话" value={order.phone} onChange={v=>update('phone',v)} />
-        <Input label="供应商地址" value={order.address} onChange={v=>update('address',v)} />
-      </div></section>
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">03 · 布产内容</h2>
-        {lines.map((line, index) => <div key={line.id} className="mb-3 rounded-lg border bg-gray-50 p-3"><div className="mb-2 flex justify-between"><strong className="text-sm">{index+1}. {line.category}</strong><button type="button" className="text-xs text-red-600" onClick={()=>{setConfirmRequestId(null);setLines(prev=>prev.filter(x=>x.id!==line.id));}}>删除</button></div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Input label="品名 / 工序 *" value={line.name} onChange={v=>updateLine(line.id,'name',v)} />
-            <Input label="规格 / 型号" value={line.spec} onChange={v=>updateLine(line.id,'spec',v)} />
-            <Input label="单位" value={line.unit} onChange={v=>updateLine(line.id,'unit',v)} />
-            <Input label="数量 *" type="number" value={line.quantity} onChange={v=>updateLine(line.id,'quantity',v)} />
-            <Input label="单价（元）*" type="number" value={line.price} onChange={v=>updateLine(line.id,'price',v)} />
-            <Input label="工艺 / 说明" value={line.note} onChange={v=>updateLine(line.id,'note',v)} />
-            <div className="flex items-end text-sm font-bold text-red-700">小计：¥ {formatSupplierMoney(printable.lines[index]?.amountThousandths ?? BigInt(0))}</div>
-          </div></div>)}
-        <div className="mb-2 text-sm font-medium text-gray-700">选择布产大项（点击添加）</div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">{CATEGORIES.map(c => <button type="button" key={c} onClick={()=>add(c)} className="flex min-h-12 items-center gap-3 rounded-xl border bg-white px-4 py-2 text-left font-semibold shadow-sm hover:border-blue-400"><span className="text-xl text-blue-600">＋</span>{c}</button>)}</div>
-        <div className="mt-4 flex justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 font-bold text-red-700"><span>整张布产单总金额</span><span>¥ {formatSupplierMoney(printable.totalThousandths)}</span></div>
-      </section>
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">04 · 生产技术与品质要求</h2><div className="grid gap-3 md:grid-cols-2">
-        <Input label="工艺、材质、尺寸、图纸版本、颜色等技术要求" area value={order.technical} onChange={v=>update('technical',v)} />
-        <Input label="首件确认、验收标准、包装及品质要求" area value={order.quality} onChange={v=>update('quality',v)} />
-      </div></section>
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">05 · 付款与交付</h2><div className="grid gap-3 md:grid-cols-2">
-        <Input label="收货人" value={order.receiver} onChange={v=>update('receiver',v)} />
-        <Input label="交货地址" value={order.deliveryAddress} onChange={v=>update('deliveryAddress',v)} />
-        <Input label="付款约定" value={order.payment} onChange={v=>update('payment',v)} />
-        <Input label="运费和交货方式" value={order.shipping} onChange={v=>update('shipping',v)} />
-        <label className="text-sm">税费约定<select value={order.tax} onChange={e=>update('tax',e.target.value)} className="mt-1 block w-full rounded-lg border p-2"><option>未约定</option><option>含税</option><option>不含税</option></select></label>
-      </div></section>
-      <section className="rounded-xl border bg-white p-4 shadow-sm"><h2 className="mb-3 font-bold">06 · 备注与确认</h2><Input label="特别说明 / 变更要求" area value={order.remarks} onChange={v=>update('remarks',v)} /></section>
-    </fieldset>
-    <div className="min-w-0 xl:sticky xl:top-4"><div className="supplier-no-print mb-2 flex items-center justify-between gap-2 text-sm font-semibold text-gray-700">
-      <span>实时单据预览</span>
-      {versionHistory.length>0&&<label className="flex items-center gap-2 text-xs font-normal text-gray-600">
-        历史版本
-        <select className="rounded border bg-white px-2 py-1" value={displayedVersion} onChange={e=>viewVersion(Number(e.target.value))}>
-          {versionHistory.map(entry=><option key={entry.version} value={entry.version}>V{entry.version}{entry.version===confirmedVersion?'（最新）':''}</option>)}
-        </select>
-      </label>}
-    </div>
-    <section id="supplier-print" className="rounded-xl border bg-white p-6 text-sm shadow-sm">
-      <div className="mb-4 border-b pb-3 text-center"><p className="text-sm font-semibold">广东宏达印业股份有限公司</p><h2 className="mt-2 text-2xl font-bold">生产委托单（布产单）</h2></div>
-      <div className="grid grid-cols-2 gap-2"><p>布产单号：{confirmedNo || number}{confirmedNo ? ' · V'+displayedVersion : '（临时）'}</p><p>下单日期：{printable.order.orderDate}</p><p>委托方：广东宏达印业股份有限公司</p><p>经办人：{userName}</p><p>承制供应商：{printable.order.supplier || '—'}</p><p>供应商联系人：{printable.order.contact || '—'}</p><p>供应商电话：{printable.order.phone || '—'}</p><p>交付日期：{printable.order.deliveryDate || '—'}</p><p>关联项目：{printable.order.project || '—'}</p><p>供应商地址：{printable.order.address || '—'}</p></div>
-      <table className="mt-5 w-full border-collapse text-left text-xs"><thead><tr>{['序号','生产内容','规格 / 型号','数量','单位','单价（元）','金额（元）'].map(h=><th key={h} className="border p-2">{h}</th>)}</tr></thead><tbody>{printable.lines.map(({line,amountThousandths},i)=><tr key={line.id} className="supplier-row">{[String(i+1),line.name,line.spec,line.quantity,line.unit,line.price,formatSupplierMoney(amountThousandths)].map((x,j)=><td key={j} className="border p-2 align-top break-words">{x}</td>)}</tr>)}</tbody></table>
-      <p className="mt-3 text-right text-lg font-bold text-red-700">合计：¥ {formatSupplierMoney(printable.totalThousandths)}</p>
-      <div className="mt-5 space-y-2 whitespace-pre-wrap break-words"><p><strong>技术要求：</strong>{printable.order.technical || '—'}</p><p><strong>验收与品质：</strong>{printable.order.quality || '—'}</p><p><strong>付款约定：</strong>{printable.order.payment || '—'}</p><p><strong>税费：</strong>{printable.order.tax}</p><p><strong>运输方式：</strong>{printable.order.shipping || '—'}</p><p><strong>收货人 / 交货地址：</strong>{printable.order.receiver || '—'} / {printable.order.deliveryAddress || '—'}</p><p><strong>备注：</strong>{printable.order.remarks || '—'}</p></div>
-      <div className="mt-8 grid grid-cols-2 gap-6"><p>委托方确认（签章）：________________</p><p>承制方确认（签章）：________________</p></div>
-      <p className="mt-5 text-xs text-gray-500">本单据为编辑器导出稿。是否生效、订单确认及附件以双方正式确认记录为准。</p>
-    </section></div></div>
-  </div>;
+
+      {message && <p role="status" className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">{message}</p>}
+      {errors.length > 0 && (
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+          <ul className="list-disc pl-4">{errors.map(error => <li key={error}>{error}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(520px,1.05fr)]">
+        <fieldset disabled={busy || readOnly}
+          className={'min-w-0 space-y-4 ' + (activePane === 'edit' ? '' : 'hidden lg:block')}>
+          <Card title="01 基本信息">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="布产单编号" value={documentNo} disabled onChange={() => {}} />
+              <Field label="下单日期" type="date" value={order.orderDate}
+                onChange={value => patchOrder('orderDate', value)} />
+              <Field label="采购 / 业务负责人" value={order.buyerName}
+                onChange={value => patchOrder('buyerName', value)} />
+              <Field label="要求交货日期" type="date" required value={order.deliveryDate}
+                onChange={value => patchOrder('deliveryDate', value)} />
+            </div>
+            <div className="relative">
+              <Field label="关联 CPC 客户（可选）" value={order.customerName}
+                placeholder="搜索 CPC 客户"
+                onChange={value => {
+                  patchOrder('customerName', value);
+                  setCustomerSearch(value);
+                  setCustomerOpen(true);
+                }} />
+              {customerOpen && customerSearch.trim() && (
+                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-white p-1 shadow-lg">
+                  {customers.map(customer => (
+                    <button key={customer.id} type="button"
+                      className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-100"
+                      onClick={() => {
+                        setSnapshot(previous => ({
+                          ...previous,
+                          order: {
+                            ...previous.order,
+                            customerReferenceId: customer.id,
+                            customerName: customer.name,
+                            cpcProjectId: '',
+                            project: '',
+                          },
+                        }));
+                        setCustomerOpen(false);
+                      }}>{customer.name}</button>
+                  ))}
+                  {customers.length === 0 && <p className="p-3 text-xs text-slate-500">没有匹配客户</p>}
+                </div>
+              )}
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-600">关联 CPC 项目（可选）</span>
+              <select value={order.cpcProjectId} disabled={!order.customerReferenceId}
+                onChange={event => {
+                  const project = projects.find(row => row.id === event.target.value);
+                  setSnapshot(previous => ({
+                    ...previous,
+                    order: {
+                      ...previous.order,
+                      cpcProjectId: project?.id ?? '',
+                      project: project?.title ?? '',
+                    },
+                  }));
+                }}
+                className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm disabled:bg-slate-100">
+                <option value="">不关联项目</option>
+                {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+              </select>
+            </label>
+          </Card>
+
+          <Card title="02 供应商信息">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setSupplierOpen(true)}>
+                {order.supplier ? '更换供应商' : '搜索选择供应商'}
+              </button>
+              <button type="button" className="btn-secondary btn-sm" onClick={useTemporarySupplier}>
+                使用临时供应商
+              </button>
+              <span className="text-xs text-slate-500">
+                {order.supplierMode === 'REGISTERED' ? order.supplierNo : '未建档临时供应商'}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="供应商完整名称" required value={order.supplier}
+                onChange={value => patchOrder('supplier', value)} />
+              <Field label="联系人" value={order.contact} onChange={value => patchOrder('contact', value)} />
+              <Field label="电话" value={order.phone} onChange={value => patchOrder('phone', value)} />
+              <Field label="地址" value={order.address} onChange={value => patchOrder('address', value)} />
+              <Field label="本单付款方式" value={order.payment} onChange={value => patchOrder('payment', value)} />
+              <Field label="本单交货条款" value={order.shipping} onChange={value => patchOrder('shipping', value)} />
+            </div>
+            <p className="text-[11px] text-slate-500">修改本单联系人和交货安排不会覆盖供应商档案默认值。</p>
+          </Card>
+
+          <Card title="03 产品及生产内容">
+            {selectedSupplier && (
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-xs text-slate-800">供应商常用产品</strong>
+                  <input value={productSearch} onChange={event => setProductSearch(event.target.value)}
+                    placeholder="搜索产品"
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs" />
+                </div>
+                <div className="grid max-h-56 gap-2 overflow-auto sm:grid-cols-2">
+                  {visibleProducts.map(product => (
+                    <button key={product.id} type="button" onClick={() => addProduct(product)}
+                      className="rounded-md border border-slate-200 bg-white p-2 text-left hover:border-blue-400">
+                      <p className="text-sm font-semibold text-slate-900">{product.name}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">{product.product_no} · {product.spec_model || '无规格'}</p>
+                      <p className="mt-1 text-xs text-slate-700">
+                        {product.price_type === 'FIXED'
+                          ? '固定价 ¥' + formatSupplierMoney(product.base_price_thousandths ?? 0)
+                          : product.last_purchase_price_thousandths === null
+                            ? '议价产品'
+                            : '议价 · 最近 ¥' + formatSupplierMoney(product.last_purchase_price_thousandths)}
+                      </p>
+                    </button>
+                  ))}
+                  {visibleProducts.length === 0 && <p className="p-3 text-xs text-slate-500">该供应商暂无常用产品</p>}
+                </div>
+              </div>
+            )}
+            <div className="space-y-3">
+              {lines.map((line, index) => (
+                <div key={line.id} className="rounded-md border border-slate-200 p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <strong className="text-xs text-slate-800">明细 {index + 1}</strong>
+                      <span className="ml-2 text-[11px] text-slate-500">
+                        {line.priceType === 'FIXED' ? '固定产品价'
+                          : line.priceType === 'NEGOTIATED' ? '本次议价' : '临时产品'}
+                      </span>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" className="btn-secondary btn-sm" disabled={index === 0}
+                        onClick={() => moveLine(line.id, -1)}>↑</button>
+                      <button type="button" className="btn-secondary btn-sm" disabled={index === lines.length - 1}
+                        onClick={() => moveLine(line.id, 1)}>↓</button>
+                      <button type="button" className="btn-secondary btn-sm" onClick={() => removeLine(line.id)}>删除</button>
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <Field label="产品 / 工序名称" required value={line.name}
+                      onChange={value => updateLine(line.id, { name: value })} />
+                    <Field label="规格 / 型号" value={line.spec}
+                      onChange={value => updateLine(line.id, { spec: value })} />
+                    <Field label="材质 / 工艺" value={line.material || ''}
+                      onChange={value => updateLine(line.id, { material: value })} />
+                    <Field label="数量" required type="number" value={line.quantity}
+                      onChange={value => updateLine(line.id, { quantity: value })} />
+                    <Field label="单位" required value={line.unit}
+                      onChange={value => updateLine(line.id, { unit: value })} />
+                    <Field label="本次成交单价（元）" required type="number" value={line.price}
+                      disabled={line.priceType === 'FIXED'}
+                      onChange={value => updateLine(line.id, {
+                        price: value,
+                        priceSource: line.supplierProductId
+                          ? line.priceType === 'FIXED' ? 'SUPPLIER_FIXED_OVERRIDE' : 'SUPPLIER_NEGOTIATED'
+                          : 'MANUAL_TEMPORARY',
+                      })} />
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <Field label="备注" value={line.note} multiline
+                        onChange={value => updateLine(line.id, { note: value })} />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <button type="button" className="btn-secondary btn-sm"
+                      disabled={attachmentBusy === String(line.id)}
+                      onClick={() => {
+                        setLinePhotoItemId(line.id);
+                        linePhotoInput.current?.click();
+                      }}>
+                      {line.photoPath ? '更换图片 / 图纸' : '上传图片 / 图纸'}
+                    </button>
+                    {line.photoPath && !readOnly && (
+                      <button type="button" className="btn-secondary btn-sm"
+                        onClick={() => updateLine(line.id, { photoPath: undefined })}>移除附件</button>
+                    )}
+                    {line.photoPath && photoUrls[line.photoPath] && (
+                      <a href={photoUrls[line.photoPath]} target="_blank" rel="noreferrer"
+                        className="text-blue-700 underline">查看附件</a>
+                    )}
+                    {!line.supplierProductId && canManageProducts && selectedSupplier && (
+                      <button type="button" className="btn-secondary btn-sm"
+                        onClick={() => { void saveTemporaryLineAsProduct(line); }}>保存为供应商常用产品</button>
+                    )}
+                    <span className="ml-auto font-semibold text-slate-800">
+                      小计：¥ {formatSupplierMoney(printable.lines[index]?.amountThousandths ?? BigInt(0))}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary btn-sm" onClick={() => addTemporaryLine()}>添加临时产品</button>
+              {CATEGORIES.map(category => (
+                <button key={category} type="button" className="btn-secondary btn-sm"
+                  onClick={() => addTemporaryLine(category)}>+ {category}</button>
+              ))}
+            </div>
+            <div className="flex justify-between rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800">
+              <span>整张布产单总金额</span>
+              <span>¥ {formatSupplierMoney(printable.totalThousandths)}</span>
+            </div>
+          </Card>
+
+          <Card title="04 技术与品质要求">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="材质" value={order.material} onChange={value => patchOrder('material', value)} />
+              <Field label="尺寸、颜色、印刷工艺" value={order.dimensionsColors}
+                onChange={value => patchOrder('dimensionsColors', value)} />
+              <Field label="图纸 / 样品要求" value={order.sampleRequirement}
+                onChange={value => patchOrder('sampleRequirement', value)} />
+              <Field label="产品质量标准" value={order.qualityStandard}
+                onChange={value => patchOrder('qualityStandard', value)} />
+              <Field label="包装要求" value={order.packagingRequirement}
+                onChange={value => patchOrder('packagingRequirement', value)} />
+              <Field label="验收要求" value={order.inspectionRequirement}
+                onChange={value => patchOrder('inspectionRequirement', value)} />
+              <div className="sm:col-span-2">
+                <Field label="特殊生产要求" value={order.specialRequirements} multiline
+                  onChange={value => patchOrder('specialRequirements', value)} />
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-xs text-slate-800">技术附件（最多10个）</strong>
+                <button type="button" className="btn-secondary btn-sm"
+                  disabled={attachments.length >= 10 || attachmentBusy === 'order'}
+                  onClick={() => attachmentInput.current?.click()}>上传图纸 / PDF</button>
+              </div>
+              <div className="mt-2 space-y-1">
+                {attachments.map((attachment, index) => (
+                  <div key={attachment.path}
+                    className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                    <a href={photoUrls[attachment.path]} target="_blank" rel="noreferrer"
+                      className="min-w-0 truncate text-blue-700 underline">{attachment.name}</a>
+                    {!readOnly && (
+                      <button type="button" className="text-red-600"
+                        onClick={() => patchAttachment(attachments.filter((_, rowIndex) => rowIndex !== index))}>
+                        删除
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {attachments.length === 0 && <p className="text-xs text-slate-500">暂无技术附件</p>}
+              </div>
+            </div>
+          </Card>
+
+          <Card title="05 交货及付款">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="交货日期" type="date" value={order.deliveryDate}
+                onChange={value => patchOrder('deliveryDate', value)} />
+              <Field label="收货公司 / 联系人" value={order.receiver}
+                onChange={value => patchOrder('receiver', value)} />
+              <Field label="收货电话" value={order.receiverPhone} onChange={value => patchOrder('receiverPhone', value)} />
+              <Field label="运输方式" value={order.shipping} onChange={value => patchOrder('shipping', value)} />
+              <Field label="运费承担方" value={order.freightPayer}
+                onChange={value => patchOrder('freightPayer', value)} />
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">税费约定</span>
+                <select value={order.tax} onChange={event => patchOrder('tax', event.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
+                  <option>未约定</option><option>含税</option><option>不含税</option>
+                </select>
+              </label>
+              <Field label="付款方式" value={order.payment} onChange={value => patchOrder('payment', value)} />
+              <Field label="补充约定" value={order.remarks} onChange={value => patchOrder('remarks', value)} />
+              <div className="sm:col-span-2">
+                <Field label="收货地址" value={order.deliveryAddress} multiline
+                  onChange={value => patchOrder('deliveryAddress', value)} />
+              </div>
+            </div>
+          </Card>
+
+          {!readOnly && (
+            <div className="sticky bottom-3 z-20 flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => { void saveDraft(); }}>保存云端草稿</button>
+              <button type="button" className="btn-primary" disabled={busy}
+                onClick={() => { void issueDocument(); }}>
+                {confirmedId ? '开具新版本 V' + (confirmedVersion + 1) : '正式开具布产单'}
+              </button>
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => { void printDocument(); }}>一键保存并打印 / PDF</button>
+            </div>
+          )}
+        </fieldset>
+
+        <aside className={'min-w-0 ' + (activePane === 'preview' ? '' : 'hidden lg:block')}>
+          <div className="sticky top-3 rounded-lg border border-slate-200 bg-slate-100 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs text-slate-600">
+              <span>A4 实时预览</span>
+              {versionHistory.length > 0 && (
+                <select value={displayedVersion} onChange={event => viewVersion(Number(event.target.value))}
+                  className="rounded border bg-white px-2 py-1">
+                  {versionHistory.map(row => (
+                    <option key={row.version} value={row.version}>
+                      V{row.version}{row.version === confirmedVersion ? '（最新）' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="max-h-[calc(100vh-6rem)] overflow-auto">
+              <article id="supplier-print" className="commercial-print bg-white p-7 text-slate-900 shadow-sm">
+                <header className="border-b border-slate-200 pb-3 text-center">
+                  <img src="/document-headers/hongda-quotation-header-zh.png"
+                    alt="宏达印业公司抬头" className="mx-auto w-full max-w-[650px]" />
+                  <h2 className="mt-4 text-xl font-bold">外协布产单</h2>
+                  <p className="mt-1 text-[11px] text-slate-500">HONGDA PRINTING · OUTSOURCING PRODUCTION ORDER</p>
+                </header>
+                <section className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                  <p><strong>布产单号：</strong>{confirmedNo || '未正式开具'}</p>
+                  <p><strong>版本：</strong>{confirmedVersion ? 'V' + displayedVersion : '—'}</p>
+                  <p><strong>下单日期：</strong>{order.orderDate || '—'}</p>
+                  <p><strong>要求交货：</strong>{order.deliveryDate || '—'}</p>
+                  <p><strong>采购 / 业务负责人：</strong>{order.buyerName || userName}</p>
+                  <p><strong>关联客户 / 项目：</strong>{[order.customerName, order.project].filter(Boolean).join(' / ') || '—'}</p>
+                  <p className="col-span-2"><strong>供应商：</strong>{order.supplier || '—'} · {order.contact || '—'} · {order.phone || '—'}</p>
+                  <p className="col-span-2"><strong>供应商地址：</strong>{order.address || '—'}</p>
+                </section>
+                <table className="mt-4 w-full table-fixed border-collapse text-[10px]">
+                  <colgroup>{[5,28,16,10,8,12,9,12].map(width => <col key={width} style={{ width: width + '%' }} />)}</colgroup>
+                  <thead><tr className="bg-slate-800 text-white">
+                    <th className="border p-1 text-left">序</th><th className="border p-1 text-left">产品 / 工序</th>
+                    <th className="border p-1 text-left">规格</th><th className="border p-1 text-right">数量</th>
+                    <th className="border p-1 text-left">单位</th><th className="border p-1 text-right">单价</th>
+                    <th className="border p-1 text-left">价格类型</th><th className="border p-1 text-right">金额</th>
+                  </tr></thead>
+                  <tbody>
+                    {printable.lines.map((row, index) => (
+                      <tr key={row.line.id} className="align-top">
+                        <td className="border p-1">{index + 1}</td>
+                        <td className="border p-1 break-words">
+                          <p className="font-semibold">{row.line.name}</p>
+                          {row.line.material && <p className="text-slate-500">{row.line.material}</p>}
+                          {row.line.photoPath && photoUrls[row.line.photoPath] && (
+                            <img src={photoUrls[row.line.photoPath]} alt={row.line.name}
+                              className="mt-1 max-h-16 max-w-24 border object-contain" />
+                          )}
+                        </td>
+                        <td className="border p-1 break-words">{row.line.spec || '—'}</td>
+                        <td className="border p-1 text-right">{row.line.quantity}</td>
+                        <td className="border p-1">{row.line.unit}</td>
+                        <td className="border p-1 text-right">{row.line.price || '—'}</td>
+                        <td className="border p-1">
+                          {row.line.priceType === 'FIXED' ? '固定价'
+                            : row.line.priceType === 'NEGOTIATED' ? '本次议价' : '临时产品'}
+                        </td>
+                        <td className="border p-1 text-right">{formatSupplierMoney(row.amountThousandths)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-3 text-right text-base font-bold">合计：¥ {formatSupplierMoney(printable.totalThousandths)}</p>
+                <section className="mt-4 space-y-1 text-[10px] leading-5">
+                  <p><strong>材质 / 尺寸颜色 / 印刷工艺：</strong>{[order.material, order.dimensionsColors, order.printingProcess].filter(Boolean).join('；') || '—'}</p>
+                  <p><strong>图纸 / 样品要求：</strong>{order.sampleRequirement || '—'}</p>
+                  <p><strong>质量标准：</strong>{order.qualityStandard || '—'}</p>
+                  <p><strong>包装与验收：</strong>{[order.packagingRequirement, order.inspectionRequirement].filter(Boolean).join('；') || '—'}</p>
+                  <p><strong>特殊要求：</strong>{order.specialRequirements || '—'}</p>
+                  <p><strong>收货信息：</strong>{order.receiver || '—'} / {order.receiverPhone || '—'} / {order.deliveryAddress || '—'}</p>
+                  <p><strong>运输与税费：</strong>{order.shipping || '—'}；{order.freightPayer || '—'}；{order.tax}</p>
+                  <p><strong>付款方式：</strong>{order.payment || '—'}</p>
+                  <p><strong>备注：</strong>{order.remarks || '—'}</p>
+                  {attachments.length > 0 && <p><strong>技术附件：</strong>{attachments.map(row => row.name).join('、')}</p>}
+                </section>
+                <footer className="mt-8 grid grid-cols-2 gap-6 border-t border-slate-200 pt-5 text-[10px]">
+                  <span>委托方确认：________________</span>
+                  <span className="text-right">承制方确认：________________</span>
+                </footer>
+                <p className="mt-4 text-center text-[9px] text-slate-500">正式保存不代表已发送供应商；供应商确认以双方另行确认记录为准。</p>
+              </article>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {supplierOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3">
+          <section className="max-h-[85vh] w-full max-w-xl overflow-auto rounded-lg bg-white shadow-xl">
+            <header className="sticky top-0 flex items-center justify-between gap-3 border-b bg-white p-4">
+              <strong>选择供应商</strong>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setSupplierOpen(false)}>关闭</button>
+            </header>
+            <div className="space-y-3 p-4">
+              <input value={supplierSearch} onChange={event => setSupplierSearch(event.target.value)}
+                placeholder="按供应商名称搜索"
+                className="w-full rounded-md border border-slate-300 p-2 text-sm" />
+              {suppliersLoading && <p className="text-xs text-slate-500">搜索中…</p>}
+              {supplierOptions.map(supplier => (
+                <button key={supplier.id} type="button" onClick={() => { void selectSupplier(supplier); }}
+                  className="block w-full rounded-md border border-slate-200 p-3 text-left hover:bg-slate-50">
+                  <strong className="text-sm">{supplier.company_name}</strong>
+                  <p className="mt-1 text-xs text-slate-500">{supplier.supplier_no} · {supplier.category} · {supplier.contact_name || '无联系人'}</p>
+                </button>
+              ))}
+              {!suppliersLoading && supplierOptions.length === 0 && (
+                <p className="p-6 text-center text-sm text-slate-500">没有匹配供应商</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {libraryOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3">
+          <section className="max-h-[90vh] w-full max-w-4xl overflow-auto rounded-lg bg-white shadow-xl">
+            <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b bg-white p-4">
+              <div className="flex gap-2">
+                <button type="button" className={libraryTab === 'drafts' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
+                  onClick={() => setLibraryTab('drafts')}>草稿箱</button>
+                <button type="button" className={libraryTab === 'confirmed' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
+                  onClick={() => setLibraryTab('confirmed')}>已开具布产单</button>
+              </div>
+              <div className="flex flex-1 justify-end gap-2">
+                <input value={libraryQuery} onChange={event => setLibraryQuery(event.target.value)}
+                  placeholder="搜索供应商或单号"
+                  className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm sm:max-w-xs" />
+                <button type="button" className="btn-secondary btn-sm" onClick={() => setLibraryOpen(false)}>关闭</button>
+              </div>
+            </header>
+            <div className="space-y-2 p-4">
+              {libraryTab === 'drafts' && filteredDrafts.map(row => (
+                <div key={row.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                  <div>
+                    <strong className="text-sm">{row.supplier_name || '未填写供应商'}</strong>
+                    <p className="text-xs text-slate-500">修订 V{row.revision} · {new Date(row.updated_at).toLocaleString('zh-CN')}</p>
+                  </div>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => { void openDraft(row.id); }}>打开</button>
+                </div>
+              ))}
+              {libraryTab === 'drafts' && filteredDrafts.length === 0 && <p className="p-6 text-center text-sm text-slate-500">暂无匹配草稿</p>}
+              {libraryTab === 'confirmed' && filteredConfirmed.map(row => (
+                <div key={row.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+                  <div>
+                    <strong className="text-sm">{row.order_no}</strong>
+                    <p className="text-xs text-slate-500">V{row.latest_version} · {row.supplier_mode === 'REGISTERED' ? '已建档供应商' : '临时供应商'}</p>
+                  </div>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => { void openConfirmed(row.id); }}>查看 / 打印</button>
+                </div>
+              ))}
+              {libraryTab === 'confirmed' && filteredConfirmed.length === 0 && <p className="p-6 text-center text-sm text-slate-500">暂无匹配正式布产单</p>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        @media print {
+          body * { visibility: hidden !important; }
+          #supplier-print, #supplier-print * { visibility: visible !important; }
+          #supplier-print { position: absolute; left: 0; top: 0; width: 100%; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+          #supplier-print tr, #supplier-print footer { break-inside: avoid; }
+          @page { size: A4; margin: 12mm; }
+        }
+      ` }} />
+    </section>
+  );
 }

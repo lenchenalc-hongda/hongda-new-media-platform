@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   UUID_PATTERN, buildSupplierOrderPrintableSnapshot, formatSupplierMoney,
-  lineAmountThousandths, validateSupplierOrder, toThousandths,
+  lineAmountThousandths, supplierOrderFilePath, validateSupplierOrder, toThousandths,
 } from '../../src/lib/commercial-supplier-orders/validation';
-import { supplierOrdersEnabled } from '../../src/lib/commercial-supplier-orders/availability';
+import {
+  supplierManagementEnabled,
+  supplierOrdersEnabled,
+} from '../../src/lib/commercial-supplier-orders/availability';
 
 const valid = {
   order: { supplier: '外协花膜厂', deliveryDate: '2026-11-20', orderDate: '2026-10-31' },
@@ -20,6 +23,7 @@ assert.equal(toThousandths('1630'), BigInt(1630000));
 assert.equal(lineAmountThousandths('1.1234','2'), null);
 assert.equal(lineAmountThousandths('-1','3'), null);
 assert.equal(lineAmountThousandths('0','3'), null);
+assert.equal(lineAmountThousandths('1','0'), null);
 assert.equal(formatSupplierMoney(112506), '112.506');
 assert.equal(formatSupplierMoney(BigInt(1000)), '1.00');
 assert.equal(formatSupplierMoney(BigInt(1005)), '1.005');
@@ -48,6 +52,10 @@ const detailApi = readFileSync(new URL('../../src/app/api/commercial-documents/p
 const draftsApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/drafts/route.ts', import.meta.url), 'utf8');
 const draftDetailApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/drafts/[id]/route.ts', import.meta.url), 'utf8');
 const editor = readFileSync(new URL('../../src/components/commercial-documents/SupplierProductionOrderWorkbench.tsx', import.meta.url), 'utf8');
+const management = readFileSync(new URL('../../src/components/commercial-documents/SupplierManagementWorkbench.tsx', import.meta.url), 'utf8');
+const supplierApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/route.ts', import.meta.url), 'utf8');
+const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/[id]/products/route.ts', import.meta.url), 'utf8');
+const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
 assert(migration.includes('AMOUNT_MISMATCH'), 'RPC must check trusted amount');
 assert(migration.includes('pg_advisory_xact_lock'), 'RPC idempotency retries must serialize');
 assert(migration.includes('REQUEST_MISMATCH'), 'RPC must reject changed replay');
@@ -60,6 +68,7 @@ assert(api.includes('validateSupplierOrder'), 'Server endpoint must validate sna
 assert(api.includes("query = query.eq('owner_profile_id'"), 'Non-manager list must restrict owner');
 assert(api.includes("rpc('save_supplier_order_version'"), 'Formal saves must use the transactional append-only RPC');
 assert(api.includes('expectedVersion'), 'Formal saves must require an expected version');
+assert(api.includes('CONFIRMATION_UNAVAILABLE'), 'Formal saves must return a DB-confirmed snapshot');
 assert(detailApi.includes('.order(\'version\',{ascending:false})'), 'History must return newest formal versions');
 assert(draftsApi.includes('owner_profile_id:ctx.profile.id'), 'Draft creation must stamp the authenticated owner');
 assert(draftsApi.includes('revision'), 'Draft creation response must expose its revision');
@@ -71,7 +80,7 @@ assert(draftsMigration.includes('supplier_drafts_update'), 'Draft revisions must
 assert(versionsMigration.includes('p.id=commercial_supplier_orders.owner_profile_id'), 'Formal order reads must enforce owner or manager scope');
 assert(versionsMigration.includes('revoke all on public.commercial_supplier_orders from public, anon, authenticated'),
   'Formal order writes must not be available as direct table mutations');
-assert(editor.includes('xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'), 'Editor stays left of preview on desktop');
+assert(editor.includes('xl:grid-cols-[minmax(0,0.95fr)_minmax(520px,1.05fr)]'), 'Editor stays left of preview on desktop');
 const availability=readFileSync(new URL('../../src/lib/commercial-supplier-orders/availability.ts',import.meta.url),'utf8');
 const supplierPage=readFileSync(new URL('../../src/app/commercial-documents/production-orders/page.tsx',import.meta.url),'utf8');
 const supplierDraftApi=readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/drafts/route.ts',import.meta.url),'utf8');
@@ -83,11 +92,36 @@ assert(api.includes('supplierOrdersEnabled()'));
 assert(supplierDraftApi.includes('supplierOrdersEnabled()'));
 assert(supplierHistoryApi.includes('supplierOrdersEnabled()'));
 assert(nav.includes("NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'"));
-assert(editor.includes('setConfirmedId(null)'), 'Opening a draft must not overwrite a previous confirmed order');
+assert(editor.includes("setConfirmedId('')"), 'Opening a draft must not overwrite a previous confirmed order');
 assert(editor.includes('versionHistory'), 'Historical snapshots must be selectable');
 assert(editor.includes('buildSupplierOrderPrintableSnapshot'), 'Preview and print must share one frozen snapshot model');
-assert(editor.includes('printable.order.') && editor.includes('printable.lines.map'),
+assert(editor.includes('buildSupplierOrderPrintableSnapshot') && editor.includes('printable.lines.map'),
   'Printable historical data must render from the frozen snapshot model');
+assert(editor.includes('供应商常用产品'));
+assert(editor.includes('本次成交单价'));
+assert(editor.includes('保存为供应商常用产品'));
+assert(editor.includes('技术附件'));
+assert(editor.includes('一键保存并打印'));
+assert(management.includes('供应商常用产品与价格库'));
+assert(management.includes('修改固定基准价必须填写价格变更说明'));
+assert(supplierApi.includes("rpc('commercial_supplier_save_supplier'"));
+assert(productApi.includes("rpc('commercial_supplier_save_product'"));
+assert(managementMigration.includes('commercial_suppliers'));
+assert(managementMigration.includes('commercial_supplier_products'));
+assert(managementMigration.includes('commercial_supplier_product_price_history'));
+assert(managementMigration.includes('commercial_supplier_order_line_snapshots'));
+assert(managementMigration.includes('FIXED_PRICE_MISMATCH'));
+assert(managementMigration.includes('commercial-supplier-order-files'));
+assert.equal(
+  supplierOrderFilePath(
+    '71000000-0000-4000-8000-000000000001',
+    'orders',
+    '73000000-0000-4000-8000-000000000002',
+    'sample drawing.pdf',
+    'stable-nonce',
+  ),
+  'organizations/71000000-0000-4000-8000-000000000001/orders/73000000-0000-4000-8000-000000000002/stable-nonce-sample-drawing.pdf',
+);
 
 const v1 = {
   order: { ...valid.order, supplier: '历史供应商 V1', remarks: 'V1 冻结备注' },
@@ -117,10 +151,12 @@ try {
   assert.equal(supplierOrdersEnabled(), false, 'Server feature gate must default closed');
   process.env.FEATURE_SUPPLIER_ORDERS = 'true';
   assert.equal(supplierOrdersEnabled(), true);
+  assert.equal(supplierManagementEnabled(), true);
   process.env.VERCEL_ENV = 'production';
   assert.equal(supplierOrdersEnabled(), false, 'Production must remain closed without explicit approval');
   process.env.SUPPLIER_ORDERS_PRODUCTION_APPROVED = 'true';
   assert.equal(supplierOrdersEnabled(), true);
+  assert.equal(supplierManagementEnabled(), true);
 } finally {
   if (originalFeatureFlag === undefined) delete process.env.FEATURE_SUPPLIER_ORDERS;
   else process.env.FEATURE_SUPPLIER_ORDERS = originalFeatureFlag;

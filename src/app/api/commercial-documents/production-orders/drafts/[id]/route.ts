@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { draftContext, privateHeaders } from '@/lib/commercial-documents/cloud-drafts';
 import { supplierOrdersEnabled } from '@/lib/commercial-supplier-orders/availability';
+import { supplierUuid } from '@/lib/commercial-supplier-orders/server';
 export const dynamic='force-dynamic';
 const table='commercial_supplier_order_drafts';
 const reply=(data:Record<string,unknown>,status=200)=>NextResponse.json(data,{status,headers:privateHeaders});
@@ -19,13 +20,36 @@ export async function PATCH(req:NextRequest,{params}:{params:{id:string}}){
  if(!uuid(params.id))return reply({ok:false,message:'ID错误'},400);
  let body:Record<string,unknown>;try{body=await req.json();}catch{return reply({ok:false,message:'格式无效'},400);}
  const rev=body.expectedRevision;if(!Number.isSafeInteger(rev)||Number(rev)<1)return reply({ok:false,message:'版本无效'},422);
+ const requestId=body.requestId===undefined?crypto.randomUUID():String(body.requestId);
+ if(!supplierUuid(requestId))return reply({ok:false,message:'请求回执无效'},400);
  const draft=body.draft;
  if(!draft||typeof draft!=='object'||Array.isArray(draft))return reply({ok:false,message:'草稿格式无效'},422);
  const d=draft as Record<string,unknown>,o=d.order;
  if(!o||typeof o!=='object'||Array.isArray(o)||!Array.isArray(d.lines)||d.lines.length>100||typeof (o as Record<string,unknown>).supplier!=='string'||JSON.stringify(d).length>80000) return reply({ok:false,message:'草稿格式无效'},422);
- const {data,error}=await ctx.db.from(table).update({draft_json:d,supplier_name:String((o as Record<string,unknown>).supplier).slice(0,300),revision:Number(rev)+1,updated_by_profile_id:ctx.profile.id,updated_at:new Date().toISOString()})
+ const existing=await ctx.db.from(table)
+  .select('id,revision,updated_at,draft_json')
+  .eq('id',params.id)
+  .eq('org_id',ctx.profile.org_id)
+  .eq('owner_profile_id',ctx.profile.id)
+  .eq('last_request_id',requestId)
+  .maybeSingle();
+ if(existing.error)return reply({ok:false,message:'保存回执读取失败'},503);
+ if(existing.data){
+  if(JSON.stringify(existing.data.draft_json)!==JSON.stringify(d)){
+   return reply({ok:false,code:'REQUEST_MISMATCH',message:'请求回执与草稿内容不一致'},409);
+  }
+  return reply({ok:true,id:params.id,revision:existing.data.revision,updatedAt:existing.data.updated_at,status:'REPLAYED'});
+ }
+ const {data,error}=await ctx.db.from(table).update({
+  draft_json:d,
+  supplier_name:String((o as Record<string,unknown>).supplier).slice(0,300),
+  revision:Number(rev)+1,
+  updated_by_profile_id:ctx.profile.id,
+  updated_at:new Date().toISOString(),
+  last_request_id:requestId,
+ })
   .eq('id',params.id).eq('org_id',ctx.profile.org_id).eq('owner_profile_id',ctx.profile.id).eq('revision',rev).eq('status','active').select('revision,updated_at').maybeSingle();
  if(error)return reply({ok:false,message:'保存失败，请保留当前内容'},503);
  if(!data)return reply({ok:false,code:'VERSION_CONFLICT',message:'草稿已经被其他页面更新，请重新打开后核对'},409);
- return reply({ok:true,id:params.id,revision:data.revision,updatedAt:data.updated_at});
+ return reply({ok:true,id:params.id,revision:data.revision,updatedAt:data.updated_at,status:'SAVED'});
 }
