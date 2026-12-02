@@ -7,13 +7,47 @@ const require = createRequire('/tmp/quotation-browser/package.json');
 const { chromium } = require('playwright');
 const browser = await chromium.launch({ headless: true });
 const results = [];
+const fixedZhNotes = [
+  '备注说明',
+  '请收货方在签收时核对产品名称、规格及数量，如有差异，请在送货单上注明。',
+  '本送货单作为货物交接凭证，产品质量验收及其他事项以双方约定为准。',
+];
+const fixedZhPdfNotes = [
+  '备注说明',
+  '请收货方在签收时核对产品名称、规格及数量，如有差异',
+  '本送货单作为货物交接凭证',
+  '产品质量验收及其他事项以双方约定为准。',
+];
+const fixedEnNotes = [
+  'NOTES',
+  'Please check the product name, specifications and quantity upon receipt. Any discrepancies should be noted on this delivery note.',
+  "This delivery note serves as proof of handover. Product quality acceptance and other matters shall be subject to the parties' agreement.",
+];
+const fixedEnPdfNotes = [
+  'NOTES',
+  'Please check the product name, specifications and quantity',
+  'upon receipt.',
+  'Any discrepancies should be noted on this',
+  'delivery note.',
+  'This delivery note serves as proof of handover.',
+  'quality acceptance and other matters shall be subject to the',
+  "parties' agreement.",
+];
 
 const fixtures = [
   {
     name: 'delivery-zh',
     language: 'zh',
-    allowed: ['送货信息', '包装方式:', '箱/件数:', '签收确认', '送货方', '收货方'],
-    pdfAllowed: ['送货信息', '包装方式:', '箱/件数:', '签收确认', '送货方', '收货方'],
+    allowed: [
+      '送货信息', '包装方式:', '箱/件数:',
+      ...fixedZhNotes,
+      '送货/签收确认', '送货方', '收货方',
+    ],
+    pdfAllowed: [
+      '送货信息', '包装方式:', '箱/件数:',
+      ...fixedZhPdfNotes,
+      '送货/签收确认', '送货方', '收货方',
+    ],
     forbidden: [
       '客户：',
       '联系人：',
@@ -31,11 +65,16 @@ const fixtures = [
   {
     name: 'delivery-en',
     language: 'en',
-    allowed: ['DELIVERY DETAILS', 'Packaging:', 'Packages:', 'RECEIPT CONFIRMATION', 'Delivered by', 'Received by'],
-    // macOS PDFKit reorders isolated short glyph runs in the compact footer.
-    // The browser DOM check above validates both footer labels; the PDF check
-    // verifies the printable footer heading and the other retained fields.
-    pdfAllowed: ['DELIVERY DETAILS', 'Packaging:', 'Packages:', 'RECEIPT CONFIRMATION'],
+    allowed: [
+      'DELIVERY DETAILS', 'Packaging:', 'Packages:',
+      ...fixedEnNotes,
+      'DELIVERY / RECEIPT CONFIRMATION', 'Delivering Party', 'Receiving Party',
+    ],
+    pdfAllowed: [
+      'DELIVERY DETAILS', 'Packaging:', 'Packages:',
+      ...fixedEnPdfNotes,
+      'DELIVERY / RECEIPT CONFIRMATION', 'Delivering Party', 'Receiving Party',
+    ],
     forbidden: [
       'Customer:',
       'Contact Person:',
@@ -54,8 +93,22 @@ const fixtures = [
   {
     name: 'delivery-zh-history',
     language: 'zh',
-    allowed: ['版本 V2', '送货信息', '包装方式:', '箱/件数:'],
-    pdfAllowed: ['版本 V2', '送货信息', '包装方式:', '箱/件数:'],
+    allowed: ['版本 V2', '送货信息', '包装方式:', '箱/件数:', ...fixedZhNotes],
+    pdfAllowed: ['版本 V2', '送货信息', '包装方式:', '箱/件数:', ...fixedZhPdfNotes],
+  },
+  {
+    name: 'delivery-zh-no-logistics',
+    language: 'zh',
+    allowed: [...fixedZhNotes, '送货/签收确认'],
+    pdfAllowed: [...fixedZhPdfNotes, '送货/签收确认'],
+    forbidden: ['送货信息'],
+  },
+  {
+    name: 'delivery-zh-legacy',
+    language: 'zh',
+    allowed: ['送货/签收确认', '送货方', '收货方'],
+    pdfAllowed: ['送货/签收确认', '送货方', '收货方'],
+    forbidden: ['备注说明'],
   },
 ];
 
@@ -110,6 +163,7 @@ try {
       throw new Error(`Header failed to render for ${fixture.name}: ${JSON.stringify(header)}`);
     }
 
+    const signoffMeasurements = [];
     for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 1100 });
       const screenLayout = await page.evaluate(() => {
@@ -128,6 +182,43 @@ try {
         || screenLayout.articleRight > width + 1) {
         throw new Error(`Delivery note overflows at ${width}px: ${JSON.stringify(screenLayout)}`);
       }
+      const signoff = await page.evaluate(() => {
+        const footer = document.querySelector('#commercial-print .commercial-delivery-signoff');
+        const grid = footer?.querySelector('.commercial-delivery-signoff-grid');
+        const delivering = footer?.querySelector('[data-signoff-party="delivering"]');
+        const receiving = footer?.querySelector('[data-signoff-party="receiving"]');
+        if (!footer || !grid || !delivering || !receiving) {
+          throw new Error('Missing delivery signoff grid');
+        }
+        const footerRect = footer.getBoundingClientRect();
+        const leftRect = delivering.getBoundingClientRect();
+        const rightRect = receiving.getBoundingClientRect();
+        return {
+          gridDisplay: getComputedStyle(grid).display,
+          gridColumns: getComputedStyle(grid).gridTemplateColumns,
+          leftInset: leftRect.left - footerRect.left,
+          rightInset: footerRect.right - rightRect.right,
+          baselineOffset: Math.abs(
+            (leftRect.top + leftRect.bottom) / 2
+              - (rightRect.top + rightRect.bottom) / 2,
+          ),
+          centerGap: (rightRect.left + rightRect.right) / 2
+            - (leftRect.left + leftRect.right) / 2,
+          overlaps: leftRect.right > rightRect.left,
+          sameRow: Math.abs(leftRect.top - rightRect.top) < 1,
+        };
+      });
+      if (signoff.gridDisplay !== 'grid'
+        || signoff.gridColumns.split(' ').length !== 2
+        || Math.abs(signoff.leftInset) > 1.5
+        || Math.abs(signoff.rightInset) > 1.5
+        || signoff.baselineOffset > 1
+        || signoff.centerGap < 40
+        || signoff.overlaps
+        || !signoff.sameRow) {
+        throw new Error(`Invalid delivery signoff alignment at ${width}px: ${JSON.stringify(signoff)}`);
+      }
+      signoffMeasurements.push({ width, ...signoff });
       await page.screenshot({
         path: `output/delivery-qa/${fixture.name}-${width}.png`,
         fullPage: true,
@@ -158,17 +249,26 @@ try {
       }
     }
 
-    const layout = await page.evaluate(() => {
+    const layout = await page.evaluate((fixtureName) => {
       const section = document.querySelector('#commercial-print .commercial-delivery-logistics');
       const fields = Array.from(section?.querySelectorAll('[data-delivery-field]') ?? []);
       const signoff = document.querySelector('#commercial-print .commercial-delivery-signoff');
       const signoffTitle = signoff?.querySelector('h2');
       const versionNote = document.querySelector('#commercial-print .commercial-delivery-version-note');
-      if (!section || !signoff || !signoffTitle || !versionNote) {
+      const signoffGrid = signoff?.querySelector('.commercial-delivery-signoff-grid');
+      const delivering = signoff?.querySelector('[data-signoff-party="delivering"]');
+      const receiving = signoff?.querySelector('[data-signoff-party="receiving"]');
+      if (!signoff || !signoffTitle || !versionNote
+        || !signoffGrid || !delivering || !receiving) {
         throw new Error('Missing delivery layout sections');
+      }
+      if (fixtureName === 'delivery-zh-no-logistics' ? Boolean(section) : !section) {
+        throw new Error('Unexpected delivery logistics section state');
       }
       const signoffBox = signoff.getBoundingClientRect();
       const versionBox = versionNote.getBoundingClientRect();
+      const leftRect = delivering.getBoundingClientRect();
+      const rightRect = receiving.getBoundingClientRect();
       return {
         fields: fields.map(field => ({
           key: field.getAttribute('data-delivery-field'),
@@ -178,14 +278,30 @@ try {
         signoffTitleBorderBottom: getComputedStyle(signoffTitle).borderBottomWidth,
         signoffBottomToVersionTop: versionBox.top - signoffBox.bottom,
         signoffText: signoff.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+        signoffGridDisplay: getComputedStyle(signoffGrid).display,
+        signoffLeftInset: leftRect.left - signoffBox.left,
+        signoffRightInset: signoffBox.right - rightRect.right,
+        signoffBaselineOffset: Math.abs(
+          (leftRect.top + leftRect.bottom) / 2
+            - (rightRect.top + rightRect.bottom) / 2,
+        ),
+        signoffCenterGap: (rightRect.left + rightRect.right) / 2
+          - (leftRect.left + leftRect.right) / 2,
+        signoffOverlaps: leftRect.right > rightRect.left,
       };
-    });
-    if (layout.fields.length !== 3) {
+    }, fixture.name);
+    if (fixture.name !== 'delivery-zh-no-logistics' && layout.fields.length !== 3) {
       throw new Error(`Expected exactly 3 logistics fields in ${fixture.name}: ${JSON.stringify(layout.fields)}`);
     }
     if (layout.signoffHeight > 55
       || layout.signoffTitleBorderBottom !== '0px'
-      || layout.signoffBottomToVersionTop > 20) {
+      || layout.signoffBottomToVersionTop > 20
+      || layout.signoffGridDisplay !== 'grid'
+      || Math.abs(layout.signoffLeftInset) > 1.5
+      || Math.abs(layout.signoffRightInset) > 1.5
+      || layout.signoffBaselineOffset > 1
+      || layout.signoffCenterGap < 40
+      || layout.signoffOverlaps) {
       throw new Error(`Signature area still reserves excessive blank space in ${fixture.name}: ${JSON.stringify(layout)}`);
     }
     if (layout.signoffText.includes('____')
@@ -223,7 +339,7 @@ try {
       throw new Error(`PDF contains hidden delivery content in ${fixture.name}`);
     }
 
-    results.push({ ...fixture, header, layout, pageCount });
+    results.push({ ...fixture, header, layout, signoffMeasurements, pageCount });
     await page.close();
   }
 

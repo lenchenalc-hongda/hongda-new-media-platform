@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import DeliveryNotePreview from '../../src/components/commercial-delivery-notes/DeliveryNotePreview';
 import {
+  createDeliveryDocumentNo,
   initialDeliveryNote,
   newDeliveryItem,
   type DeliveryNoteSnapshot,
@@ -11,6 +12,9 @@ import {
 // colgroup reconciliation that caused the preview to collapse after toggling.
 function qaSnapshot(): DeliveryNoteSnapshot {
   const note = initialDeliveryNote('QA Sales');
+  note.documentNo = createDeliveryDocumentNo(
+    '33333333-3333-4333-8333-333333333333',
+  );
   note.date = '2026-12-02';
   note.customerName = 'QA Customer';
   note.shipToCompany = 'QA Receiving Unit';

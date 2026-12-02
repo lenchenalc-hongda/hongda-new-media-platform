@@ -43,7 +43,7 @@ jobs:
             pdftoppm -scale-to 1600 -png "output/quotation-qa/$name.pdf" "output/quotation-qa/$name-page"
             pdftotext -layout "output/quotation-qa/$name.pdf" "output/quotation-qa/$name.txt"
           done
-          for name in delivery-zh delivery-en delivery-zh-amounts delivery-zh-history; do
+          for name in delivery-zh delivery-en delivery-zh-amounts delivery-zh-history delivery-zh-no-logistics delivery-zh-legacy; do
             pdfinfo "output/delivery-qa/$name.pdf" > "output/delivery-qa/$name-info.txt"
             pdftoppm -scale-to 1600 -png "output/delivery-qa/$name.pdf" "output/delivery-qa/$name-page"
             pdftotext -layout "output/delivery-qa/$name.pdf" "output/delivery-qa/$name.txt"

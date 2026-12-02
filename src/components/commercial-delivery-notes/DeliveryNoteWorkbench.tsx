@@ -505,14 +505,18 @@ export default function DeliveryNoteWorkbench({
         setMessage(json?.message || '草稿读取失败');
         return;
       }
-      const draft = json.draft.documentNo.trim()
-        ? json.draft
-        : { ...json.draft, documentNo: createDeliveryDocumentNo() };
+      const draft = {
+        ...json.draft,
+        templateVersion: 'delivery_note_v2' as const,
+        documentNo: json.draft.documentNo.trim()
+          ? json.draft.documentNo
+          : createDeliveryDocumentNo(),
+      };
       setSnapshot(draft);
       setDraftId(json.id);
       setDraftRevision(json.revision);
       setDraftRevisions(json.revisions ?? []);
-      setLastSavedSnapshot(JSON.stringify(draft));
+      setLastSavedSnapshot(JSON.stringify(json.draft));
       setNoteId('');
       setNoteVersion(0);
       setNoteStatus('');

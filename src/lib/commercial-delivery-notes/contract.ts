@@ -31,6 +31,7 @@ export interface DeliveryLogistics {
 
 export interface DeliveryNoteSnapshot {
   kind: 'delivery_note';
+  templateVersion?: 'delivery_note_v2';
   language: DeliveryLanguage;
   documentNo: string;
   date: string;
@@ -148,6 +149,7 @@ export function initialDeliveryNote(
 ): DeliveryNoteSnapshot {
   return {
     kind: 'delivery_note',
+    templateVersion: 'delivery_note_v2',
     language: 'zh',
     documentNo,
     date: localDeliveryDate(),
@@ -200,6 +202,8 @@ export function isDeliveryNoteSnapshot(value: unknown): value is DeliveryNoteSna
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (row.kind !== 'delivery_note'
+    || (row.templateVersion !== undefined
+      && row.templateVersion !== 'delivery_note_v2')
     || (row.language !== 'zh' && row.language !== 'en')
     || typeof row.documentNo !== 'string'
     || typeof row.date !== 'string'

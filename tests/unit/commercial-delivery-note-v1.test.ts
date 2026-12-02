@@ -63,6 +63,10 @@ assert.notEqual(
 assert.equal(isDeliveryNoteSnapshot(snapshot), true);
 assert.equal(isDeliveryNoteSnapshot({
   ...snapshot,
+  templateVersion: undefined,
+}), true);
+assert.equal(isDeliveryNoteSnapshot({
+  ...snapshot,
   items: [{ ...snapshot.items[0], name: undefined }],
 }), false);
 
@@ -144,6 +148,7 @@ for (const marker of [
   'deliveryPhotoPath',
   'DELIVERY_DOCUMENT_NO_MAX_LENGTH',
   'createDeliveryDocumentNo()',
+  "'delivery_note_v2' as const",
   'disabled={Boolean(noteId)}',
   "onChange={value => patch('documentNo', value)}",
   '送货信息',
@@ -174,7 +179,20 @@ for (const marker of [
   'commercial-delivery-signoff',
   '送货单',
   'DELIVERY NOTE',
-  '签收确认',
+  '送货/签收确认',
+  'DELIVERY / RECEIPT CONFIRMATION',
+  'data-signoff-party="delivering"',
+  'data-signoff-party="receiving"',
+  "label('送货方', 'Delivering Party')",
+  "label('收货方', 'Receiving Party')",
+  'commercial-delivery-signoff-grid',
+  "snapshot.templateVersion === 'delivery_note_v2'",
+  '备注说明',
+  '请收货方在签收时核对产品名称、规格及数量，如有差异，请在送货单上注明。',
+  '本送货单作为货物交接凭证，产品质量验收及其他事项以双方约定为准。',
+  'NOTES',
+  'Please check the product name, specifications and quantity upon receipt. Any discrepancies should be noted on this delivery note.',
+  "This delivery note serves as proof of handover. Product quality acceptance and other matters shall be subject to the parties' agreement.",
   'commercial-delivery-logistics',
   "label('送货信息', 'DELIVERY DETAILS')",
   "label('包装方式', 'Packaging')",
