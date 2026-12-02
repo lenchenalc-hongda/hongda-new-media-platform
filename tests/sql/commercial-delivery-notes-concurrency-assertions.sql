@@ -136,6 +136,54 @@ BEGIN
     RAISE EXCEPTION 'CONCURRENT_VOID_INVALID';
   END IF;
 
+  SELECT value::uuid INTO v_note
+  FROM public.delivery_concurrency_context WHERE key = 'return_note';
+  IF (SELECT array_agg(outcome ORDER BY outcome)
+      FROM public.delivery_concurrency_results
+      WHERE mode = 'return')
+    <> ARRAY['REPLAYED','RETURNED_TO_DRAFT']
+    OR (SELECT status FROM public.commercial_delivery_notes WHERE id = v_note)
+      <> 'RETURNED_TO_DRAFT'
+    OR (SELECT count(*) FROM public.commercial_delivery_drafts
+        WHERE source_note_id = v_note) <> 1
+    OR (SELECT count(*) FROM public.commercial_delivery_note_events
+        WHERE note_id = v_note AND event_type = 'RETURNED_TO_DRAFT') <> 1
+  THEN
+    RAISE EXCEPTION 'CONCURRENT_RETURN_INVALID';
+  END IF;
+
+  SELECT value::uuid INTO v_note
+  FROM public.delivery_concurrency_context WHERE key = 'reissue_note';
+  IF (SELECT array_agg(outcome ORDER BY outcome)
+      FROM public.delivery_concurrency_results
+      WHERE mode = 'reissue')
+    <> ARRAY['ISSUED','REPLAYED']
+    OR (SELECT status FROM public.commercial_delivery_notes WHERE id = v_note)
+      <> 'ISSUED'
+    OR (SELECT count(*) FROM public.commercial_delivery_note_versions
+        WHERE note_id = v_note) <> 2
+    OR (SELECT count(*) FROM public.commercial_delivery_note_events
+        WHERE note_id = v_note AND event_type = 'REISSUED') <> 1
+  THEN
+    RAISE EXCEPTION 'CONCURRENT_REISSUE_INVALID';
+  END IF;
+
+  SELECT value::uuid INTO v_note
+  FROM public.delivery_concurrency_context WHERE key = 'delete_note';
+  IF (SELECT array_agg(outcome ORDER BY outcome)
+      FROM public.delivery_concurrency_results
+      WHERE mode = 'delete')
+    <> ARRAY['DELETED','REPLAYED']
+    OR (SELECT status FROM public.commercial_delivery_notes WHERE id = v_note)
+      <> 'DELETED'
+    OR (SELECT count(*) FROM public.commercial_delivery_note_versions
+        WHERE note_id = v_note) <> 1
+    OR (SELECT count(*) FROM public.commercial_delivery_note_events
+        WHERE note_id = v_note AND event_type = 'DELETED') <> 1
+  THEN
+    RAISE EXCEPTION 'CONCURRENT_DELETE_INVALID';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM public.commercial_delivery_draft_revisions
     WHERE snapshot->>'salespersonName' = 'Trusted Delivery Clerk'

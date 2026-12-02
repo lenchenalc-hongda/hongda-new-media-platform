@@ -67,7 +67,11 @@ export default function DeliveryNotePreview({
       id="commercial-print"
       className="commercial-print compact-quotation bg-white text-gray-900 w-full max-w-[810px] mx-auto border border-gray-200 shadow-sm p-7 sm:p-10"
     >
-      <style>{commercialPrintStyles + '\n' + deliveryPrintStyles}</style>
+      <style
+        dangerouslySetInnerHTML={{
+          __html: commercialPrintStyles + '\n' + deliveryPrintStyles,
+        }}
+      />
       <header className="no-split">
         <img
           src={header.src}

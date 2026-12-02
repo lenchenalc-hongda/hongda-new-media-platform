@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const search = (request.nextUrl.searchParams.get('search') ?? '')
     .trim().slice(0, 80).replace(/[%_,().\\]/g, '');
   let query = ctx.db.from('commercial_delivery_drafts')
-    .select('id,owner_profile_id,revision,language,customer_name_snapshot,project_name_snapshot,updated_at')
+    .select('id,owner_profile_id,revision,language,customer_name_snapshot,project_name_snapshot,source_note_id,source_note_version,updated_at')
     .eq('org_id', ctx.profile.org_id)
     .eq('status', 'active')
     .order('updated_at', { ascending: false })
@@ -44,6 +44,8 @@ export async function GET(request: NextRequest) {
       language: row.language,
       customer_name: row.customer_name_snapshot,
       project_name: row.project_name_snapshot,
+      source_note_id: row.source_note_id,
+      source_note_version: row.source_note_version,
       updated_at: row.updated_at,
     })),
   });

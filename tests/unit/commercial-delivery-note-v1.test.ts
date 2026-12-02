@@ -12,6 +12,7 @@ import {
   isValidDeliveryDocumentNo,
   isDeliveryNoteSnapshot,
   normalizeDeliveryDocumentNo,
+  shouldIssueBeforeDeliveryPrint,
   validateDeliveryNote,
 } from '../../src/lib/commercial-delivery-notes/contract';
 
@@ -55,6 +56,21 @@ assert.deepEqual(deliveryQuantitySummaries([
   { unit: '卷', quantity: '20' },
 ]);
 assert.deepEqual(validateDeliveryNote(snapshot), []);
+assert.equal(shouldIssueBeforeDeliveryPrint({
+  noteId: '', noteVersion: 0, revising: false, unsaved: false, noteStatus: '',
+}), true);
+assert.equal(shouldIssueBeforeDeliveryPrint({
+  noteId: '', noteVersion: 0, revising: false, unsaved: true, noteStatus: '',
+}), true);
+assert.equal(shouldIssueBeforeDeliveryPrint({
+  noteId: 'note-id', noteVersion: 1, revising: false, unsaved: false, noteStatus: 'ISSUED',
+}), false);
+assert.equal(shouldIssueBeforeDeliveryPrint({
+  noteId: 'note-id', noteVersion: 1, revising: true, unsaved: true, noteStatus: 'ISSUED',
+}), true);
+assert.equal(shouldIssueBeforeDeliveryPrint({
+  noteId: 'note-id', noteVersion: 2, revising: false, unsaved: false, noteStatus: 'RECEIPT_RECORDED',
+}), false);
 
 assert.notEqual(
   deliveryPhotoPath('org-a', 'profile-a', 'item-a', 'upload-a'),
@@ -107,8 +123,16 @@ const editableDocumentNoMigration = readFileSync(
   'supabase/migrations/20261202110000_commercial_delivery_editable_document_no.sql',
   'utf8',
 );
+const draftActionsMigration = readFileSync(
+  'supabase/migrations/20261202160000_commercial_delivery_draft_actions.sql',
+  'utf8',
+);
 const issueRoute = readFileSync(
   'src/app/api/commercial-documents/delivery-notes/route.ts',
+  'utf8',
+);
+const noteActionRoute = readFileSync(
+  'src/app/api/commercial-documents/delivery-notes/[id]/route.ts',
   'utf8',
 );
 
@@ -149,13 +173,28 @@ for (const marker of [
   'DELIVERY_DOCUMENT_NO_MAX_LENGTH',
   'createDeliveryDocumentNo()',
   "'delivery_note_v2' as const",
-  'disabled={Boolean(noteId)}',
+  'disabled={Boolean(noteId || sourceNoteId)}',
   "onChange={value => patch('documentNo', value)}",
   '送货信息',
   '包装方式',
   '箱/件数',
   '历史版本',
+  '打印 / PDF',
+  'printDocument',
+  'waitForPrintReady',
+  'sourceNoteId',
+  '退回草稿箱',
+  '确定将这张已开具送货单退回草稿箱吗？退回后可以继续修改，原开具记录和历史版本将保留。',
+  'deleteIssuedNote',
 ]) assert(workbench.includes(marker), 'delivery workbench missing ' + marker);
+
+assert(
+  !workbench.includes("onClick={() => window.print()}")
+    && workbench.includes('void printDocument()')
+    && workbench.includes("action: 'RETURN_TO_DRAFT'")
+    && workbench.includes("method: 'DELETE'"),
+  'print must persist first; returned/deleted notes must use protected APIs',
+);
 
 for (const hiddenField of [
   '关联报价编号',
@@ -252,6 +291,43 @@ for (const marker of [
   );
 }
 assert(issueRoute.includes('DOCUMENT_NO_CONFLICT'));
+assert(
+  issueRoute.includes("rpc('commercial_delivery_reissue_note'")
+    && issueRoute.includes('expectedNoteVersion')
+    && issueRoute.includes('ISSUE_CONFIRMATION_UNAVAILABLE')
+    && issueRoute.includes("'RETURNED_TO_DRAFT','DELETED'") === false,
+  'issue route must support protected reissue and return the confirmed snapshot',
+);
+
+for (const marker of [
+  'commercial_delivery_return_note_to_draft',
+  'commercial_delivery_delete_note',
+  'commercial_delivery_reissue_note',
+  'RETURNED_TO_DRAFT',
+  'DELETED',
+  'source_note_id',
+  'source_note_version',
+  'commercial_delivery_drafts_active_source_note_idx',
+  'commercial_delivery_guard_note_transition',
+  'commercial_delivery_guard_returned_draft',
+  'DOCUMENT_NO_LOCKED',
+  'RECEIPTED_NOTE_LOCKED',
+]) {
+  assert(
+    draftActionsMigration.includes(marker),
+    'delivery draft actions migration missing ' + marker,
+  );
+}
+
+for (const marker of [
+  "action === 'RETURN_TO_DRAFT'",
+  'export async function DELETE',
+  "rpc('commercial_delivery_delete_note'",
+  "note.data.status === 'ISSUED'",
+  ".in('status', ['ISSUED', 'RECEIPT_RECORDED', 'VOID'])",
+]) {
+  assert(noteActionRoute.includes(marker), 'delivery note action route missing ' + marker);
+}
 
 console.log('commercial-delivery-note-v1.test.ts: PASS');
 console.log('DELIVERY_NOTE_AMOUNT_AND_UNIT_MATH=PASS');
@@ -259,3 +335,4 @@ console.log('DELIVERY_NOTE_CPC_AND_CLOUD_FLOW=PASS');
 console.log('DELIVERY_NOTE_QUOTATION_VISUAL_REUSE=PASS');
 console.log('DELIVERY_NOTE_SIMPLIFIED_LAYOUT=PASS');
 console.log('DELIVERY_NOTE_EDITABLE_RANDOM_DOCUMENT_NO=PASS');
+console.log('DELIVERY_NOTE_PRINT_SAVE_RETURN_DELETE=PASS');
