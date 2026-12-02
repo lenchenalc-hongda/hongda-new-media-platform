@@ -3,6 +3,9 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import DocumentPreview from './DocumentPreview';
+import StandardProductSelector, {
+  type StandardProductSelection,
+} from './StandardProductSelector';
 import { collectQuotationImagePaths, MAX_IMAGE_UPLOAD_BYTES } from '@/lib/commercial-documents/item-images';
 import {
   methodLabel,
@@ -57,6 +60,11 @@ function localizeUnit(unit: string, from: CommercialDocumentDraft['language'], t
 const CURRENCIES = ['CNY', 'USD', 'EUR'] as const;
 let sequence = 1;
 function id(prefix: string) { return prefix + '-' + Date.now() + '-' + sequence++; }
+
+function priceFromTenThousandths(value: number | null): string {
+  if (value === null) return '';
+  return (value / 10000).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
 
 // 12 cryptographically random characters in a human-readable, non-sequential ID.
 // This does not replace database-side unique constraints for saved documents.
@@ -135,7 +143,17 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
   const [photoUrls, setPhotoUrls] = useState<Record<string,string>>({});
   const [photoUploading, setPhotoUploading] = useState<string | null>(null);
   const [photoStatus, setPhotoStatus] = useState('');
+  const [standardSelectorOpen, setStandardSelectorOpen] = useState(false);
+  const [standardSelectorBusy, setStandardSelectorBusy] = useState(false);
+  const [currentStandardPrices, setCurrentStandardPrices] = useState<Record<string, {
+    currency: 'CNY' | 'USD' | 'EUR';
+    salesPriceEnabled: boolean;
+    salesPriceTenThousandths: number | null;
+    salesPriceVersion: number;
+  }>>({});
   const photoPathKey = collectQuotationImagePaths(draft).join('|');
+  const sourcedProductKey = [...new Set(draft.sections.flatMap(section =>
+    section.items.map(item => item.sourceSupplierProductId || '').filter(Boolean)))].sort().join(',');
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +174,35 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
     window.addEventListener('focus', refresh);
     return () => { cancelled = true; window.removeEventListener('focus', refresh); };
   }, [photoPathKey]);
+
+  useEffect(() => {
+    if (!sourcedProductKey) {
+      setCurrentStandardPrices({});
+      return;
+    }
+    let cancelled = false;
+    void fetch(
+      '/api/commercial-documents/standard-products?currency='
+      + encodeURIComponent(draft.currency)
+      + '&ids=' + encodeURIComponent(sourcedProductKey),
+      { cache: 'no-store' },
+    ).then(async response => {
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !Array.isArray(json.prices)) return;
+      if (!cancelled) {
+        setCurrentStandardPrices(Object.fromEntries(
+          json.prices.map((price: {
+            productId: string;
+            currency: 'CNY' | 'USD' | 'EUR';
+            salesPriceEnabled: boolean;
+            salesPriceTenThousandths: number | null;
+            salesPriceVersion: number;
+          }) => [price.productId, price]),
+        ));
+      }
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [sourcedProductKey, draft.currency]);
 
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudListOpen, setCloudListOpen] = useState(initialCloudListOpen);
@@ -322,6 +369,40 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
     setErrors([]);
   };
 
+  const changeCurrency = (currency: CommercialDocumentDraft['currency']) => {
+    if (currency === draft.currency) return;
+    const hasStandardItems = draft.sections.some(section =>
+      section.items.some(item => !!item.sourceSupplierProductId));
+    if (hasStandardItems && !window.confirm(
+      '变更币种不会自动换算价格。当前标准产品明细的单价将留空，需重新选择当前币种价格或手工填写。是否继续？',
+    )) return;
+    setDraft(previous => ({
+      ...previous,
+      currency,
+      sections: previous.sections.map(section => ({
+        ...section,
+        items: section.items.map(item => item.sourceSupplierProductId
+          ? {
+            ...item,
+            unitPrice: '',
+            sourceStandardUnitPrice: '',
+            sourceSalesPriceVersion: 0,
+            sourceSalesCurrency: currency,
+            sourcePriceAdjusted: true,
+            sourceAddons: item.sourceAddons?.map(addon => ({
+              ...addon,
+              unitPrice: '',
+              salesPriceVersion: 0,
+              salesPriceCurrency: currency,
+              priceAdjusted: true,
+            })),
+          }
+          : item),
+      })),
+    }));
+    setErrors([]);
+  };
+
   const choosePayment = (preset: PaymentPreset) => {
     setDraft(previous => ({
       ...previous,
@@ -361,6 +442,211 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
       ...section, items: section.items.map(item => item.id === itemId ? { ...item, ...change } : item),
     }));
   };
+  const updateItemQuantity = (sectionId: string, itemId: string, quantity: string) => {
+    setDraft(previous => ({
+      ...previous,
+      sections: previous.sections.map(section => section.id === sectionId
+        ? {
+          ...section,
+          items: section.items.map(item => {
+            if (item.id === itemId) {
+              return {
+                ...item,
+                quantity,
+                sourceAddons: item.sourceAddons?.map(addon => ({
+                  ...addon,
+                  quantity: addon.quantityMode === 'LINKED' ? quantity : addon.quantity,
+                })),
+              };
+            }
+            if (item.sourceParentItemId === itemId && item.sourceQuantityMode === 'LINKED') {
+              return { ...item, quantity };
+            }
+            return item;
+          }),
+        }
+        : section),
+    }));
+    setErrors([]);
+  };
+
+  async function copyStandardProductImage(productId: string) {
+    try {
+      const response = await fetch('/api/commercial-documents/standard-products/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId }),
+        cache: 'no-store',
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) return null;
+      return {
+        path: typeof json.path === 'string' ? json.path : '',
+        url: typeof json.url === 'string' ? json.url : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function addStandardProducts(selections: StandardProductSelection[]) {
+    if (selections.length === 0 || standardSelectorBusy) return;
+    setStandardSelectorBusy(true);
+    try {
+      const productIds = [...new Set(selections.flatMap(selection => [
+        selection.product.id,
+        ...selection.addons.map(addon => addon.productId),
+      ]))];
+      const copiedImages = new Map<string, { path: string; url: string }>();
+      for (const productId of productIds) {
+        const copied = await copyStandardProductImage(productId);
+        if (copied) copiedImages.set(productId, copied);
+      }
+      const addedPhotoUrls: Record<string, string> = {};
+      const manualSectionIds: string[] = [];
+      setDraft(previous => {
+        const sections = previous.sections.map(section => ({
+          ...section,
+          items: [...section.items],
+        }));
+        for (const selection of selections) {
+          const title = selection.product.category.trim() || '其他费用';
+          let section = sections.find(row =>
+            row.title.trim().toLocaleLowerCase('zh-CN')
+              === title.toLocaleLowerCase('zh-CN'));
+          if (!section) {
+            section = { id: id('section'), title, items: [] };
+            sections.push(section);
+            manualSectionIds.push(section.id);
+          }
+          const mainPhoto = copiedImages.get(selection.product.id);
+          if (mainPhoto?.path && mainPhoto.url) {
+            addedPhotoUrls[mainPhoto.path] = mainPhoto.url;
+          }
+          const sourcePrice = selection.product.salesPriceEnabled
+            ? priceFromTenThousandths(selection.product.salesPriceTenThousandths)
+            : '';
+          const mainItemId = id('item');
+          section.items.push({
+            id: mainItemId,
+            name: selection.product.name,
+            specification: [
+              selection.product.specModel,
+              selection.product.materialProcess,
+            ].filter(Boolean).join(' · '),
+            quantity: selection.quantity || '1',
+            unit: selection.product.unit,
+            unitPrice: sourcePrice,
+            mode: 'amount',
+            note: selection.product.notes,
+            photoPath: mainPhoto?.path || undefined,
+            sourceSupplierId: selection.product.supplierId,
+            sourceSupplierProductId: selection.product.id,
+            sourceSalesPriceVersion: selection.product.salesPriceVersion,
+            sourceSalesCurrency: selection.product.currency,
+            sourceStandardUnitPrice: sourcePrice,
+            sourcePriceAdjusted: false,
+            sourceAddons: selection.addons.map(addon => ({
+              supplierProductId: addon.productId,
+              productNo: addon.productNo,
+              name: addon.name,
+              specification: [addon.specModel, addon.materialProcess]
+                .filter(Boolean).join(' · '),
+              unit: addon.unit,
+              quantity: addon.quantity,
+              unitPrice: addon.salesPriceEnabled
+                ? priceFromTenThousandths(addon.salesPriceTenThousandths)
+                : '',
+              salesPriceVersion: addon.salesPriceVersion,
+              salesPriceCurrency: selection.product.currency,
+              quantityMode: addon.quantityMode,
+              priceAdjusted: false,
+            })),
+          });
+
+          for (const addon of selection.addons) {
+            const addonPhoto = copiedImages.get(addon.productId);
+            if (addonPhoto?.path && addonPhoto.url) {
+              addedPhotoUrls[addonPhoto.path] = addonPhoto.url;
+            }
+            const addonPrice = addon.salesPriceEnabled
+              ? priceFromTenThousandths(addon.salesPriceTenThousandths)
+              : '';
+            section.items.push({
+              id: id('item'),
+              name: addon.name,
+              specification: [addon.specModel, addon.materialProcess]
+                .filter(Boolean).join(' · '),
+              quantity: addon.quantity || '1',
+              unit: addon.unit,
+              unitPrice: addonPrice,
+              mode: 'amount',
+              note: addon.notes,
+              photoPath: addonPhoto?.path || undefined,
+              sourceSupplierId: selection.product.supplierId,
+              sourceSupplierProductId: addon.productId,
+              sourceSalesPriceVersion: addon.salesPriceVersion,
+              sourceSalesCurrency: selection.product.currency,
+              sourceStandardUnitPrice: addonPrice,
+              sourcePriceAdjusted: false,
+              sourceParentItemId: mainItemId,
+              sourceQuantityMode: addon.quantityMode,
+            });
+          }
+        }
+        return { ...previous, sections };
+      });
+      if (Object.keys(addedPhotoUrls).length > 0) {
+        setPhotoUrls(previous => ({ ...previous, ...addedPhotoUrls }));
+      }
+      if (manualSectionIds.length > 0) setLastAddedSectionId(manualSectionIds[0]);
+      setCloudStatus('已从标准产品库加入 '
+        + selections.reduce((count, row) => count + 1 + row.addons.length, 0)
+        + ' 条报价明细；产品库本身未被修改。');
+      setActiveTab('edit');
+      setErrors([]);
+    } finally {
+      setStandardSelectorBusy(false);
+    }
+  }
+
+  async function refreshStandardPrice(sectionId: string, item: DocumentItem) {
+    if (!item.sourceSupplierProductId) return;
+    let current = currentStandardPrices[item.sourceSupplierProductId];
+    if (!current) {
+      const response = await fetch(
+        '/api/commercial-documents/standard-products?currency='
+        + encodeURIComponent(draft.currency)
+        + '&ids=' + encodeURIComponent(item.sourceSupplierProductId),
+        { cache: 'no-store' },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !Array.isArray(json.prices)) {
+        setCloudStatus('当前标准销售价读取失败，本行和历史报价未改变。');
+        return;
+      }
+      current = json.prices[0] as typeof current;
+      if (current) {
+        setCurrentStandardPrices(previous => ({
+          ...previous,
+          [item.sourceSupplierProductId!]: current,
+        }));
+      }
+    }
+    if (!current || current.currency !== draft.currency) return;
+    const refreshedPrice = current.salesPriceEnabled
+      ? priceFromTenThousandths(current.salesPriceTenThousandths)
+      : '';
+    updateItem(sectionId, item.id, {
+      unitPrice: refreshedPrice,
+      sourceSalesPriceVersion: current.salesPriceVersion,
+      sourceStandardUnitPrice: refreshedPrice,
+      sourceSalesCurrency: current.currency,
+      sourcePriceAdjusted: false,
+    });
+    setCloudStatus('已将本行刷新到当前标准销售价 V'
+      + current.salesPriceVersion + '；其他行和历史报价不变。');
+  }
 
   const uploadItemPhoto = async (sectionId: string, itemId: string, file: File) => {
     if (readOnlyConfirmed || photoUploading) return;
@@ -452,7 +738,18 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
   };
   const removeItem = (section: DocumentSection, item: DocumentItem) => {
     if ((item.name.trim() || item.unitPrice.trim()) && !window.confirm('确定删除这条明细？')) return;
-    updateSection(section.id, group => ({ ...group, items: group.items.filter(row => row.id !== item.id) }));
+    updateSection(section.id, group => ({
+      ...group,
+      items: group.items.filter(row =>
+        row.id !== item.id && row.sourceParentItemId !== item.id)
+        .map(row => row.id === item.sourceParentItemId
+          ? {
+            ...row,
+            sourceAddons: row.sourceAddons?.filter(addon =>
+              addon.supplierProductId !== item.sourceSupplierProductId),
+          }
+          : row),
+    }));
   };
   const moveItem = (sectionId: string, index: number, offset: number) => {
     updateSection(sectionId, section => {
@@ -547,6 +844,21 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
         if(!r.ok||!data.ok||!isDraftShape(data.selected?.snapshot)) throw Error(data.message||'已确认报价读取失败');
         if(cancelled)return;
         const restored=normalizeImportedDraft(data.selected.snapshot,userName);
+        const copyAsNew=params.get('copy')==='1';
+        if(copyAsNew){
+          restored.sourceConfirmedQuoteId='';
+          restored.sourceConfirmedVersion=0;
+          restored.documentNo=createDocumentNo(restored.kind,restored.date);
+          setDraft(restored);
+          setConfirmedId('');
+          setConfirmedVersion(0);
+          setReadOnlyConfirmed(false);
+          setHistoricalPaymentSnapshot(null);
+          setCloudId('');setCloudRevision(0);setLastSavedSnapshot('');
+          setErrors([]);
+          setCloudStatus('已复制已确认报价 V'+data.selected.version+' 为新报价；保存与开具不会覆盖原报价');
+          return;
+        }
         restored.sourceConfirmedQuoteId=data.canEdit?data.quote.id:'';
         restored.sourceConfirmedVersion=data.quote.latest_version;
         setDraft(restored);
@@ -901,7 +1213,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
               </label>
               <label className="text-xs text-gray-600">
                 <span className="block mb-1 font-medium">货币</span>
-                <select className="w-full" value={draft.currency} onChange={e => patch('currency', e.target.value as CommercialDocumentDraft['currency'])}>
+                <select className="w-full" value={draft.currency} onChange={e => changeCurrency(e.target.value as CommercialDocumentDraft['currency'])}>
                   {CURRENCIES.map(currency => <option key={currency} value={currency}>{currency}</option>)}
                 </select>
               </label>
@@ -960,6 +1272,18 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
           </Panel>
 
           <Panel className="p-3 space-y-2" title={draft.language === 'en' ? '03 · Quotation Sections & Item Details' : '03 · 报价大项及产品明细'}>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button type="button" className="btn-primary btn-sm"
+                disabled={standardSelectorBusy || draft.kind !== 'quotation'}
+                onClick={() => setStandardSelectorOpen(true)}>
+                {draft.language === 'en' ? 'Select Standard Products' : '从标准产品库选择'}
+              </button>
+              <button type="button" className="btn-secondary btn-sm"
+                disabled={draft.sections.length >= 50}
+                onClick={() => addSection(draft.language === 'en' ? 'Other Charges' : '其他费用')}>
+                {draft.language === 'en' ? 'Add Manual Product' : '手动新增产品'}
+              </button>
+            </div>
             {draft.sections.length > 0 && (
               <p className="text-xs text-gray-500">
                 {draft.language === 'en'
@@ -1014,7 +1338,34 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
                     {section.items.map((item, itemIndex) => (
                       <div key={item.id} className="border-b border-gray-100 pb-3 last:border-b-0 space-y-2">
                         <div className="flex items-center justify-between">
-                          <p className="text-xs font-semibold text-gray-600">{draft.language === 'en' ? 'Item' : '产品明细'} {itemIndex + 1}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-xs font-semibold text-gray-600">{draft.language === 'en' ? 'Item' : '产品明细'} {itemIndex + 1}</p>
+                            {item.sourceSupplierProductId && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                                {draft.language === 'en' ? 'Standard product' : '标准产品'}
+                              </span>
+                            )}
+                            {item.sourcePriceAdjusted && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                {draft.language === 'en' ? 'Price adjusted for this quote' : '本次报价价格已调整'}
+                              </span>
+                            )}
+                            {!!item.sourceSupplierProductId && (
+                              <button type="button"
+                                className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-800 hover:bg-blue-100"
+                                onClick={() => { void refreshStandardPrice(section.id, item); }}>
+                                {!!currentStandardPrices[item.sourceSupplierProductId]
+                                  && currentStandardPrices[item.sourceSupplierProductId].salesPriceVersion
+                                    > (item.sourceSalesPriceVersion ?? 0)
+                                  ? draft.language === 'en'
+                                    ? 'Refresh to current standard price'
+                                    : '标准价已更新，点击刷新'
+                                  : draft.language === 'en'
+                                    ? 'Refresh standard price'
+                                    : '刷新标准价'}
+                              </button>
+                            )}
+                          </div>
                           <div className="flex gap-2 items-center">
                             <button type="button" title={draft.language === 'en' ? 'Move item up' : '明细上移'} disabled={itemIndex === 0} onClick={() => moveItem(section.id, itemIndex, -1)} className="text-gray-500 disabled:opacity-30 text-sm">↑</button>
                             <button type="button" title={draft.language === 'en' ? 'Move item down' : '明细下移'} disabled={itemIndex === section.items.length - 1} onClick={() => moveItem(section.id, itemIndex, 1)} className="text-gray-500 disabled:opacity-30 text-sm">↓</button>
@@ -1033,7 +1384,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
                         <div className="grid grid-cols-3 gap-2">
                           {item.mode === 'catalog'
                             ? <div><span className="block text-xs text-gray-600 mb-1">{draft.language === 'en' ? 'Quantity' : '数量'}</span><div className="text-xs text-gray-500 bg-gray-100 rounded-lg p-2">{draft.language === 'en' ? 'Not applicable to catalog items' : '目录不适用'}</div></div>
-                            : <Field label={draft.language === 'en' ? 'Quantity' : '数量'} value={item.quantity} onChange={value => updateItem(section.id, item.id, { quantity: value })} placeholder="1" />}
+                            : <Field label={draft.language === 'en' ? 'Quantity' : '数量'} value={item.quantity} onChange={value => updateItemQuantity(section.id, item.id, value)} placeholder="1" />}
                           <label className="block min-w-0">
                             <span className="block text-xs font-medium text-gray-600 mb-1">{draft.language === 'en' ? 'Unit' : '单位'}</span>
                             <input className="w-full" type="text" list={`unit-options-${item.id}`}
@@ -1045,7 +1396,11 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
                             </datalist>
                           </label>
                           <Field required label={draft.language === 'en' ? 'Unit price (up to 4 decimals)' : '单价（最多4位小数）'} value={item.unitPrice}
-                            onChange={value => updateItem(section.id, item.id, { unitPrice: value })} placeholder="0.0000" />
+                            onChange={value => updateItem(section.id, item.id, {
+                              unitPrice: value,
+                              sourcePriceAdjusted: !!item.sourceSupplierProductId
+                                && value !== (item.sourceStandardUnitPrice ?? ''),
+                            })} placeholder="0.0000" />
                         </div>
                         <Field label={draft.language === 'en' ? 'Notes' : '备注'} value={item.note} onChange={value => updateItem(section.id, item.id, { note: value })} />
 
@@ -1363,6 +1718,13 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
           </div>
         </div>
       </div>
+      <StandardProductSelector
+        open={standardSelectorOpen}
+        currency={draft.currency}
+        language={draft.language}
+        onClose={() => setStandardSelectorOpen(false)}
+        onAdd={addStandardProducts}
+      />
     </div>
   );
 }

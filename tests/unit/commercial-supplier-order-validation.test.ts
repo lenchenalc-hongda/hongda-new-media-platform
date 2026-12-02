@@ -116,7 +116,7 @@ assert(editor.includes('attachSupplierPrintDocument'),
 assert(editor.includes('body > *:not(#supplier-print)'),
   'Print CSS must render only the detached supplier document');
 assert(management.includes('供应商常用产品与价格库'));
-assert(management.includes('修改固定基准价必须填写价格变更说明'));
+assert(management.includes('修改采购基准价或标准销售价必须填写价格变更说明'));
 assert(supplierApi.includes("rpc('commercial_supplier_save_supplier'"));
 assert(productApi.includes("rpc('commercial_supplier_save_product'"));
 assert(managementMigration.includes('commercial_suppliers'));

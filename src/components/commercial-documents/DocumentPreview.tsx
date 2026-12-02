@@ -186,8 +186,12 @@ export default function DocumentPreview({ draft, selectedMethod, imageUrls = {} 
                                 </p>
                           )}
                         </td>
-                        <td className="p-2 text-right">{item.mode === 'catalog' ? '—' : (item.quantity + ' ' + item.unit)}</td>
-                        <td className="p-2 text-right">{unitPriceToTenThousandths(item.unitPrice) !== null ? item.unitPrice + ' / ' + item.unit : '—'}</td>
+                        <td className="p-2 text-right">{item.mode === 'catalog'
+                          ? '—'
+                          : item.quantity + (item.unit.trim() ? ' ' + item.unit : '')}</td>
+                        <td className="p-2 text-right">{unitPriceToTenThousandths(item.unitPrice) !== null
+                          ? item.unitPrice + (item.unit.trim() ? ' / ' + item.unit : '')
+                          : '—'}</td>
                         <td className="p-2 text-right">{amount === null ? '—' : amountText(amount)}</td>
                       </tr>
                     );

@@ -57,7 +57,7 @@ const qaQrPair: CommercialPaymentMethod = {
 };
 
 for (const language of ['zh', 'en'] as const) {
-for (const [baseName, counts] of Object.entries({ short: [2], medium: [4, 3, 3], long: [20, 20, 20], all_types: [2, 2, 2, 2, 2], qr_pair: [2], three_decimal: [2] })) {
+for (const [baseName, counts] of Object.entries({ short: [2], medium: [4, 3, 3], long: [20, 20, 20], all_types: [2, 2, 2, 2, 2], qr_pair: [2], three_decimal: [2], standard_blank_unit: [2] })) {
   const name = language === 'en' ? `en-${baseName}` : baseName;
   const draft = initialDraft('测试业务员（非正式报价）');
   Object.assign(draft, { language, documentNo: 'HD-Q-QA-' + name, date: '2026-10-20', buyerName: '排版验收测试客户（虚构）', buyerContact: '测试联系人', projectName: '中文报价打印验收', validity: '30天', machineWarrantyPeriod: '1年', paymentTerms: '版费先付，花膜发货前付款。', shippingTerms: 'EXW（工厂交货）。', deliveryTerms: '确认后15天。', taxStatement: 'vat13' });
@@ -75,6 +75,17 @@ for (const [baseName, counts] of Object.entries({ short: [2], medium: [4, 3, 3],
     draft.sections.forEach((section, i) => {
       section.items.forEach((item, j) => Object.assign(item, { name: `Sample product ${i + 1}-${j + 1}`, specification: 'Print QA sample - not for commercial use', unit: 'pcs' }));
     });
+  }
+  if (baseName === 'standard_blank_unit') {
+    draft.sections.forEach(section => section.items.forEach(item => {
+      item.unit = '';
+      item.sourceSupplierId = '71000000-0000-4000-8000-000000000001';
+      item.sourceSupplierProductId = '74000000-0000-4000-8000-000000000001';
+      item.sourceSalesPriceVersion = 2;
+      item.sourceSalesCurrency = 'CNY';
+      item.sourceStandardUnitPrice = item.unitPrice;
+      item.sourcePriceAdjusted = false;
+    }));
   }
   let html = renderToStaticMarkup(<DocumentPreview
     draft={draft}
