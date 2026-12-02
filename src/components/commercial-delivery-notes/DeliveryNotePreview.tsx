@@ -1,5 +1,4 @@
 import {
-  DELIVERY_METHOD_LABELS,
   deliveryLineAmountThousandths,
   deliveryQuantitySummaries,
   deliveryTotalThousandths,
@@ -12,15 +11,10 @@ const deliveryPrintStyles = [
   '@media print {',
   ' .commercial-status { display: none !important; }',
   ' .commercial-pane-switch { display: none !important; }',
-  ' #commercial-print .commercial-delivery-terms p { margin-top: 2px !important; }',
-  ' #commercial-print .commercial-delivery-terms h2 { padding-bottom: 2px !important; }',
-  ' #commercial-print .commercial-delivery-signoff { margin-top: 4px !important; font-size: 11px !important; }',
-  ' #commercial-print .commercial-delivery-signoff h2 { padding-bottom: 4px !important; margin-bottom: 10px !important; }',
-  ' #commercial-print .commercial-delivery-signoff-grid { gap: 20px !important; }',
-  ' #commercial-print .commercial-delivery-signoff-column { min-height: 24mm !important; padding-top: 4px !important; }',
-  ' #commercial-print .commercial-delivery-signoff-column p { margin-top: 0 !important; }',
-  ' #commercial-print .commercial-delivery-signoff-column p:nth-child(2) { margin-top: 14px !important; }',
-  ' #commercial-print .commercial-delivery-signoff-column p:nth-child(n+3) { margin-top: 5px !important; }',
+  ' #commercial-print .commercial-delivery-logistics p { margin-top: 2px !important; }',
+  ' #commercial-print .commercial-delivery-logistics h2 { padding-bottom: 0 !important; border-bottom: 0 !important; }',
+  ' #commercial-print .commercial-delivery-signoff { margin-top: 6px !important; font-size: 11px !important; }',
+  ' #commercial-print .commercial-delivery-signoff h2 { padding-bottom: 0 !important; margin-bottom: 4px !important; border-bottom: 0 !important; }',
   ' #commercial-print .commercial-delivery-version-note { margin-top: 2px !important; padding-top: 2px !important; }',
   '}',
 ].join('\n');
@@ -56,8 +50,11 @@ export default function DeliveryNotePreview({
   const total = deliveryTotalThousandths(snapshot);
   const quantitySummaries = deliveryQuantitySummaries(snapshot.items);
   const logistics = snapshot.logistics;
-  const logisticsMethod = DELIVERY_METHOD_LABELS[logistics.method]?.[snapshot.language]
-    ?? logistics.method;
+  const hasDeliveryDetails = Boolean(
+    snapshot.deliveryAddress.trim()
+    || logistics.packaging.trim()
+    || logistics.packageCount.trim(),
+  );
 
   return (
     <article
@@ -90,18 +87,17 @@ export default function DeliveryNotePreview({
           {text(snapshot.documentNo, label('未正式开具', 'NOT YET ISSUED'))}
         </p>
         <p><strong>{label('送货日期', 'Delivery Date')}：</strong>{text(snapshot.date)}</p>
-        <p><strong>{label('客户', 'Customer')}：</strong>{text(snapshot.customerName)}</p>
         <p><strong>{label('业务负责人', 'Sales representative')}：</strong>{text(snapshot.salespersonName)}</p>
         <p><strong>{label('收货单位', 'Ship To')}：</strong>{text(snapshot.shipToCompany, snapshot.customerName)}</p>
-        <p><strong>{label('联系人', 'Contact Person')}：</strong>{text(snapshot.contactName)}</p>
-        <p><strong>{label('联系电话', 'Phone')}：</strong>{text(snapshot.phone)}</p>
-        <p><strong>{label('客户订单号', 'Customer Order No.')}：</strong>{text(snapshot.customerOrderNo)}</p>
-        <p><strong>{label('报价单号', 'Quotation No.')}：</strong>{text(snapshot.quotationNo)}</p>
-        <p><strong>{label('项目', 'Project')}：</strong>{text(snapshot.projectName)}</p>
-        <p className="col-span-2">
-          <strong>{label('送货地址', 'Delivery Address')}：</strong>
-          <span className="whitespace-pre-wrap">{text(snapshot.deliveryAddress)}</span>
-        </p>
+        {snapshot.phone.trim() && (
+          <p><strong>{label('联系电话', 'Phone')}：</strong>{snapshot.phone}</p>
+        )}
+        {snapshot.customerOrderNo.trim() && (
+          <p><strong>{label('客户订单号', 'Customer Order No.')}：</strong>{snapshot.customerOrderNo}</p>
+        )}
+        {snapshot.projectName.trim() && (
+          <p className="col-span-2"><strong>{label('项目', 'Project')}：</strong>{snapshot.projectName}</p>
+        )}
       </section>
 
       <main className="document-body pt-5 space-y-5">
@@ -126,8 +122,8 @@ export default function DeliveryNotePreview({
               <tr>
                 <th className="p-2 text-left">{label('序', '#')}</th>
                 <th className="p-2 text-left">{label('产品名称 / 规格', 'Product / Specification')}</th>
-                <th className="p-2 text-right">{label('数量', 'Qty')}</th>
-                <th className="p-2 text-right">{label('单位', 'Unit')}</th>
+                <th className="p-2 text-right whitespace-nowrap">{label('数量', 'Qty')}</th>
+                <th className="p-2 text-right whitespace-nowrap">{label('单位', 'Unit')}</th>
                 {snapshot.showAmounts && <>
                   <th className="p-2 text-right">{label('单价', 'Unit Price')}</th>
                   <th className="p-2 text-right">{label('金额', 'Amount')}</th>
@@ -219,50 +215,41 @@ export default function DeliveryNotePreview({
           </div>
         )}
 
-        <section className="commercial-delivery-terms document-terms no-split text-xs space-y-2">
-          <h2 className="font-bold text-gray-800 border-b border-gray-300 pb-2">
-            {label('送货及物流信息', 'DELIVERY & LOGISTICS')}
-          </h2>
-          <p><strong>{label('送货方式', 'Delivery Method')}：</strong>{logisticsMethod}</p>
-          <p><strong>{label('物流公司', 'Carrier')}：</strong>{text(logistics.carrier)}</p>
-          <p><strong>{label('物流单号', 'Tracking No.')}：</strong>{text(logistics.trackingNo)}</p>
-          <p><strong>{label('车牌号', 'Vehicle No.')}：</strong>{text(logistics.plateNo)}</p>
-          <p><strong>{label('送货人 / 司机', 'Delivered By')}：</strong>{text(logistics.driver)}</p>
-          <p><strong>{label('包装方式', 'Packaging')}：</strong>{text(logistics.packaging)}</p>
-          <p><strong>{label('箱数 / 件数', 'Packages')}：</strong>{text(logistics.packageCount)}</p>
-          <p><strong>{label('预计到货日期', 'Expected Arrival')}：</strong>{text(logistics.expectedArrivalDate)}</p>
-          {logistics.specialRequirements && (
-            <p className="whitespace-pre-wrap">
-              <strong>{label('特殊要求', 'Special Requirements')}：</strong>
-              {logistics.specialRequirements}
-            </p>
-          )}
-          {(snapshot.notes || logistics.notes) && (
-            <p className="whitespace-pre-wrap">
-              <strong>{label('备注', 'Remarks')}：</strong>
-              {[snapshot.notes, logistics.notes].filter(Boolean).join('\n')}
-            </p>
-          )}
-        </section>
+        {hasDeliveryDetails && (
+          <section className="commercial-delivery-logistics document-terms no-split text-xs">
+            <h2 className="font-bold text-gray-800">
+              {label('送货信息', 'DELIVERY DETAILS')}
+            </h2>
+            <div className="mt-1 grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
+              {snapshot.deliveryAddress.trim() && (
+                <p data-delivery-field="address" className="whitespace-pre-wrap">
+                  {snapshot.deliveryAddress}
+                </p>
+              )}
+              {logistics.packaging.trim() && (
+                <p data-delivery-field="packaging" className="whitespace-pre-wrap">
+                  <strong>{label('包装方式', 'Packaging')}：</strong>
+                  {logistics.packaging}
+                </p>
+              )}
+              {logistics.packageCount.trim() && (
+                <p data-delivery-field="packageCount" className="whitespace-pre-wrap">
+                  <strong>{label('箱/件数', 'Packages')}：</strong>
+                  {logistics.packageCount}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
       </main>
 
-      <footer className="commercial-delivery-signoff no-split mt-8 text-xs">
-        <h2 className="font-bold text-gray-800 border-b border-gray-300 pb-2 mb-4">
+      <footer className="commercial-delivery-signoff no-split mt-3 text-xs">
+        <h2 className="font-bold text-gray-800">
           {label('签收确认', 'RECEIPT CONFIRMATION')}
         </h2>
-        <div className="commercial-delivery-signoff-grid grid grid-cols-2 gap-10">
-          <div className="commercial-delivery-signoff-column min-h-[34mm] border-t border-gray-400 pt-3">
-            <p className="font-semibold">{label('送货方', 'Delivered by')}</p>
-            <p className="mt-10">{label('送货人签名', 'Signature')}：________________</p>
-            <p className="mt-4">{label('送货日期', 'Date')}：____-__-__</p>
-          </div>
-          <div className="commercial-delivery-signoff-column min-h-[34mm] border-t border-gray-400 pt-3">
-            <p className="font-semibold">{label('收货方', 'Received by')}</p>
-            <p className="mt-10">{label('收货人签字 / 盖章', 'Signature / Seal')}：________________</p>
-            <p className="mt-4">{label('收货日期', 'Date Received')}：____-__-__</p>
-            <p className="mt-3">{label('实收数量 / 差异', 'Received Qty / Difference')}：________________</p>
-            <p className="mt-3">{label('异常备注', 'Receipt Remarks')}：________________</p>
-          </div>
+        <div className="mt-1 flex flex-wrap gap-x-10 gap-y-1 text-gray-700">
+          <span>{label('送货方', 'Delivered by')}</span>
+          <span>{label('收货方', 'Received by')}</span>
         </div>
       </footer>
 

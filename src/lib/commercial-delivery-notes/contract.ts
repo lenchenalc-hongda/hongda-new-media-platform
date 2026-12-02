@@ -314,10 +314,6 @@ export function validateDeliveryNote(snapshot: DeliveryNoteSnapshot): string[] {
   if (!snapshot.salespersonName.trim()) errors.push('缺少当前登录业务负责人');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.date)) errors.push('请填写正确的送货日期');
   if (!snapshot.deliveryAddress.trim()) errors.push('请填写送货地址');
-  if (snapshot.logistics.method === 'pickup'
-    && (snapshot.logistics.carrier || snapshot.logistics.trackingNo)) {
-    errors.push('客户自提时不要求物流公司和物流单号');
-  }
   for (const [index, item] of snapshot.items.entries()) {
     if (!item.name.trim()) errors.push(`第 ${index + 1} 行缺少产品名称`);
     if (deliveryQuantityMilli(item.quantity) === null) {

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import DeliveryNotePreview from './DeliveryNotePreview';
 import {
-  DELIVERY_METHOD_LABELS,
   DELIVERY_UNITS,
   deliveryTotalThousandths,
   deliveryPhotoPath,
@@ -753,10 +752,6 @@ export default function DeliveryNoteWorkbench({
               <Field label="业务负责人" value={snapshot.salespersonName} disabled onChange={() => {}} />
               <Field label="客户订单编号" value={snapshot.customerOrderNo}
                 disabled={readOnly} onChange={value => patch('customerOrderNo', value)} />
-              <Field label="关联报价编号" value={snapshot.quotationNo}
-                disabled={readOnly} onChange={value => patch('quotationNo', value)} />
-              <Field label="备注" value={snapshot.notes} multiline
-                disabled={readOnly} onChange={value => patch('notes', value)} />
             </div>
           </Card>
 
@@ -803,8 +798,6 @@ export default function DeliveryNoteWorkbench({
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="收货单位" value={snapshot.shipToCompany}
                 disabled={readOnly} onChange={value => patch('shipToCompany', value)} />
-              <Field label="收货联系人" value={snapshot.contactName}
-                disabled={readOnly} onChange={value => patch('contactName', value)} />
               <Field label="联系电话" value={snapshot.phone}
                 disabled={readOnly} onChange={value => patch('phone', value)} />
               <label className="block">
@@ -825,10 +818,6 @@ export default function DeliveryNoteWorkbench({
                   ))}
                 </select>
               </label>
-              <div className="sm:col-span-2">
-                <Field label="送货地址" value={snapshot.deliveryAddress} multiline required
-                  disabled={readOnly} onChange={value => patch('deliveryAddress', value)} />
-              </div>
             </div>
           </Card>
 
@@ -927,59 +916,24 @@ export default function DeliveryNoteWorkbench({
             )}
           </Card>
 
-          <Card title="04 送货及物流信息">
+          <Card title="04 送货信息">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-600">送货方式</span>
-                <select value={snapshot.logistics.method} disabled={readOnly}
-                  onChange={event => setSnapshot(previous => ({
-                    ...previous,
-                    logistics: {
-                      ...previous.logistics,
-                      method: event.target.value as DeliveryNoteSnapshot['logistics']['method'],
-                    },
-                  }))}
-                  className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm">
-                  {Object.entries(DELIVERY_METHOD_LABELS).map(([value, labels]) => (
-                    <option key={value} value={value}>
-                      {labels[snapshot.language]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {([
-                ['carrier', '物流公司'],
-                ['trackingNo', '物流单号'],
-                ['plateNo', '车牌号'],
-                ['driver', '送货人 / 司机'],
-                ['packaging', '包装方式'],
-                ['packageCount', '箱数 / 件数'],
-                ['expectedArrivalDate', '预计到货日期'],
-              ] as const).map(([key, label]) => (
-                <Field key={key} label={label}
-                  type={key === 'expectedArrivalDate' ? 'date' : 'text'}
-                  value={snapshot.logistics[key]} disabled={readOnly}
-                  onChange={value => setSnapshot(previous => ({
-                    ...previous,
-                    logistics: { ...previous.logistics, [key]: value },
-                  }))} />
-              ))}
               <div className="sm:col-span-2">
-                <Field label="特殊要求" multiline value={snapshot.logistics.specialRequirements}
-                  disabled={readOnly}
-                  onChange={value => setSnapshot(previous => ({
-                    ...previous,
-                    logistics: { ...previous.logistics, specialRequirements: value },
-                  }))} />
+                <Field label="送货信息" value={snapshot.deliveryAddress} multiline required
+                  disabled={readOnly} onChange={value => patch('deliveryAddress', value)} />
               </div>
-              <div className="sm:col-span-2">
-                <Field label="补充说明" multiline value={snapshot.logistics.notes}
-                  disabled={readOnly}
-                  onChange={value => setSnapshot(previous => ({
-                    ...previous,
-                    logistics: { ...previous.logistics, notes: value },
-                  }))} />
-              </div>
+              <Field label="包装方式" value={snapshot.logistics.packaging}
+                disabled={readOnly}
+                onChange={value => setSnapshot(previous => ({
+                  ...previous,
+                  logistics: { ...previous.logistics, packaging: value },
+                }))} />
+              <Field label="箱/件数" value={snapshot.logistics.packageCount}
+                disabled={readOnly}
+                onChange={value => setSnapshot(previous => ({
+                  ...previous,
+                  logistics: { ...previous.logistics, packageCount: value },
+                }))} />
             </div>
           </Card>
 
