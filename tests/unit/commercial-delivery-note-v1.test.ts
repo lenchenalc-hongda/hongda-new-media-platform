@@ -222,6 +222,15 @@ for (const removedMarker of [
 ]) assert(!preview.includes(removedMarker), 'obsolete delivery preview content remains: ' + removedMarker);
 
 assert(
+  !preview.includes('草稿预览 · 未正式开具')
+    && !preview.includes('DRAFT PREVIEW · NOT ISSUED')
+    && preview.includes("{version ? (")
+    && preview.includes("label('版本 V' + version, 'VERSION V' + version)")
+    && preview.includes('className="ml-auto"'),
+  'draft preview must omit the unissued footer, retain issued version and right-aligned copy label',
+);
+
+assert(
   preview.includes('key={tableMode}')
     && preview.includes('data-delivery-amount-mode={tableMode}')
     && preview.includes("const tableMode = snapshot.showAmounts ? 'with-amounts' : 'without-amounts';"),
