@@ -56,7 +56,9 @@ const management = readFileSync(new URL('../../src/components/commercial-documen
 const supplierApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/route.ts', import.meta.url), 'utf8');
 const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/[id]/products/route.ts', import.meta.url), 'utf8');
 const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
+const foundationMigration = readFileSync(new URL('../../supabase/migrations/20261202170000_commercial_supplier_order_foundation.sql', import.meta.url), 'utf8');
 const versionReadScopeMigration = readFileSync(new URL('../../supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql', import.meta.url), 'utf8');
+const productionBaselineRunner = readFileSync(new URL('../../tests/sql/run-commercial-supplier-production-baseline-pg17.sh', import.meta.url), 'utf8');
 assert(migration.includes('AMOUNT_MISMATCH'), 'RPC must check trusted amount');
 assert(migration.includes('pg_advisory_xact_lock'), 'RPC idempotency retries must serialize');
 assert(migration.includes('REQUEST_MISMATCH'), 'RPC must reject changed replay');
@@ -117,9 +119,27 @@ assert(managementMigration.includes('commercial_supplier_product_price_history')
 assert(managementMigration.includes('commercial_supplier_order_line_snapshots'));
 assert(managementMigration.includes('FIXED_PRICE_MISMATCH'));
 assert(managementMigration.includes('commercial-supplier-order-files'));
+assert(foundationMigration.includes('20261202160000'),
+  'Foundation migration must document its Production baseline');
+assert(foundationMigration.includes('public.commercial_supplier_order_drafts'));
+assert(foundationMigration.includes('public.commercial_supplier_orders'));
+assert(foundationMigration.includes('public.commercial_supplier_order_versions'));
+assert(foundationMigration.includes('SECURITY DEFINER'));
+assert(foundationMigration.includes("SET search_path = ''"));
+assert(foundationMigration.includes('pg_advisory_xact_lock'));
+assert(foundationMigration.includes('AMOUNT_MISMATCH'));
+assert(foundationMigration.includes('supplier_order_version_immutable'));
+assert(!foundationMigration.includes("exists(select 1 from public.commercial_supplier_orders o\n   where o.id=commercial_supplier_order_versions.order_id"),
+  'Foundation must not install the historical broad version-read policy');
 assert(versionReadScopeMigration.includes('drop policy if exists supplier_order_versions_read'));
 assert(versionReadScopeMigration.includes('p.id = o.owner_profile_id'));
 assert(versionReadScopeMigration.includes("p.role in ('admin', 'manager')"));
+assert(productionBaselineRunner.includes('20261202160000_commercial_delivery_draft_actions.sql'));
+assert(productionBaselineRunner.includes('20261202170000_commercial_supplier_order_foundation.sql'));
+assert(productionBaselineRunner.includes('commercial-supplier-foundation-verify.sql'));
+assert(productionBaselineRunner.includes('20261202190000_commercial_supplier_management_v1.sql'));
+assert(productionBaselineRunner.includes('20261202200000_commercial_supplier_version_read_scope.sql'));
+assert(productionBaselineRunner.includes('commercial-supplier-production-baseline-verify.sql'));
 assert.equal(
   supplierOrderFilePath(
     '71000000-0000-4000-8000-000000000001',

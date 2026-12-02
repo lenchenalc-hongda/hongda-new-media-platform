@@ -183,7 +183,7 @@ BEGIN
   PERFORM set_config(
     'request.jwt.claim.sub',
     '72000000-0000-4000-8000-000000000002',
-    true
+    false
   );
   v_snapshot := jsonb_build_object(
     'order',jsonb_build_object(
@@ -288,7 +288,7 @@ BEGIN
   PERFORM set_config(
     'request.jwt.claim.sub',
     '72000000-0000-4000-8000-000000000002',
-    true
+    false
   );
   SELECT snapshot INTO v_snapshot
   FROM public.commercial_supplier_order_versions
@@ -307,7 +307,7 @@ BEGIN
   PERFORM set_config(
     'request.jwt.claim.sub',
     '72000000-0000-4000-8000-000000000003',
-    true
+    false
   );
   SELECT * INTO v_record FROM public.save_supplier_order_version(
     '79000000-0000-4000-8000-000000000004',v_order,2,v_snapshot,358500
