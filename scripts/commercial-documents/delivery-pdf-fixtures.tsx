@@ -66,12 +66,21 @@ const fixtures = [
   { name: 'delivery-en', language: 'en' as const, showAmounts: false, version: undefined },
   { name: 'delivery-zh-amounts', language: 'zh' as const, showAmounts: true, version: undefined },
   { name: 'delivery-zh-history', language: 'zh' as const, showAmounts: false, version: 2 },
+  { name: 'delivery-zh-no-logistics', language: 'zh' as const, showAmounts: false, version: undefined, noLogistics: true },
+  { name: 'delivery-zh-legacy', language: 'zh' as const, showAmounts: false, version: 1, legacy: true },
 ];
 
 for (const fixture of fixtures) {
+  const snapshot = fixtureSnapshot(fixture.language, fixture.showAmounts);
+  if (fixture.noLogistics) {
+    snapshot.deliveryAddress = '';
+    snapshot.logistics.packaging = '';
+    snapshot.logistics.packageCount = '';
+  }
+  if (fixture.legacy) delete snapshot.templateVersion;
   let html = renderToStaticMarkup(
     <DeliveryNotePreview
-      snapshot={fixtureSnapshot(fixture.language, fixture.showAmounts)}
+      snapshot={snapshot}
       version={fixture.version}
     />,
   );

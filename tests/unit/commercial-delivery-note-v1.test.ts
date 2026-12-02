@@ -1,17 +1,33 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  createDeliveryDocumentNo,
+  DELIVERY_DOCUMENT_NO_MAX_LENGTH,
   deliveryLineAmountThousandths,
   deliveryPhotoPath,
   deliveryQuantitySummaries,
   deliveryTotalThousandths,
   formatDeliveryMoney,
   initialDeliveryNote,
+  isValidDeliveryDocumentNo,
   isDeliveryNoteSnapshot,
+  normalizeDeliveryDocumentNo,
   validateDeliveryNote,
 } from '../../src/lib/commercial-delivery-notes/contract';
 
-const snapshot = initialDeliveryNote('Synthetic Sales');
+const generatedDocumentNo = createDeliveryDocumentNo(
+  '11111111-1111-4111-8111-111111111111',
+);
+const snapshot = initialDeliveryNote('Synthetic Sales', generatedDocumentNo);
+assert.match(snapshot.documentNo, /^HD-DN-[0-9]{4}-[A-Z0-9]{8}$/);
+assert.notEqual(
+  createDeliveryDocumentNo('11111111-1111-4111-8111-111111111111'),
+  createDeliveryDocumentNo('22222222-2222-4222-8222-222222222222'),
+);
+assert.equal(normalizeDeliveryDocumentNo('  CUSTOM/2026-001  '), 'CUSTOM/2026-001');
+assert.equal(isValidDeliveryDocumentNo('CUSTOM/2026-001'), true);
+assert.equal(isValidDeliveryDocumentNo(''), false);
+assert.equal(isValidDeliveryDocumentNo('X'.repeat(DELIVERY_DOCUMENT_NO_MAX_LENGTH + 1)), false);
 snapshot.customerName = 'Synthetic Customer';
 snapshot.deliveryAddress = 'Synthetic delivery address';
 snapshot.items = [{
@@ -45,6 +61,10 @@ assert.notEqual(
   deliveryPhotoPath('org-a', 'profile-a', 'item-a', 'upload-b'),
 );
 assert.equal(isDeliveryNoteSnapshot(snapshot), true);
+assert.equal(isDeliveryNoteSnapshot({
+  ...snapshot,
+  templateVersion: undefined,
+}), true);
 assert.equal(isDeliveryNoteSnapshot({
   ...snapshot,
   items: [{ ...snapshot.items[0], name: undefined }],
@@ -83,6 +103,14 @@ const migration = readFileSync(
   'supabase/migrations/20261201110000_commercial_delivery_notes.sql',
   'utf8',
 );
+const editableDocumentNoMigration = readFileSync(
+  'supabase/migrations/20261202110000_commercial_delivery_editable_document_no.sql',
+  'utf8',
+);
+const issueRoute = readFileSync(
+  'src/app/api/commercial-documents/delivery-notes/route.ts',
+  'utf8',
+);
 
 for (const marker of [
   'commercial_delivery_save_draft',
@@ -118,6 +146,11 @@ for (const marker of [
   'Escape',
   '请填写正确的实际签收时间',
   'deliveryPhotoPath',
+  'DELIVERY_DOCUMENT_NO_MAX_LENGTH',
+  'createDeliveryDocumentNo()',
+  "'delivery_note_v2' as const",
+  'disabled={Boolean(noteId)}',
+  "onChange={value => patch('documentNo', value)}",
   '送货信息',
   '包装方式',
   '箱/件数',
@@ -146,12 +179,27 @@ for (const marker of [
   'commercial-delivery-signoff',
   '送货单',
   'DELIVERY NOTE',
-  '签收确认',
+  '送货/签收确认',
+  'DELIVERY / RECEIPT CONFIRMATION',
+  'data-signoff-party="delivering"',
+  'data-signoff-party="receiving"',
+  "label('送货方', 'Delivering Party')",
+  "label('收货方', 'Receiving Party')",
+  'commercial-delivery-signoff-grid',
+  "snapshot.templateVersion === 'delivery_note_v2'",
+  '备注说明',
+  '请收货方在签收时核对产品名称、规格及数量，如有差异，请在送货单上注明。',
+  '本送货单作为货物交接凭证，产品质量验收及其他事项以双方约定为准。',
+  'NOTES',
+  'Please check the product name, specifications and quantity upon receipt. Any discrepancies should be noted on this delivery note.',
+  "This delivery note serves as proof of handover. Product quality acceptance and other matters shall be subject to the parties' agreement.",
   'commercial-delivery-logistics',
   "label('送货信息', 'DELIVERY DETAILS')",
   "label('包装方式', 'Packaging')",
   "label('箱/件数', 'Packages')",
   'data-delivery-field',
+  "label('单价', 'Unit Price')}</th>",
+  "label('金额', 'Amount')}</th>",
 ]) assert(preview.includes(marker), 'delivery preview missing ' + marker);
 
 for (const removedMarker of [
@@ -180,8 +228,25 @@ assert(
   'delivery product table must remount when switching between 7 and 5 columns',
 );
 
+for (const marker of [
+  'commercial_delivery_notes_document_no_check',
+  'char_length(document_no) BETWEEN 1 AND 80',
+  "p_snapshot->>'documentNo'",
+  'DOCUMENT_NO_CONFLICT',
+  "'commercial-delivery-document:'",
+  'CREATE OR REPLACE FUNCTION public.commercial_delivery_issue_note',
+  'GRANT EXECUTE ON FUNCTION public.commercial_delivery_issue_note',
+]) {
+  assert(
+    editableDocumentNoMigration.includes(marker),
+    'editable document number migration missing ' + marker,
+  );
+}
+assert(issueRoute.includes('DOCUMENT_NO_CONFLICT'));
+
 console.log('commercial-delivery-note-v1.test.ts: PASS');
 console.log('DELIVERY_NOTE_AMOUNT_AND_UNIT_MATH=PASS');
 console.log('DELIVERY_NOTE_CPC_AND_CLOUD_FLOW=PASS');
 console.log('DELIVERY_NOTE_QUOTATION_VISUAL_REUSE=PASS');
 console.log('DELIVERY_NOTE_SIMPLIFIED_LAYOUT=PASS');
+console.log('DELIVERY_NOTE_EDITABLE_RANDOM_DOCUMENT_NO=PASS');

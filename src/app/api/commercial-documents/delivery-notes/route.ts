@@ -83,21 +83,34 @@ export async function POST(request: NextRequest) {
   });
   if (result.error) {
     const code = result.error.message;
+    const documentNoConflict = code.includes('DOCUMENT_NO_CONFLICT')
+      || code.includes('commercial_delivery_notes_org_id_document_no_key')
+      || (code.toLowerCase().includes('duplicate key')
+        && code.toLowerCase().includes('document_no'));
+    let errorCode = 'ISSUE_FAILED';
+    let message = '正式开具失败，数据库事务已回滚';
+    let status = 503;
+    if (code.includes('SAVE_DRAFT_BEFORE_ISSUE')) {
+      errorCode = 'SAVE_DRAFT_BEFORE_ISSUE';
+      message = '请先保存当前草稿修订，再正式开具';
+    } else if (documentNoConflict) {
+      errorCode = 'DOCUMENT_NO_CONFLICT';
+      message = '送货单编号已存在，请更换后重试';
+      status = 409;
+    } else if (code.includes('VERSION_CONFLICT')) {
+      errorCode = 'VERSION_CONFLICT';
+      message = '单据已在别处更新，请重新核对';
+      status = 409;
+    } else if (code.includes('IDEMPOTENCY')) {
+      errorCode = 'IDEMPOTENCY_CONFLICT';
+      message = '请求回执冲突，请重新核对';
+      status = 409;
+    }
     return deliveryResponse({
       ok: false,
-      code: code.includes('SAVE_DRAFT_BEFORE_ISSUE')
-        ? 'SAVE_DRAFT_BEFORE_ISSUE'
-        : code.includes('VERSION_CONFLICT')
-          ? 'VERSION_CONFLICT'
-          : code.includes('IDEMPOTENCY')
-            ? 'IDEMPOTENCY_CONFLICT'
-            : 'ISSUE_FAILED',
-      message: code.includes('SAVE_DRAFT_BEFORE_ISSUE')
-        ? '请先保存当前草稿修订，再正式开具'
-        : code.includes('VERSION_CONFLICT')
-          ? '单据已在别处更新，请重新核对'
-          : '正式开具失败，数据库事务已回滚',
-    }, code.includes('VERSION_CONFLICT') || code.includes('IDEMPOTENCY') ? 409 : 503);
+      code: errorCode,
+      message,
+    }, status);
   }
   return deliveryResponse({ ok: true, result: result.data }, 201);
 }

@@ -102,7 +102,14 @@ BEGIN
       WHERE mode = 'revise' AND error_code LIKE 'PT409:%'
     )
   THEN
-    RAISE EXCEPTION 'CONCURRENT_REVISION_CAS_INVALID';
+    RAISE EXCEPTION 'CONCURRENT_REVISION_CAS_INVALID % / versions=%', (
+      SELECT jsonb_agg(to_jsonb(r) ORDER BY label)
+      FROM public.delivery_concurrency_results r
+      WHERE mode = 'revise'
+    ), (
+      SELECT count(*) FROM public.commercial_delivery_note_versions
+      WHERE note_id = v_note
+    );
   END IF;
 
   SELECT value::uuid INTO v_note

@@ -31,6 +31,7 @@ export interface DeliveryLogistics {
 
 export interface DeliveryNoteSnapshot {
   kind: 'delivery_note';
+  templateVersion?: 'delivery_note_v2';
   language: DeliveryLanguage;
   documentNo: string;
   date: string;
@@ -81,6 +82,8 @@ export interface DeliveryNoteVersion {
   issued_by_profile_id: string;
 }
 
+export const DELIVERY_DOCUMENT_NO_MAX_LENGTH = 80;
+
 export const DELIVERY_UNITS = [
   'pcs', '个', '套', '台', '卷', '张', '米', 'm²', '箱',
 ] as const;
@@ -117,11 +120,38 @@ export function newDeliveryItem(id: string): DeliveryItem {
   };
 }
 
-export function initialDeliveryNote(salespersonName: string): DeliveryNoteSnapshot {
+export function createDeliveryDocumentNo(
+  randomSource = crypto.randomUUID(),
+  now = new Date(),
+): string {
+  const period = [
+    String(now.getFullYear()).slice(-2),
+    String(now.getMonth() + 1).padStart(2, '0'),
+  ].join('');
+  const token = randomSource.replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase();
+  return 'HD-DN-' + period + '-' + (token || 'UNASSIGNED');
+}
+
+export function normalizeDeliveryDocumentNo(value: string): string {
+  return value.trim();
+}
+
+export function isValidDeliveryDocumentNo(value: string): boolean {
+  const normalized = normalizeDeliveryDocumentNo(value);
+  return normalized.length >= 1
+    && normalized.length <= DELIVERY_DOCUMENT_NO_MAX_LENGTH
+    && !/[\u0000-\u001f\u007f]/.test(normalized);
+}
+
+export function initialDeliveryNote(
+  salespersonName: string,
+  documentNo = '',
+): DeliveryNoteSnapshot {
   return {
     kind: 'delivery_note',
+    templateVersion: 'delivery_note_v2',
     language: 'zh',
-    documentNo: '',
+    documentNo,
     date: localDeliveryDate(),
     salespersonName,
     customerReferenceId: '',
@@ -172,6 +202,8 @@ export function isDeliveryNoteSnapshot(value: unknown): value is DeliveryNoteSna
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (row.kind !== 'delivery_note'
+    || (row.templateVersion !== undefined
+      && row.templateVersion !== 'delivery_note_v2')
     || (row.language !== 'zh' && row.language !== 'en')
     || typeof row.documentNo !== 'string'
     || typeof row.date !== 'string'
@@ -307,6 +339,9 @@ export function deliveryQuantitySummaries(
 
 export function validateDeliveryNote(snapshot: DeliveryNoteSnapshot): string[] {
   const errors: string[] = [];
+  if (!isValidDeliveryDocumentNo(snapshot.documentNo)) {
+    errors.push(`请填写 1 至 ${DELIVERY_DOCUMENT_NO_MAX_LENGTH} 个字符的有效送货单编号`);
+  }
   if (!snapshot.items.some(item => item.name.trim())) {
     errors.push('请至少填写一条产品名称');
   }

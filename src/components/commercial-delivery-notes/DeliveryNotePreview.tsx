@@ -13,8 +13,11 @@ const deliveryPrintStyles = [
   ' .commercial-pane-switch { display: none !important; }',
   ' #commercial-print .commercial-delivery-logistics p { margin-top: 2px !important; }',
   ' #commercial-print .commercial-delivery-logistics h2 { padding-bottom: 0 !important; border-bottom: 0 !important; }',
+  ' #commercial-print .commercial-delivery-fixed-notes { margin-top: 6px !important; }',
+  ' #commercial-print .commercial-delivery-fixed-notes h2 { padding-bottom: 0 !important; border-bottom: 0 !important; margin-bottom: 2px !important; }',
   ' #commercial-print .commercial-delivery-signoff { margin-top: 6px !important; font-size: 11px !important; }',
   ' #commercial-print .commercial-delivery-signoff h2 { padding-bottom: 0 !important; margin-bottom: 4px !important; border-bottom: 0 !important; }',
+  ' #commercial-print .commercial-delivery-signoff-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }',
   ' #commercial-print .commercial-delivery-version-note { margin-top: 2px !important; padding-top: 2px !important; }',
   '}',
 ].join('\n');
@@ -132,8 +135,8 @@ export default function DeliveryNotePreview({
                 <th className="p-2 text-right whitespace-nowrap">{label('数量', 'Qty')}</th>
                 <th className="p-2 text-right whitespace-nowrap">{label('单位', 'Unit')}</th>
                 {snapshot.showAmounts && <>
-                  <th className="p-2 text-right">{label('单价', 'Unit Price')}</th>
-                  <th className="p-2 text-right">{label('金额', 'Amount')}</th>
+                  <th className="p-2 text-right whitespace-nowrap">{label('单价', 'Unit Price')}</th>
+                  <th className="p-2 text-right whitespace-nowrap">{label('金额', 'Amount')}</th>
                   <th className="p-2 text-left">{label('批次 / 备注', 'Batch / Remarks')}</th>
                 </>}
                 {!snapshot.showAmounts && (
@@ -248,15 +251,44 @@ export default function DeliveryNotePreview({
             </div>
           </section>
         )}
+
+        {snapshot.templateVersion === 'delivery_note_v2' && (
+          <section
+            className="commercial-delivery-fixed-notes no-split text-xs leading-5"
+            data-delivery-fixed-notes="true"
+          >
+            <h2 className="font-bold text-gray-800">
+              {label('备注说明', 'NOTES')}
+            </h2>
+            <ol className="mt-1 list-decimal space-y-1 pl-4">
+              <li>
+                {label(
+                  '请收货方在签收时核对产品名称、规格及数量，如有差异，请在送货单上注明。',
+                  'Please check the product name, specifications and quantity upon receipt. Any discrepancies should be noted on this delivery note.',
+                )}
+              </li>
+              <li>
+                {label(
+                  '本送货单作为货物交接凭证，产品质量验收及其他事项以双方约定为准。',
+                  "This delivery note serves as proof of handover. Product quality acceptance and other matters shall be subject to the parties' agreement.",
+                )}
+              </li>
+            </ol>
+          </section>
+        )}
       </main>
 
       <footer className="commercial-delivery-signoff no-split mt-3 text-xs">
         <h2 className="font-bold text-gray-800">
-          {label('签收确认', 'RECEIPT CONFIRMATION')}
+          {label('送货/签收确认', 'DELIVERY / RECEIPT CONFIRMATION')}
         </h2>
-        <div className="mt-1 flex flex-wrap gap-x-10 gap-y-1 text-gray-700">
-          <span>{label('送货方', 'Delivered by')}</span>
-          <span>{label('收货方', 'Received by')}</span>
+        <div className="commercial-delivery-signoff-grid mt-1 grid grid-cols-2 text-gray-700">
+          <span className="text-left" data-signoff-party="delivering">
+            {label('送货方', 'Delivering Party')}
+          </span>
+          <span className="text-right" data-signoff-party="receiving">
+            {label('收货方', 'Receiving Party')}
+          </span>
         </div>
       </footer>
 
