@@ -7,10 +7,15 @@ import {
   validateForPrint,
   type CommercialDocumentDraft,
 } from '../../src/lib/commercial-documents/template';
+import {
+  INITIAL_SUPPLIER_PRODUCT_CHANGE_NOTE,
+  initialProductChangeNote,
+} from '../../src/lib/commercial-supplier-orders/validation';
 
 const read = (path: string) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const migration = read('supabase/migrations/20261202210000_commercial_quote_standard_product_catalog.sql');
 const management = read('src/components/commercial-documents/SupplierManagementWorkbench.tsx');
+const productCreateApi = read('src/app/api/commercial-documents/suppliers/[id]/products/route.ts');
 const selectorApi = read('src/app/api/commercial-documents/standard-products/route.ts');
 const imageApi = read('src/app/api/commercial-documents/standard-products/image/route.ts');
 const supplierDetailApi = read('src/app/api/commercial-documents/suppliers/[id]/route.ts');
@@ -49,6 +54,16 @@ assert(!imageApi.includes('return supplierReply({ ok: true, path: product.data.i
 
 assert(management.includes("unit: ''"),
   'Product form must start with an empty unit');
+assert(management.includes('INITIAL_SUPPLIER_PRODUCT_CHANGE_NOTE'),
+  'New products must provide an initial price-change note');
+assert(productCreateApi.includes('initialProductChangeNote(payload.changeNote)'),
+  'The create API must supply a default note for initial fixed purchase prices');
+assert(management.includes('disabled={!productForm.salesPriceEnabled}'),
+  'Sales price inputs must be disabled until standard sales pricing is enabled');
+assert(management.includes("setProducts(previous => editingProductId"),
+  'Saving must update the visible product list from the successful transaction receipt');
+assert(management.includes("setProductMessage('供应商产品及价格已保存')"),
+  'Product save feedback must remain next to the form action');
 assert(management.includes('产品分类（可自由填写）'));
 assert(management.includes('标准销售'));
 assert(management.includes('可选附加产品 / 收费项目'));
@@ -66,6 +81,9 @@ assert(template.includes('sourceSupplierProductId?: string'));
 assert(template.includes('sourceAddons?: DocumentItemAddonSnapshot[]'));
 assert(preview.includes("item.unit.trim() ? ' ' + item.unit : ''"));
 assert(preview.includes("item.unit.trim() ? ' / ' + item.unit : ''"));
+
+assert.equal(initialProductChangeNote(''), INITIAL_SUPPLIER_PRODUCT_CHANGE_NOTE);
+assert.equal(initialProductChangeNote('  actual note  '), 'actual note');
 
 const quote: CommercialDocumentDraft = initialDraft('Sales QA');
 quote.documentNo = 'HD-Q-CATALOG-001';
