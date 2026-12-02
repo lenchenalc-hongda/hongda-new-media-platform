@@ -9,7 +9,8 @@ INSERT INTO auth.users(id,email) VALUES
   ('72000000-0000-4000-8000-000000000002','supplier-sales@example.test'),
   ('72000000-0000-4000-8000-000000000003','supplier-manager@example.test'),
   ('72000000-0000-4000-8000-000000000004','supplier-viewer@example.test'),
-  ('72000000-0000-4000-8000-000000000005','supplier-cross@example.test');
+  ('72000000-0000-4000-8000-000000000005','supplier-cross@example.test'),
+  ('72000000-0000-4000-8000-000000000006','supplier-other-sales@example.test');
 
 INSERT INTO public.profiles(
   id,user_id,org_id,full_name,email,role,is_active
@@ -18,7 +19,8 @@ INSERT INTO public.profiles(
   ('73000000-0000-4000-8000-000000000002','72000000-0000-4000-8000-000000000002','71000000-0000-4000-8000-000000000001','Supplier Sales','supplier-sales@example.test','sales',true),
   ('73000000-0000-4000-8000-000000000003','72000000-0000-4000-8000-000000000003','71000000-0000-4000-8000-000000000001','Supplier Manager','supplier-manager@example.test','manager',true),
   ('73000000-0000-4000-8000-000000000004','72000000-0000-4000-8000-000000000004','71000000-0000-4000-8000-000000000001','Supplier Viewer','supplier-viewer@example.test','viewer',true),
-  ('73000000-0000-4000-8000-000000000005','72000000-0000-4000-8000-000000000005','71000000-0000-4000-8000-000000000002','Supplier Cross','supplier-cross@example.test','sales',true);
+  ('73000000-0000-4000-8000-000000000005','72000000-0000-4000-8000-000000000005','71000000-0000-4000-8000-000000000002','Supplier Cross','supplier-cross@example.test','sales',true),
+  ('73000000-0000-4000-8000-000000000006','72000000-0000-4000-8000-000000000006','71000000-0000-4000-8000-000000000001','Supplier Other Sales','supplier-other-sales@example.test','sales',true);
 
 CREATE TEMP TABLE supplier_ids(key text PRIMARY KEY,value text NOT NULL);
 
@@ -416,6 +418,44 @@ BEGIN
   THEN RAISE EXCEPTION 'SUPPLIER_DIRECT_WRITE_GRANTED'; END IF;
 END;
 $bucket$;
+
+SELECT set_config(
+  'qa.supplier_order_id',
+  (SELECT value FROM supplier_ids WHERE key='order'),
+  false
+);
+SET SESSION AUTHORIZATION authenticated;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '72000000-0000-4000-8000-000000000006',
+  false
+);
+DO $version_read_scope$
+DECLARE
+  v_order uuid := current_setting('qa.supplier_order_id')::uuid;
+  v_visible integer;
+BEGIN
+  SELECT count(*) INTO v_visible
+  FROM public.commercial_supplier_order_versions
+  WHERE order_id=v_order;
+  IF v_visible <> 0 THEN
+    RAISE EXCEPTION 'OTHER_SALES_VERSION_READ_ALLOWED';
+  END IF;
+
+  PERFORM set_config(
+    'request.jwt.claim.sub',
+    '72000000-0000-4000-8000-000000000002',
+    true
+  );
+  SELECT count(*) INTO v_visible
+  FROM public.commercial_supplier_order_versions
+  WHERE order_id=v_order;
+  IF v_visible < 3 THEN
+    RAISE EXCEPTION 'OWNER_VERSION_READ_DENIED';
+  END IF;
+END;
+$version_read_scope$;
+RESET SESSION AUTHORIZATION;
 
 SELECT 'COMMERCIAL_SUPPLIER_MANAGEMENT_PG17=PASS' AS check_name;
 SELECT 'COMMERCIAL_SUPPLIER_PRICE_HISTORY=PASS' AS check_name;

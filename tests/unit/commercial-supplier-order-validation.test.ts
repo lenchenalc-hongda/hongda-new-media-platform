@@ -56,6 +56,7 @@ const management = readFileSync(new URL('../../src/components/commercial-documen
 const supplierApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/route.ts', import.meta.url), 'utf8');
 const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/[id]/products/route.ts', import.meta.url), 'utf8');
 const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
+const versionReadScopeMigration = readFileSync(new URL('../../supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql', import.meta.url), 'utf8');
 assert(migration.includes('AMOUNT_MISMATCH'), 'RPC must check trusted amount');
 assert(migration.includes('pg_advisory_xact_lock'), 'RPC idempotency retries must serialize');
 assert(migration.includes('REQUEST_MISMATCH'), 'RPC must reject changed replay');
@@ -116,6 +117,9 @@ assert(managementMigration.includes('commercial_supplier_product_price_history')
 assert(managementMigration.includes('commercial_supplier_order_line_snapshots'));
 assert(managementMigration.includes('FIXED_PRICE_MISMATCH'));
 assert(managementMigration.includes('commercial-supplier-order-files'));
+assert(versionReadScopeMigration.includes('drop policy if exists supplier_order_versions_read'));
+assert(versionReadScopeMigration.includes('p.id = o.owner_profile_id'));
+assert(versionReadScopeMigration.includes("p.role in ('admin', 'manager')"));
 assert.equal(
   supplierOrderFilePath(
     '71000000-0000-4000-8000-000000000001',

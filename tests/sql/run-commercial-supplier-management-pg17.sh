@@ -50,6 +50,7 @@ psql_db -q -f /work/supabase/migrations/20261031110000_commercial_supplier_order
 psql_db -q -f /work/supabase/migrations/20261031120000_commercial_supplier_order_versions.sql
 psql_db -q -f /work/supabase/migrations/20261031133000_commercial_supplier_order_rpc_hardening.sql
 psql_db -q -f /work/supabase/migrations/20261202190000_commercial_supplier_management_v1.sql
+psql_db -q -f /work/supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql
 psql_db -q -f /work/tests/sql/commercial-supplier-management-pg17-assertions.sql
 
 echo 'COMMERCIAL_SUPPLIER_MANAGEMENT_PG17=PASS'
