@@ -5,7 +5,7 @@ import {
 } from '@/lib/commercial-supplier-orders/validation';
 import {
   formatShanghaiDateTime,
-  supplierSystemLockEnabled,
+  supplierOrderSystemLocks,
 } from '@/lib/commercial-supplier-orders/system-lock';
 
 export default function SupplierOrderPreview({
@@ -26,7 +26,7 @@ export default function SupplierOrderPreview({
   const order = snapshot.order;
   const attachments = snapshot.attachments ?? [];
   const printable = buildSupplierOrderPrintableSnapshot(snapshot);
-  const systemLockEnabled = supplierSystemLockEnabled(order);
+  const systemLocks = supplierOrderSystemLocks(order, snapshot.systemLocks);
 
   return (
     <article id="supplier-print"
@@ -118,18 +118,30 @@ export default function SupplierOrderPreview({
         <p><strong>备注：</strong>{order.remarks || '—'}</p>
         {attachments.length > 0 && <p><strong>技术附件：</strong>{attachments.map(row => row.name).join('、')}</p>}
       </section>
-      {systemLockEnabled && (
+      {systemLocks.length > 0 && (
         <section className="supplier-system-lock mt-4 border-y border-slate-300 py-2 text-[10px] leading-5">
-          <p className="font-bold">机器系统锁</p>
-          <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
-            <p><strong>是否需要：</strong>需要</p>
-            <p><strong>锁定时间：</strong>{formatShanghaiDateTime(order.systemLockTime)}</p>
-            <p className="sm:col-span-2">
-              <strong>设定密码：</strong>
-              <span className="font-mono tracking-[0.18em]">
-                {canViewSystemLockPassword ? order.systemLockPassword || '—' : '********'}
-              </span>
-            </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="font-bold">机器系统锁</p>
+            <p className="text-slate-500">共 {systemLocks.length} 道</p>
+          </div>
+          <div className="mt-1 overflow-hidden border border-slate-300">
+            <div className="grid grid-cols-[40px_minmax(0,1fr)_120px] bg-slate-100 font-semibold">
+              <span className="border-r border-slate-300 px-2 py-1 text-center">序号</span>
+              <span className="border-r border-slate-300 px-2 py-1">锁定时间（中国时间）</span>
+              <span className="px-2 py-1 text-center">8 位数字密码</span>
+            </div>
+            {systemLocks.map((lock, index) => (
+              <div key={index}
+                className="grid grid-cols-[40px_minmax(0,1fr)_120px] border-t border-slate-300">
+                <span className="border-r border-slate-300 px-2 py-1 text-center">{index + 1}</span>
+                <span className="border-r border-slate-300 px-2 py-1">
+                  {formatShanghaiDateTime(lock.lockTime)}
+                </span>
+                <span className="px-2 py-1 text-center font-mono tracking-[0.14em]">
+                  {canViewSystemLockPassword ? lock.password || '—' : '********'}
+                </span>
+              </div>
+            ))}
           </div>
         </section>
       )}

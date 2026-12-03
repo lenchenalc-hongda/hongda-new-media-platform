@@ -14,9 +14,12 @@ import {
 } from '@/lib/commercial-supplier-orders/validation';
 import { SUPPLIER_FILE_BUCKET } from '@/lib/commercial-supplier-orders/server';
 import {
+  MAX_SUPPLIER_SYSTEM_LOCKS,
   isoToShanghaiDateTimeInput,
   shanghaiDateTimeInputToIso,
   supplierOrderHasSystemLockData,
+  supplierOrderSystemLocks,
+  type SupplierSystemLock,
 } from '@/lib/commercial-supplier-orders/system-lock';
 import SupplierOrderPreview from '@/components/commercial-documents/SupplierOrderPreview';
 
@@ -156,7 +159,12 @@ function emptyOrder(userName: string): OrderFields {
 }
 
 function emptySnapshot(userName: string): SupplierOrderPayload {
-  return { order: emptyOrder(userName), lines: [], attachments: [] };
+  return {
+    order: emptyOrder(userName),
+    systemLocks: [],
+    lines: [],
+    attachments: [],
+  };
 }
 
 function newLine(id: number, category: string, product?: Product): SupplierOrderLine {
@@ -328,7 +336,6 @@ export default function SupplierProductionOrderWorkbench({
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [attachmentBusy, setAttachmentBusy] = useState('');
   const [linePhotoItemId, setLinePhotoItemId] = useState<number | null>(null);
-  const [showSystemLockPassword, setShowSystemLockPassword] = useState(false);
   const linePhotoInput = useRef<HTMLInputElement | null>(null);
   const attachmentInput = useRef<HTMLInputElement | null>(null);
   const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
@@ -350,7 +357,11 @@ export default function SupplierProductionOrderWorkbench({
   const canManageProducts = ['admin', 'manager'].includes(userRole);
   const equipmentSupplier = selectedSupplier?.category === '设备供应商'
     || order.supplierCategory === '设备供应商';
-  const systemLockEnabled = order.systemLockEnabled === 'true';
+  const systemLocks = useMemo(
+    () => supplierOrderSystemLocks(order, snapshot.systemLocks),
+    [order, snapshot.systemLocks],
+  );
+  const systemLockEnabled = systemLocks.length > 0;
 
   const patchOrder = (key: keyof OrderFields, value: string) => {
     setSnapshot(previous => ({
@@ -362,31 +373,70 @@ export default function SupplierProductionOrderWorkbench({
     issueRequest.current = null;
   };
 
-  function setSystemLockEnabled(enabled: boolean) {
+  function replaceSystemLocks(locks: SupplierSystemLock[]) {
+    const first = locks[0];
     setSnapshot(previous => ({
       ...previous,
+      systemLocks: locks,
       order: {
         ...previous.order,
-        systemLockEnabled: enabled ? 'true' : 'false',
-        systemLockTime: enabled ? previous.order.systemLockTime : '',
-        systemLockPassword: enabled ? previous.order.systemLockPassword : '',
+        systemLockEnabled: locks.length > 0 ? 'true' : 'false',
+        systemLockTime: first?.lockTime ?? '',
+        systemLockPassword: first?.password ?? '',
       },
     }));
-    if (!enabled) setShowSystemLockPassword(false);
     setErrors([]);
     setMessage('');
     issueRequest.current = null;
   }
 
-  async function generateSystemLockPassword() {
+  function setSystemLockEnabled(enabled: boolean) {
+    if (!enabled) {
+      replaceSystemLocks([]);
+      return;
+    }
+    replaceSystemLocks(
+      systemLocks.length > 0
+        ? systemLocks
+        : [{ lockTime: '', password: '' }],
+    );
+  }
+
+  function patchSystemLock(index: number, patch: Partial<SupplierSystemLock>) {
+    replaceSystemLocks(
+      systemLocks.map((lock, lockIndex) =>
+        lockIndex === index ? { ...lock, ...patch } : lock),
+    );
+  }
+
+  function addSystemLock() {
+    if (systemLocks.length >= MAX_SUPPLIER_SYSTEM_LOCKS) return;
+    replaceSystemLocks([...systemLocks, { lockTime: '', password: '' }]);
+    setMessage(
+      systemLocks.length === 1
+        ? '已增加第二道系统锁'
+        : '已增加第三道系统锁',
+    );
+  }
+
+  function removeSystemLock(index: number) {
+    if (index === 0 || systemLocks.length <= 1) return;
+    const lock = systemLocks[index];
+    if (lock && (lock.lockTime || lock.password)
+      && !window.confirm('确定删除这道系统锁吗？保存后将以新版本生效。')) return;
+    replaceSystemLocks(systemLocks.filter((_, lockIndex) => lockIndex !== index));
+  }
+
+  async function generateSystemLockPassword(index: number) {
     if (!selectedSupplier
       || selectedSupplier.category !== '设备供应商'
       || selectedSupplier.status !== 'active') {
       setErrors(['请选择已建档且启用的设备供应商']);
       return;
     }
-    if (order.systemLockPassword && !window.confirm(
-      '确定重新生成系统锁密码吗？正式单据需创建新版本后才会替换旧密码。',
+    const current = systemLocks[index];
+    if (current?.password && !window.confirm(
+      `确定重新生成第 ${index + 1} 道系统锁密码吗？正式单据需创建新版本后才会替换旧密码。`,
     )) return;
     setBusy(true);
     setErrors([]);
@@ -404,9 +454,10 @@ export default function SupplierProductionOrderWorkbench({
       if (!response.ok || !json?.ok || !/^\d{8}$/.test(String(json?.password ?? ''))) {
         throw new Error(json?.message || '系统锁密码生成失败');
       }
-      patchOrder('systemLockPassword', String(json.password));
-      setShowSystemLockPassword(false);
-      setMessage('8 位系统锁密码已生成；保存草稿或正式开具后随单据版本归档');
+      patchSystemLock(index, { password: String(json.password) });
+      setMessage(
+        `第 ${index + 1} 道 8 位系统锁密码已生成；保存草稿或正式开具后随单据版本归档`,
+      );
     } catch (error) {
       setErrors([error instanceof Error ? error.message : '系统锁密码生成失败']);
       setMessage('');
@@ -415,13 +466,14 @@ export default function SupplierProductionOrderWorkbench({
     }
   }
 
-  async function copySystemLockPassword() {
-    if (!order.systemLockPassword) return;
+  async function copySystemLockPassword(index: number) {
+    const password = systemLocks[index]?.password;
+    if (!password) return;
     try {
-      await navigator.clipboard.writeText(order.systemLockPassword);
-      setMessage('系统锁密码已复制到剪贴板');
+      await navigator.clipboard.writeText(password);
+      setMessage(`第 ${index + 1} 道系统锁密码已复制到剪贴板`);
     } catch {
-      setMessage('系统锁密码复制失败，请显示后手动复制');
+      setMessage('系统锁密码复制失败，请直接选中密码手动复制');
     }
   }
 
@@ -447,7 +499,6 @@ export default function SupplierProductionOrderWorkbench({
     setReadOnly(false);
     setOwnerReadOnly(false);
     setRevising(false);
-    setShowSystemLockPassword(false);
     setErrors([]);
     setMessage('');
   }
@@ -546,6 +597,7 @@ export default function SupplierProductionOrderWorkbench({
         systemLockTime: '',
         systemLockPassword: '',
       },
+      systemLocks: [],
       lines: [],
     }));
     setNextId(1);
@@ -570,6 +622,7 @@ export default function SupplierProductionOrderWorkbench({
         systemLockTime: '',
         systemLockPassword: '',
       },
+      systemLocks: [],
       lines: [],
     }));
     setNextId(1);
@@ -729,7 +782,6 @@ export default function SupplierProductionOrderWorkbench({
       setDraftId('');
       setDraftRevision(0);
       setRevising(false);
-      setShowSystemLockPassword(false);
       setReadOnly(false);
       setVersionHistory(previous => [
         {
@@ -808,10 +860,9 @@ export default function SupplierProductionOrderWorkbench({
       setVersionHistory([]);
       setReadOnly(Boolean(json.readOnly)
         || userRole === 'operator'
-          && supplierOrderHasSystemLockData(draft.order));
+          && supplierOrderHasSystemLockData(draft.order, draft.systemLocks));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
-      setShowSystemLockPassword(false);
       setSelectedSupplier(null);
       setSupplierProducts([]);
       if (draft.order.supplierId) {
@@ -859,10 +910,12 @@ export default function SupplierProductionOrderWorkbench({
       setDraftRevision(0);
       setReadOnly(Boolean(json.readOnly)
         || userRole === 'operator'
-          && supplierOrderHasSystemLockData(latest.snapshot.order));
+          && supplierOrderHasSystemLockData(
+            latest.snapshot.order,
+            latest.snapshot.systemLocks,
+          ));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
-      setShowSystemLockPassword(false);
       setSelectedSupplier(null);
       setSupplierProducts([]);
       if (latest.snapshot.order.supplierId) {
@@ -893,9 +946,11 @@ export default function SupplierProductionOrderWorkbench({
     setReadOnly(ownerReadOnly
       || version !== confirmedVersion
       || userRole === 'operator'
-        && supplierOrderHasSystemLockData(selected.snapshot.order));
+        && supplierOrderHasSystemLockData(
+          selected.snapshot.order,
+          selected.snapshot.systemLocks,
+        ));
     setRevising(false);
-    setShowSystemLockPassword(false);
     setMessage(version === confirmedVersion ? '正在查看最新正式版本' : '正在查看历史 V' + version);
   }
 
@@ -1305,7 +1360,7 @@ export default function SupplierProductionOrderWorkbench({
                 <div>
                   <p className="text-xs font-semibold text-slate-800">是否需要系统锁？</p>
                   <p className="text-[11px] text-slate-500">
-                    仅设备供应商可设置；一张布产单保存一组锁定时间和密码。
+                    仅设备供应商可设置；一张布产单最多保存三道锁定时间和密码。
                   </p>
                 </div>
                 <div className="flex rounded-md border border-slate-300 bg-white p-0.5"
@@ -1327,52 +1382,80 @@ export default function SupplierProductionOrderWorkbench({
                 </div>
               </div>
               {systemLockEnabled && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block min-w-0">
-                    <span className="mb-1 block text-xs font-medium text-slate-600">
-                      系统锁定时间（中国时间）<span className="ml-1 text-red-600">*</span>
-                    </span>
-                    <input
-                      type="datetime-local"
-                      value={isoToShanghaiDateTimeInput(order.systemLockTime)}
-                      onChange={event => patchOrder(
-                        'systemLockTime',
-                        shanghaiDateTimeInputToIso(event.target.value) ?? '',
-                      )}
-                      className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm"
-                    />
-                  </label>
-                  <div className="min-w-0">
-                    <span className="mb-1 block text-xs font-medium text-slate-600">
-                      8 位数字密码<span className="ml-1 text-red-600">*</span>
-                    </span>
-                    <div className="flex gap-2">
-                      <input
-                        type={showSystemLockPassword ? 'text' : 'password'}
-                        value={order.systemLockPassword}
-                        readOnly
-                        placeholder="点击右侧按钮生成"
-                        className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white p-2 font-mono text-sm tracking-[0.15em]"
-                      />
-                      <button type="button" className="btn-secondary btn-sm"
-                        disabled={!order.systemLockPassword}
-                        onClick={() => setShowSystemLockPassword(value => !value)}>
-                        {showSystemLockPassword ? '隐藏' : '查看'}
-                      </button>
-                      <button type="button" className="btn-secondary btn-sm"
-                        disabled={!order.systemLockPassword}
-                        onClick={() => { void copySystemLockPassword(); }}>
-                        复制
+                <div className="space-y-3">
+                  {systemLocks.map((lock, index) => (
+                    <div key={index} className="rounded-md border border-slate-200 bg-white p-3">
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <p className="text-xs font-semibold text-slate-800">
+                          第 {index + 1} 道系统锁
+                        </p>
+                        {index > 0 && (
+                          <button type="button" className="text-xs text-red-700 hover:underline"
+                            disabled={busy}
+                            onClick={() => removeSystemLock(index)}>
+                            删除此锁
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block min-w-0">
+                          <span className="mb-1 block text-xs font-medium text-slate-600">
+                            系统锁定时间（中国时间）<span className="ml-1 text-red-600">*</span>
+                          </span>
+                          <input
+                            type="datetime-local"
+                            value={isoToShanghaiDateTimeInput(lock.lockTime)}
+                            onChange={event => patchSystemLock(index, {
+                              lockTime: shanghaiDateTimeInputToIso(event.target.value) ?? '',
+                            })}
+                            className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm"
+                          />
+                        </label>
+                        <div className="min-w-0">
+                          <span className="mb-1 block text-xs font-medium text-slate-600">
+                            8 位数字密码<span className="ml-1 text-red-600">*</span>
+                          </span>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={lock.password}
+                              readOnly
+                              placeholder="点击下方按钮生成"
+                              aria-label={`第 ${index + 1} 道系统锁密码`}
+                              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white p-2 font-mono text-base tracking-[0.18em]"
+                            />
+                            <button type="button" className="btn-secondary btn-sm"
+                              disabled={!lock.password}
+                              onClick={() => { void copySystemLockPassword(index); }}>
+                              复制
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      <button type="button" className="btn-secondary btn-sm mt-2"
+                        disabled={busy}
+                        onClick={() => { void generateSystemLockPassword(index); }}>
+                        {lock.password ? '重新生成此锁密码' : '随机生成此锁密码'}
                       </button>
                     </div>
-                    <button type="button" className="btn-secondary btn-sm mt-2"
-                      disabled={busy}
-                      onClick={() => { void generateSystemLockPassword(); }}>
-                      {order.systemLockPassword ? '重新生成密码' : '随机生成密码'}
-                    </button>
+                  ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {systemLocks.length < MAX_SUPPLIER_SYSTEM_LOCKS ? (
+                      <button type="button" className="btn-secondary btn-sm"
+                        disabled={busy}
+                        onClick={addSystemLock}>
+                        {systemLocks.length === 1 ? '添加第二道锁' : '添加第三道锁'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-500">已达到三道锁上限</span>
+                    )}
+                    <span className="text-xs text-slate-500">
+                      {systemLocks.length} / {MAX_SUPPLIER_SYSTEM_LOCKS} 道
+                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 sm:col-span-2">
-                    密码随草稿和正式版本归档。普通修改不会改变密码；重新生成并开具后才会产生新版本。
+                  <p className="text-[11px] text-slate-500">
+                    密码直接显示并随草稿和正式版本归档。普通修改不会改变密码；重新生成并开具后才会产生新版本。
                   </p>
                 </div>
               )}

@@ -556,3 +556,219 @@ BEGIN
   END IF;
 END;
 $trigger_guard$;
+
+-- Drafts may retain an unfinished extra lock; official versions remain strict.
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '82000000-0000-4000-8000-000000000001',
+  true
+);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+SET LOCAL ROLE authenticated;
+INSERT INTO public.commercial_supplier_order_drafts(
+  org_id,owner_profile_id,updated_by_profile_id,draft_json,supplier_name
+) VALUES (
+  '81000000-0000-4000-8000-000000000001',
+  '83000000-0000-4000-8000-000000000001',
+  '83000000-0000-4000-8000-000000000001',
+  jsonb_build_object(
+    'order',jsonb_build_object(
+      'supplier','Lock Equipment Supplier','supplierMode','REGISTERED',
+      'supplierId',:'equipment_supplier_id',
+      'systemLockEnabled','true',
+      'systemLockTime','2027-02-10T01:30:00.000Z',
+      'systemLockPassword','10000001'
+    ),
+    'systemLocks',jsonb_build_array(
+      jsonb_build_object(
+        'lockTime','2027-02-10T01:30:00.000Z','password','10000001'
+      ),
+      jsonb_build_object(
+        'lockTime','2027-02-11T01:30:00.000Z','password',''
+      )
+    ),
+    'lines','[]'::jsonb
+  ),
+  'Lock Equipment Supplier'
+);
+COMMIT;
+
+-- Sales can archive three independent lock times and passwords.
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '82000000-0000-4000-8000-000000000004',
+  true
+);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+SET LOCAL ROLE authenticated;
+SELECT order_id AS multi_lock_order, version AS multi_lock_version
+FROM public.save_supplier_order_version(
+  '88000000-0000-4000-8000-000000000009',
+  NULL,0,
+  jsonb_build_object(
+    'order',jsonb_build_object(
+      'supplier','Lock Equipment Supplier','supplierMode','REGISTERED',
+      'supplierId',:'equipment_supplier_id',
+      'orderDate','2026-12-03','deliveryDate','2027-01-25',
+      'systemLockEnabled','true',
+      'systemLockTime','2027-02-10T01:30:00.000Z',
+      'systemLockPassword','10000001',
+      'remarks','Sales three-lock V1'
+    ),
+    'systemLocks',jsonb_build_array(
+      jsonb_build_object(
+        'lockTime','2027-02-10T01:30:00.000Z','password','10000001'
+      ),
+      jsonb_build_object(
+        'lockTime','2027-02-11T01:30:00.000Z','password','10000002'
+      ),
+      jsonb_build_object(
+        'lockTime','2027-02-12T01:30:00.000Z','password','10000003'
+      )
+    ),
+    'lines',jsonb_build_array(jsonb_build_object(
+      'id',1,'category','其他费用','name','Three-lock item','spec','',
+      'material','','unit','项','quantity','1','price','1',
+      'note','','priceType','TEMPORARY','priceSource','MANUAL_TEMPORARY'
+    ))
+  ),
+  1000
+)
+\gset
+COMMIT;
+
+SELECT (
+  version = 1
+  AND snapshot #>> '{order,systemLockPassword}' = '10000001'
+  AND jsonb_array_length(snapshot->'systemLocks') = 3
+  AND snapshot #>> '{systemLocks,0,password}' = '10000001'
+  AND snapshot #>> '{systemLocks,1,password}' = '10000002'
+  AND snapshot #>> '{systemLocks,2,password}' = '10000003'
+) AS multi_lock_snapshot_ok
+FROM public.commercial_supplier_order_versions
+WHERE order_id = :'multi_lock_order' AND version = :'multi_lock_version'
+\gset
+
+\if :multi_lock_snapshot_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'MULTI_LOCK_SNAPSHOT_INVALID'; END $$;
+\endif
+
+-- Non-owner Sales and Operator cannot read the order carrying three locks.
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '82000000-0000-4000-8000-000000000005',
+  true
+);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+SET LOCAL ROLE authenticated;
+SELECT count(*) = 0 AS other_sales_multi_denied
+FROM public.commercial_supplier_order_versions
+WHERE order_id = :'multi_lock_order'
+\gset
+COMMIT;
+
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '82000000-0000-4000-8000-000000000003',
+  true
+);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+SET LOCAL ROLE authenticated;
+SELECT count(*) = 0 AS operator_multi_denied
+FROM public.commercial_supplier_order_versions
+WHERE order_id = :'multi_lock_order'
+\gset
+COMMIT;
+
+\if :other_sales_multi_denied
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'OTHER_SALES_MULTI_LOCK_READ_ALLOWED'; END $$;
+\endif
+\if :operator_multi_denied
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'OPERATOR_MULTI_LOCK_READ_ALLOWED'; END $$;
+\endif
+
+-- Four locks, non-ascending times and mismatched V1 mirrors are rejected.
+BEGIN;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '82000000-0000-4000-8000-000000000001',
+  true
+);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+SELECT set_config('test.equipment_supplier_id', :'equipment_supplier_id', true);
+SET LOCAL ROLE authenticated;
+DO $multi_lock_rejections$
+DECLARE
+  v_base jsonb := jsonb_build_object(
+    'order',jsonb_build_object(
+      'supplier','Lock Equipment Supplier','supplierMode','REGISTERED',
+      'supplierId',current_setting('test.equipment_supplier_id'),
+      'orderDate','2026-12-03','deliveryDate','2027-01-25',
+      'systemLockEnabled','true',
+      'systemLockTime','2027-02-10T01:30:00.000Z',
+      'systemLockPassword','10000001'
+    ),
+    'lines',jsonb_build_array(jsonb_build_object(
+      'id',1,'category','其他费用','name','Rejected lock item','spec','',
+      'material','','unit','项','quantity','1','price','1',
+      'note','','priceType','TEMPORARY','priceSource','MANUAL_TEMPORARY'
+    ))
+  );
+BEGIN
+  BEGIN
+    PERFORM public.save_supplier_order_version(
+      '88000000-0000-4000-8000-000000000010',
+      NULL,0,
+      v_base || jsonb_build_object('systemLocks',jsonb_build_array(
+        jsonb_build_object('lockTime','2027-02-10T01:30:00.000Z','password','10000001'),
+        jsonb_build_object('lockTime','2027-02-11T01:30:00.000Z','password','10000002'),
+        jsonb_build_object('lockTime','2027-02-12T01:30:00.000Z','password','10000003'),
+        jsonb_build_object('lockTime','2027-02-13T01:30:00.000Z','password','10000004')
+      )),
+      1000
+    );
+    RAISE EXCEPTION 'FOUR_LOCKS_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.save_supplier_order_version(
+      '88000000-0000-4000-8000-000000000011',
+      NULL,0,
+      v_base || jsonb_build_object('systemLocks',jsonb_build_array(
+        jsonb_build_object('lockTime','2027-02-12T01:30:00.000Z','password','10000001'),
+        jsonb_build_object('lockTime','2027-02-11T01:30:00.000Z','password','10000002')
+      )),
+      1000
+    );
+    RAISE EXCEPTION 'NON_ASCENDING_LOCKS_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.save_supplier_order_version(
+      '88000000-0000-4000-8000-000000000012',
+      NULL,0,
+      jsonb_set(
+        v_base,
+        '{order,systemLockPassword}',
+        to_jsonb('19999999'::text),
+        false
+      ) || jsonb_build_object('systemLocks',jsonb_build_array(
+        jsonb_build_object('lockTime','2027-02-10T01:30:00.000Z','password','10000001')
+      )),
+      1000
+    );
+    RAISE EXCEPTION 'LOCK_MIRROR_MISMATCH_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+END;
+$multi_lock_rejections$;
+COMMIT;

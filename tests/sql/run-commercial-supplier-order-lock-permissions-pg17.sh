@@ -66,9 +66,11 @@ psql_db -q -f /work/supabase/migrations/20261031133000_commercial_supplier_order
 psql_db -q -f /work/supabase/migrations/20261202190000_commercial_supplier_management_v1.sql
 psql_db -q -f /work/supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql
 psql_db -q -f /work/supabase/migrations/20261203110000_commercial_supplier_order_lock_permissions.sql
+psql_db -q -f /work/supabase/migrations/20261203120000_commercial_supplier_order_multi_locks.sql
 psql_db -q -f /work/tests/sql/commercial-supplier-order-lock-permissions-pg17-assertions.sql
 
 echo 'SUPPLIER_ORDER_LOCK_PERMISSIONS_PG17=PASS'
 echo 'SUPPLIER_ORDER_OPERATOR_NORMAL_ACCESS=PASS'
 echo 'SUPPLIER_ORDER_OPERATOR_LOCK_DENIAL=PASS'
 echo 'SUPPLIER_ORDER_LOCK_RLS=PASS'
+echo 'SUPPLIER_ORDER_MULTI_LOCK_PG17=PASS'

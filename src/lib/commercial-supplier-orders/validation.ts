@@ -3,8 +3,12 @@
  * Integer/BigInt arithmetic prevents binary floating-point drift when saving versions.
  */
 import {
+  MAX_SUPPLIER_SYSTEM_LOCKS,
   SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN,
+  supplierOrderHasSystemLockData,
+  supplierOrderSystemLocks,
   supplierSystemLockEnabled,
+  type SupplierSystemLock,
 } from './system-lock';
 
 export interface SupplierOrderLine {
@@ -30,6 +34,7 @@ export interface SupplierOrderAttachment {
 }
 export interface SupplierOrderPayload {
   order: Record<string, string>;
+  systemLocks?: SupplierSystemLock[];
   lines: SupplierOrderLine[];
   attachments?: SupplierOrderAttachment[];
 }
@@ -145,20 +150,44 @@ export function validateSupplierOrder(snapshot: unknown): SupplierOrderValidatio
     && !['', 'true', 'false'].includes(String(lockEnabledValue))) {
     return { ok: false, message: '系统锁开关格式无效' };
   }
-  if (supplierSystemLockEnabled(
-    order as Record<string, string | undefined>,
-  )) {
+  const typedOrder = order as Record<string, string | undefined>;
+  const rawLocks = object.systemLocks;
+  const hasLockData = supplierOrderHasSystemLockData(typedOrder, rawLocks);
+  if (!hasLockData) {
+    // Ordinary orders may omit all lock fields entirely.
+  } else if (!supplierSystemLockEnabled(typedOrder)) {
+    return { ok: false, message: '未启用系统锁时不能填写锁定时间或密码' };
+  } else {
     if (order.supplierMode !== 'REGISTERED') {
       return { ok: false, message: '系统锁仅适用于已建档设备供应商' };
     }
-    const lockTime = String(order.systemLockTime ?? '');
-    if (!lockTime || Number.isNaN(Date.parse(lockTime))) {
-      return { ok: false, message: '启用系统锁时必须填写有效锁定时间' };
+    if (rawLocks !== undefined && (!Array.isArray(rawLocks)
+      || rawLocks.length < 1
+      || rawLocks.length > MAX_SUPPLIER_SYSTEM_LOCKS)) {
+      return { ok: false, message: '系统锁必须包含 1 至 3 道锁' };
     }
-    if (!SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN.test(
-      String(order.systemLockPassword ?? ''),
-    )) {
-      return { ok: false, message: '启用系统锁时必须生成 8 位数字密码' };
+    const locks = supplierOrderSystemLocks(typedOrder, rawLocks);
+    if (locks.length < 1 || locks.length > MAX_SUPPLIER_SYSTEM_LOCKS) {
+      return { ok: false, message: '系统锁必须包含 1 至 3 道锁' };
+    }
+    let previousTime = Number.NEGATIVE_INFINITY;
+    for (const [index, lock] of locks.entries()) {
+      const parsedTime = Date.parse(lock.lockTime);
+      if (!lock.lockTime || Number.isNaN(parsedTime)) {
+        return { ok: false, message: `第 ${index + 1} 道锁必须填写有效锁定时间` };
+      }
+      if (parsedTime <= previousTime) {
+        return { ok: false, message: '系统锁时间必须按第 1 至第 3 道依次递增' };
+      }
+      if (!SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN.test(lock.password)) {
+        return { ok: false, message: `第 ${index + 1} 道锁必须生成 8 位数字密码` };
+      }
+      previousTime = parsedTime;
+    }
+    if (rawLocks !== undefined
+      && (String(order.systemLockTime ?? '') !== locks[0].lockTime
+        || String(order.systemLockPassword ?? '') !== locks[0].password)) {
+      return { ok: false, message: '第一道锁与系统锁兼容字段不一致' };
     }
   }
   let total = BigInt(0);

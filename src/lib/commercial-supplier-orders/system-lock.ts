@@ -1,4 +1,10 @@
 export const SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN = /^\d{8}$/;
+export const MAX_SUPPLIER_SYSTEM_LOCKS = 3;
+
+export type SupplierSystemLock = {
+  lockTime: string;
+  password: string;
+};
 
 export function supplierSystemLockEnabled(
   order: Record<string, string | undefined>,
@@ -6,10 +12,42 @@ export function supplierSystemLockEnabled(
   return order.systemLockEnabled === 'true';
 }
 
+/**
+ * New snapshots store 1-3 locks in systemLocks[]. Older immutable snapshots
+ * only contain the original single-lock fields, so those remain the fallback.
+ */
+export function supplierOrderSystemLocks(
+  order: Record<string, string | undefined>,
+  rawLocks: unknown,
+): SupplierSystemLock[] {
+  if (Array.isArray(rawLocks) && rawLocks.length > 0) {
+    return rawLocks.map(raw => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { lockTime: '', password: '' };
+      }
+      const lock = raw as Record<string, unknown>;
+      return {
+        lockTime: typeof lock.lockTime === 'string' ? lock.lockTime : '',
+        password: typeof lock.password === 'string' ? lock.password : '',
+      };
+    });
+  }
+  if (!supplierSystemLockEnabled(order)) return [];
+  return [{
+    lockTime: String(order.systemLockTime ?? ''),
+    password: String(order.systemLockPassword ?? ''),
+  }];
+}
+
 export function supplierOrderHasSystemLockData(
   order: Record<string, string | undefined>,
+  rawLocks?: unknown,
 ): boolean {
   if (supplierSystemLockEnabled(order)) return true;
+  if (rawLocks !== undefined) {
+    if (!Array.isArray(rawLocks)) return true;
+    if (rawLocks.length > 0) return true;
+  }
   if (String(order.systemLockTime ?? '').trim()) return true;
   if (String(order.systemLockPassword ?? '').trim()) return true;
   return Object.entries(order).some(([key, value]) =>
