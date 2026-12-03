@@ -105,6 +105,16 @@ assert(editor.includes('本次成交单价'));
 assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
 assert(editor.includes('一键保存并打印'));
+assert(editor.includes('supplier-order-preview') && editor.includes('supplier-order-table'),
+  'Supplier order preview must use the dedicated compact print layout');
+assert(editor.includes('[4,25,17,14,20,20]'),
+  'Supplier order preview columns must stay balanced in the side-by-side workspace');
+assert(editor.includes('数量 / 单位') && editor.includes('单价 / 类型'),
+  'Supplier order preview must combine cramped columns into readable pairs');
+assert(editor.includes('min-width: 560px'),
+  'Mobile preview must preserve a readable table width with contained horizontal scrolling');
+assert(editor.includes('暂无产品明细'),
+  'Empty supplier orders must not render a bare oversized table header');
 assert(!editor.includes('关联 CPC 客户（可选）'),
   'Supplier order editor must not expose the optional CPC customer association');
 assert(!editor.includes('关联 CPC 项目（可选）'),
