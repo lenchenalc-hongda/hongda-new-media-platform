@@ -14,6 +14,8 @@
     "agent-control:validate": "node node_modules/tsx/dist/cli.mjs scripts/agent-control/validate-control-state.ts",
     "test:auth": "node node_modules/tsx/dist/cli.mjs tests/unit/current-user.test.ts && node node_modules/tsx/dist/cli.mjs tests/unit/auth-service.test.ts && node node_modules/tsx/dist/cli.mjs tests/unit/live-auth-gate.test.ts && node node_modules/tsx/dist/cli.mjs tests/unit/production-auth-middleware-hotfix.test.ts && node node_modules/tsx/dist/cli.mjs tests/unit/production-auth-response-lifecycle.test.ts",
     "test:auth:live": "node node_modules/tsx/dist/cli.mjs tests/live/auth-live.spec.ts",
+    "test:system-lock:live": "node node_modules/tsx/dist/cli.mjs tests/live/commercial-supplier-system-lock-live.spec.ts",
+    "test:operator-permissions:live": "node node_modules/tsx/dist/cli.mjs tests/live/commercial-supplier-operator-permissions-live.spec.ts",
     "test:review-center:live": "node node_modules/tsx/dist/cli.mjs tests/live/review-center-rls-live.spec.ts",
     "test:review-center:rpc:live": "node node_modules/tsx/dist/cli.mjs tests/live/review-center-rpc-live.spec.ts",
     "test:review-center:profile-directory:live": "node node_modules/tsx/dist/cli.mjs tests/live/review-center-profile-directory-live.spec.ts",

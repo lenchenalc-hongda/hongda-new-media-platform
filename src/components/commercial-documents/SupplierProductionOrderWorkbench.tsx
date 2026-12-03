@@ -13,6 +13,12 @@ import {
   type SupplierOrderPayload,
 } from '@/lib/commercial-supplier-orders/validation';
 import { SUPPLIER_FILE_BUCKET } from '@/lib/commercial-supplier-orders/server';
+import {
+  isoToShanghaiDateTimeInput,
+  shanghaiDateTimeInputToIso,
+  supplierOrderHasSystemLockData,
+} from '@/lib/commercial-supplier-orders/system-lock';
+import SupplierOrderPreview from '@/components/commercial-documents/SupplierOrderPreview';
 
 type Supplier = {
   id: string;
@@ -100,6 +106,9 @@ type OrderFields = Record<string, string> & {
   tax: string;
   payment: string;
   remarks: string;
+  systemLockEnabled: string;
+  systemLockTime: string;
+  systemLockPassword: string;
 };
 
 const CATEGORIES = [
@@ -140,6 +149,9 @@ function emptyOrder(userName: string): OrderFields {
     tax: '未约定',
     payment: '',
     remarks: '',
+    systemLockEnabled: 'false',
+    systemLockTime: '',
+    systemLockPassword: '',
   };
 }
 
@@ -316,6 +328,7 @@ export default function SupplierProductionOrderWorkbench({
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [attachmentBusy, setAttachmentBusy] = useState('');
   const [linePhotoItemId, setLinePhotoItemId] = useState<number | null>(null);
+  const [showSystemLockPassword, setShowSystemLockPassword] = useState(false);
   const linePhotoInput = useRef<HTMLInputElement | null>(null);
   const attachmentInput = useRef<HTMLInputElement | null>(null);
   const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
@@ -335,6 +348,9 @@ export default function SupplierProductionOrderWorkbench({
     && JSON.stringify(snapshot) !== lastSavedSnapshot,
   );
   const canManageProducts = ['admin', 'manager'].includes(userRole);
+  const equipmentSupplier = selectedSupplier?.category === '设备供应商'
+    || order.supplierCategory === '设备供应商';
+  const systemLockEnabled = order.systemLockEnabled === 'true';
 
   const patchOrder = (key: keyof OrderFields, value: string) => {
     setSnapshot(previous => ({
@@ -345,6 +361,69 @@ export default function SupplierProductionOrderWorkbench({
     setMessage('');
     issueRequest.current = null;
   };
+
+  function setSystemLockEnabled(enabled: boolean) {
+    setSnapshot(previous => ({
+      ...previous,
+      order: {
+        ...previous.order,
+        systemLockEnabled: enabled ? 'true' : 'false',
+        systemLockTime: enabled ? previous.order.systemLockTime : '',
+        systemLockPassword: enabled ? previous.order.systemLockPassword : '',
+      },
+    }));
+    if (!enabled) setShowSystemLockPassword(false);
+    setErrors([]);
+    setMessage('');
+    issueRequest.current = null;
+  }
+
+  async function generateSystemLockPassword() {
+    if (!selectedSupplier
+      || selectedSupplier.category !== '设备供应商'
+      || selectedSupplier.status !== 'active') {
+      setErrors(['请选择已建档且启用的设备供应商']);
+      return;
+    }
+    if (order.systemLockPassword && !window.confirm(
+      '确定重新生成系统锁密码吗？正式单据需创建新版本后才会替换旧密码。',
+    )) return;
+    setBusy(true);
+    setErrors([]);
+    setMessage('正在生成安全随机密码…');
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/production-orders/system-lock-password',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ supplierId: selectedSupplier.id }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !/^\d{8}$/.test(String(json?.password ?? ''))) {
+        throw new Error(json?.message || '系统锁密码生成失败');
+      }
+      patchOrder('systemLockPassword', String(json.password));
+      setShowSystemLockPassword(false);
+      setMessage('8 位系统锁密码已生成；保存草稿或正式开具后随单据版本归档');
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : '系统锁密码生成失败']);
+      setMessage('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copySystemLockPassword() {
+    if (!order.systemLockPassword) return;
+    try {
+      await navigator.clipboard.writeText(order.systemLockPassword);
+      setMessage('系统锁密码已复制到剪贴板');
+    } catch {
+      setMessage('系统锁密码复制失败，请显示后手动复制');
+    }
+  }
 
   const patchAttachment = (next: SupplierOrderAttachment[]) => {
     setSnapshot(previous => ({ ...previous, attachments: next }));
@@ -368,6 +447,7 @@ export default function SupplierProductionOrderWorkbench({
     setReadOnly(false);
     setOwnerReadOnly(false);
     setRevising(false);
+    setShowSystemLockPassword(false);
     setErrors([]);
     setMessage('');
   }
@@ -462,6 +542,9 @@ export default function SupplierProductionOrderWorkbench({
         address: supplier.address,
         payment: supplier.default_payment_terms,
         shipping: supplier.default_delivery_terms,
+        systemLockEnabled: 'false',
+        systemLockTime: '',
+        systemLockPassword: '',
       },
       lines: [],
     }));
@@ -483,6 +566,9 @@ export default function SupplierProductionOrderWorkbench({
         supplierMode: 'TEMPORARY',
         supplierNo: '',
         supplierCategory: '',
+        systemLockEnabled: 'false',
+        systemLockTime: '',
+        systemLockPassword: '',
       },
       lines: [],
     }));
@@ -643,6 +729,7 @@ export default function SupplierProductionOrderWorkbench({
       setDraftId('');
       setDraftRevision(0);
       setRevising(false);
+      setShowSystemLockPassword(false);
       setReadOnly(false);
       setVersionHistory(previous => [
         {
@@ -719,9 +806,12 @@ export default function SupplierProductionOrderWorkbench({
       setConfirmedNo('');
       setDisplayedVersion(0);
       setVersionHistory([]);
-      setReadOnly(Boolean(json.readOnly));
+      setReadOnly(Boolean(json.readOnly)
+        || userRole === 'operator'
+          && supplierOrderHasSystemLockData(draft.order));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
+      setShowSystemLockPassword(false);
       setSelectedSupplier(null);
       setSupplierProducts([]);
       if (draft.order.supplierId) {
@@ -767,9 +857,12 @@ export default function SupplierProductionOrderWorkbench({
       setLastSavedSnapshot(JSON.stringify(latest.snapshot));
       setDraftId('');
       setDraftRevision(0);
-      setReadOnly(Boolean(json.readOnly));
+      setReadOnly(Boolean(json.readOnly)
+        || userRole === 'operator'
+          && supplierOrderHasSystemLockData(latest.snapshot.order));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
+      setShowSystemLockPassword(false);
       setSelectedSupplier(null);
       setSupplierProducts([]);
       if (latest.snapshot.order.supplierId) {
@@ -797,8 +890,12 @@ export default function SupplierProductionOrderWorkbench({
     if (!selected) return;
     setSnapshot(selected.snapshot);
     setDisplayedVersion(version);
-    setReadOnly(ownerReadOnly || version !== confirmedVersion);
+    setReadOnly(ownerReadOnly
+      || version !== confirmedVersion
+      || userRole === 'operator'
+        && supplierOrderHasSystemLockData(selected.snapshot.order));
     setRevising(false);
+    setShowSystemLockPassword(false);
     setMessage(version === confirmedVersion ? '正在查看最新正式版本' : '正在查看历史 V' + version);
   }
 
@@ -1202,6 +1299,86 @@ export default function SupplierProductionOrderWorkbench({
             </div>
           </Card>
 
+          {equipmentSupplier && userRole !== 'operator' && (
+            <Card title="06 机器系统锁">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-800">是否需要系统锁？</p>
+                  <p className="text-[11px] text-slate-500">
+                    仅设备供应商可设置；一张布产单保存一组锁定时间和密码。
+                  </p>
+                </div>
+                <div className="flex rounded-md border border-slate-300 bg-white p-0.5"
+                  role="group" aria-label="系统锁开关">
+                  <button type="button"
+                    className={'rounded px-3 py-1.5 text-xs font-medium ' + (
+                      !systemLockEnabled ? 'bg-slate-800 text-white' : 'text-slate-600'
+                    )}
+                    onClick={() => setSystemLockEnabled(false)}>
+                    不需要
+                  </button>
+                  <button type="button"
+                    className={'rounded px-3 py-1.5 text-xs font-medium ' + (
+                      systemLockEnabled ? 'bg-blue-700 text-white' : 'text-slate-600'
+                    )}
+                    onClick={() => setSystemLockEnabled(true)}>
+                    需要
+                  </button>
+                </div>
+              </div>
+              {systemLockEnabled && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block min-w-0">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">
+                      系统锁定时间（中国时间）<span className="ml-1 text-red-600">*</span>
+                    </span>
+                    <input
+                      type="datetime-local"
+                      value={isoToShanghaiDateTimeInput(order.systemLockTime)}
+                      onChange={event => patchOrder(
+                        'systemLockTime',
+                        shanghaiDateTimeInputToIso(event.target.value) ?? '',
+                      )}
+                      className="w-full rounded-md border border-slate-300 bg-white p-2 text-sm"
+                    />
+                  </label>
+                  <div className="min-w-0">
+                    <span className="mb-1 block text-xs font-medium text-slate-600">
+                      8 位数字密码<span className="ml-1 text-red-600">*</span>
+                    </span>
+                    <div className="flex gap-2">
+                      <input
+                        type={showSystemLockPassword ? 'text' : 'password'}
+                        value={order.systemLockPassword}
+                        readOnly
+                        placeholder="点击右侧按钮生成"
+                        className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white p-2 font-mono text-sm tracking-[0.15em]"
+                      />
+                      <button type="button" className="btn-secondary btn-sm"
+                        disabled={!order.systemLockPassword}
+                        onClick={() => setShowSystemLockPassword(value => !value)}>
+                        {showSystemLockPassword ? '隐藏' : '查看'}
+                      </button>
+                      <button type="button" className="btn-secondary btn-sm"
+                        disabled={!order.systemLockPassword}
+                        onClick={() => { void copySystemLockPassword(); }}>
+                        复制
+                      </button>
+                    </div>
+                    <button type="button" className="btn-secondary btn-sm mt-2"
+                      disabled={busy}
+                      onClick={() => { void generateSystemLockPassword(); }}>
+                      {order.systemLockPassword ? '重新生成密码' : '随机生成密码'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 sm:col-span-2">
+                    密码随草稿和正式版本归档。普通修改不会改变密码；重新生成并开具后才会产生新版本。
+                  </p>
+                </div>
+              )}
+            </Card>
+          )}
+
           {!readOnly && (
             <div className="sticky bottom-3 z-20 flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
               <button type="button" className="btn-secondary" disabled={busy}
@@ -1232,97 +1409,14 @@ export default function SupplierProductionOrderWorkbench({
               )}
             </div>
             <div className="max-h-[calc(100vh-6rem)] overflow-auto">
-              <article id="supplier-print"
-                className="supplier-order-preview commercial-print mx-auto max-w-[780px] bg-white p-6 text-slate-900 shadow-sm sm:p-7">
-                <header className="border-b border-slate-200 pb-3 text-center">
-                  <img src="/document-headers/hongda-quotation-header-zh.png"
-                    alt="宏达印业公司抬头" className="mx-auto w-full max-w-[620px]" />
-                  <h2 className="mt-4 text-xl font-bold">外协布产单</h2>
-                  <p className="mt-1 text-[11px] text-slate-500">HONGDA PRINTING · OUTSOURCING PRODUCTION ORDER</p>
-                </header>
-                <section className="mt-4 grid grid-cols-1 gap-x-4 gap-y-1.5 text-[11px] leading-5 sm:grid-cols-2">
-                  <p><strong>布产单号：</strong>{confirmedNo || '未正式开具'}</p>
-                  <p><strong>版本：</strong>{confirmedVersion ? 'V' + displayedVersion : '—'}</p>
-                  <p><strong>下单日期：</strong>{order.orderDate || '—'}</p>
-                  <p><strong>要求交货：</strong>{order.deliveryDate || '—'}</p>
-                  <p><strong>采购 / 业务负责人：</strong>{order.buyerName || userName}</p>
-                  <p className="col-span-2"><strong>供应商：</strong>{order.supplier || '—'} · {order.contact || '—'} · {order.phone || '—'}</p>
-                  <p className="col-span-2"><strong>供应商地址：</strong>{order.address || '—'}</p>
-                </section>
-                <table className="supplier-order-table mt-4 w-full table-fixed border-collapse text-[10px] leading-tight">
-                  <colgroup>{[4,25,17,14,20,20].map(width => <col key={width} style={{ width: width + '%' }} />)}</colgroup>
-                  <thead><tr className="bg-slate-800 text-white">
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-center">序</th>
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-left">产品 / 工序</th>
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-left">规格</th>
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-center">数量 / 单位</th>
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-right">单价 / 类型</th>
-                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-right">金额</th>
-                  </tr></thead>
-                  <tbody>
-                    {printable.lines.map((row, index) => (
-                      <tr key={row.line.id} className="align-top">
-                        <td className="border px-1.5 py-1.5 text-center tabular-nums">{index + 1}</td>
-                        <td className="border px-1.5 py-1.5 break-words">
-                          <p className="font-semibold leading-4">{row.line.name}</p>
-                          {row.line.material && <p className="mt-0.5 text-slate-500">{row.line.material}</p>}
-                          {row.line.photoPath && photoUrls[row.line.photoPath] && (
-                            <img src={photoUrls[row.line.photoPath]} alt={row.line.name}
-                              className="mt-1 max-h-12 max-w-16 border object-contain" />
-                          )}
-                        </td>
-                        <td className="border px-1.5 py-1.5 break-words">{row.line.spec || '—'}</td>
-                        <td className="whitespace-nowrap border px-1.5 py-1.5 text-center tabular-nums">
-                          {row.line.quantity}
-                          {row.line.unit ? ' ' + row.line.unit : ''}
-                        </td>
-                        <td className="border px-1.5 py-1.5">
-                          <div className="flex items-baseline justify-end gap-2">
-                            <span className="font-medium tabular-nums">{row.line.price || '—'}</span>
-                            <span className="whitespace-nowrap text-[9px] text-slate-600">
-                              {row.line.priceType === 'FIXED' ? '固定价'
-                                : row.line.priceType === 'NEGOTIATED' ? '本次议价' : '临时产品'}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="border px-1.5 py-1.5 text-right tabular-nums">
-                          {formatSupplierMoney(row.amountThousandths)}
-                        </td>
-                      </tr>
-                    ))}
-                    {printable.lines.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="border px-3 py-4 text-center text-slate-500">
-                          暂无产品明细
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-                <div className="mt-2 flex items-baseline justify-end gap-3 border-t border-slate-300 pt-2">
-                  <span className="text-[11px] text-slate-600">合计</span>
-                  <span className="text-sm font-bold tabular-nums">
-                    ¥ {formatSupplierMoney(printable.totalThousandths)}
-                  </span>
-                </div>
-                <section className="mt-4 space-y-1 text-[10px] leading-5">
-                  <p><strong>材质 / 尺寸颜色 / 印刷工艺：</strong>{[order.material, order.dimensionsColors, order.printingProcess].filter(Boolean).join('；') || '—'}</p>
-                  <p><strong>图纸 / 样品要求：</strong>{order.sampleRequirement || '—'}</p>
-                  <p><strong>质量标准：</strong>{order.qualityStandard || '—'}</p>
-                  <p><strong>包装与验收：</strong>{[order.packagingRequirement, order.inspectionRequirement].filter(Boolean).join('；') || '—'}</p>
-                  <p><strong>特殊要求：</strong>{order.specialRequirements || '—'}</p>
-                  <p><strong>收货信息：</strong>{order.receiver || '—'} / {order.receiverPhone || '—'} / {order.deliveryAddress || '—'}</p>
-                  <p><strong>运输与税费：</strong>{order.shipping || '—'}；{order.freightPayer || '—'}；{order.tax}</p>
-                  <p><strong>付款方式：</strong>{order.payment || '—'}</p>
-                  <p><strong>备注：</strong>{order.remarks || '—'}</p>
-                  {attachments.length > 0 && <p><strong>技术附件：</strong>{attachments.map(row => row.name).join('、')}</p>}
-                </section>
-                <footer className="mt-8 grid grid-cols-2 gap-6 border-t border-slate-200 pt-5 text-[10px]">
-                  <span>委托方确认：________________</span>
-                  <span className="text-right">承制方确认：________________</span>
-                </footer>
-                <p className="mt-4 text-center text-[9px] text-slate-500">正式保存不代表已发送供应商；供应商确认以双方另行确认记录为准。</p>
-              </article>
+              <SupplierOrderPreview
+                snapshot={snapshot}
+                confirmedNo={confirmedNo}
+                version={confirmedVersion ? displayedVersion : 0}
+                userName={userName}
+                photoUrls={photoUrls}
+                canViewSystemLockPassword={userRole !== 'operator'}
+              />
             </div>
           </div>
         </aside>

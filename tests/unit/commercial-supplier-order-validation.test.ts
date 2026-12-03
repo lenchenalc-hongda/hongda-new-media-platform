@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   UUID_PATTERN, buildSupplierOrderPrintableSnapshot, formatSupplierMoney,
   lineAmountThousandths, supplierOrderFilePath, validateSupplierOrder, toThousandths,
@@ -8,6 +8,14 @@ import {
   supplierManagementEnabled,
   supplierOrdersEnabled,
 } from '../../src/lib/commercial-supplier-orders/availability';
+import {
+  SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN,
+  formatShanghaiDateTime,
+  isoToShanghaiDateTimeInput,
+  shanghaiDateTimeInputToIso,
+  supplierOrderHasSystemLockData,
+  supplierSystemLockEnabled,
+} from '../../src/lib/commercial-supplier-orders/system-lock';
 
 const valid = {
   order: { supplier: '外协花膜厂', deliveryDate: '2026-11-20', orderDate: '2026-10-31' },
@@ -41,6 +49,46 @@ assert.equal(validateSupplierOrder({ ...valid, order: {...valid.order, deliveryD
 assert.equal(validateSupplierOrder({ ...valid, lines: [{...valid.lines[0], price:'Infinity'}] }).ok, false);
 assert.equal(validateSupplierOrder({ ...valid, lines: [{...valid.lines[0], price:'100.0055'}] }).ok, false);
 assert.equal(validateSupplierOrder({ ...valid, lines: [{...valid.lines[0], quantity:'1000000000000', price:'1000000000000'}] }).ok, false);
+const locked = {
+  ...valid,
+  order: {
+    ...valid.order,
+    supplierMode: 'REGISTERED',
+    supplierId: 'a5634c50-2f18-4cf9-ab68-93e69ee1fa23',
+    systemLockEnabled: 'true',
+    systemLockTime: '2027-01-15T01:30:00.000Z',
+    systemLockPassword: '00123456',
+  },
+};
+assert.equal(validateSupplierOrder(locked).ok, true);
+assert.equal(supplierSystemLockEnabled(locked.order), true);
+assert.equal(SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN.test('00123456'), true);
+assert.equal(validateSupplierOrder({
+  ...locked,
+  order: { ...locked.order, systemLockPassword: '1234567' },
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...locked,
+  order: { ...locked.order, systemLockTime: '' },
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...locked,
+  order: { ...locked.order, supplierMode: 'TEMPORARY' },
+}).ok, false);
+assert.equal(supplierOrderHasSystemLockData(locked.order), true);
+assert.equal(supplierOrderHasSystemLockData({
+  systemLockEnabled: 'false',
+  systemLockTime: '',
+  systemLockPassword: '00123456',
+}), true);
+assert.equal(supplierOrderHasSystemLockData({
+  systemLockEnabled: 'false',
+  systemLockTime: '',
+  systemLockPassword: '',
+}), false);
+assert.equal(shanghaiDateTimeInputToIso('2027-01-15T09:30'), '2027-01-15T01:30:00.000Z');
+assert.equal(isoToShanghaiDateTimeInput('2027-01-15T01:30:00.000Z'), '2027-01-15T09:30');
+assert.match(formatShanghaiDateTime('2027-01-15T01:30:00.000Z'), /2027.*01.*15.*09.*30/);
 assert(UUID_PATTERN.test('a5634c50-2f18-4cf9-ab68-93e69ee1fa23'));
 assert(!UUID_PATTERN.test('a5634c50-2f18-4cf9-ab68-93e69ee1fa23-not-uuid'));
 
@@ -52,9 +100,13 @@ const detailApi = readFileSync(new URL('../../src/app/api/commercial-documents/p
 const draftsApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/drafts/route.ts', import.meta.url), 'utf8');
 const draftDetailApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/drafts/[id]/route.ts', import.meta.url), 'utf8');
 const editor = readFileSync(new URL('../../src/components/commercial-documents/SupplierProductionOrderWorkbench.tsx', import.meta.url), 'utf8');
+const orderPreview = readFileSync(new URL('../../src/components/commercial-documents/SupplierOrderPreview.tsx', import.meta.url), 'utf8');
 const management = readFileSync(new URL('../../src/components/commercial-documents/SupplierManagementWorkbench.tsx', import.meta.url), 'utf8');
 const supplierApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/route.ts', import.meta.url), 'utf8');
 const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/[id]/products/route.ts', import.meta.url), 'utf8');
+const systemLockApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/system-lock-password/route.ts', import.meta.url), 'utf8');
+const documentServer = readFileSync(new URL('../../src/lib/commercial-supplier-orders/document-server.ts', import.meta.url), 'utf8');
+const permissionsMigration = readFileSync(new URL('../../supabase/migrations/20261203110000_commercial_supplier_order_lock_permissions.sql', import.meta.url), 'utf8');
 const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
 const foundationMigration = readFileSync(new URL('../../supabase/migrations/20261202170000_commercial_supplier_order_foundation.sql', import.meta.url), 'utf8');
 const versionReadScopeMigration = readFileSync(new URL('../../supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql', import.meta.url), 'utf8');
@@ -98,28 +150,55 @@ assert(nav.includes("NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'"));
 assert(editor.includes("setConfirmedId('')"), 'Opening a draft must not overwrite a previous confirmed order');
 assert(editor.includes('versionHistory'), 'Historical snapshots must be selectable');
 assert(editor.includes('buildSupplierOrderPrintableSnapshot'), 'Preview and print must share one frozen snapshot model');
-assert(editor.includes('buildSupplierOrderPrintableSnapshot') && editor.includes('printable.lines.map'),
+assert(orderPreview.includes('buildSupplierOrderPrintableSnapshot') && orderPreview.includes('printable.lines.map'),
   'Printable historical data must render from the frozen snapshot model');
 assert(editor.includes('供应商常用产品'));
 assert(editor.includes('本次成交单价'));
 assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
 assert(editor.includes('一键保存并打印'));
-assert(editor.includes('supplier-order-preview') && editor.includes('supplier-order-table'),
+assert(editor.includes('机器系统锁'));
+assert(editor.includes('随机生成密码'));
+assert(editor.includes('systemLockEnabled'));
+assert(editor.includes('systemLockPassword'));
+assert(editor.includes("equipmentSupplier && userRole !== 'operator'"),
+  'Operator must not see the system-lock editor');
+assert(editor.includes("canViewSystemLockPassword={userRole !== 'operator'}"),
+  'Operator preview must mask system-lock passwords');
+assert(orderPreview.includes('supplier-system-lock'));
+assert(orderPreview.includes('设定密码'));
+assert(systemLockApi.includes('randomInt'));
+assert(systemLockApi.includes("eq('org_id', ctx.profile.org_id)"));
+assert(systemLockApi.includes("supplier.data.category !== '设备供应商'"));
+assert(documentServer.includes("['admin', 'manager', 'operator', 'sales'].includes(ctx.profile.role)"),
+  'Operator must retain ordinary production-order API access');
+assert(supplierPage.includes("'admin','manager','operator','sales'"),
+  'Operator must retain the ordinary supplier-order page');
+assert(systemLockApi.includes("['admin', 'manager', 'sales'].includes(ctx.profile.role)"),
+  'Operator must remain unable to generate system-lock passwords');
+assert(permissionsMigration.includes('commercial_supplier_order_snapshot_has_lock_data'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_safe'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_draft_guard'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_version_guard'));
+assert(permissionsMigration.includes("p.role = 'operator'"));
+assert(!existsSync(new URL('../../supabase/migrations/20261203100000_commercial_supplier_machine_locks.sql', import.meta.url)),
+  'Superseded machine-lock migration must not remain in the final tree');
+assert(!editor.includes('SUPPLIER_MACHINE_LOCK_ENCRYPTION_KEY'));
+assert(orderPreview.includes('supplier-order-preview') && orderPreview.includes('supplier-order-table'),
   'Supplier order preview must use the dedicated compact print layout');
-assert(editor.includes('[4,25,17,14,20,20]'),
+assert(orderPreview.includes('[4,25,17,14,20,20]'),
   'Supplier order preview columns must stay balanced in the side-by-side workspace');
-assert(editor.includes('数量 / 单位') && editor.includes('单价 / 类型'),
+assert(orderPreview.includes('数量 / 单位') && orderPreview.includes('单价 / 类型'),
   'Supplier order preview must combine cramped columns into readable pairs');
 assert(editor.includes('min-width: 560px'),
   'Mobile preview must preserve a readable table width with contained horizontal scrolling');
-assert(editor.includes('暂无产品明细'),
+assert(orderPreview.includes('暂无产品明细'),
   'Empty supplier orders must not render a bare oversized table header');
 assert(!editor.includes('关联 CPC 客户（可选）'),
   'Supplier order editor must not expose the optional CPC customer association');
 assert(!editor.includes('关联 CPC 项目（可选）'),
   'Supplier order editor must not expose the optional CPC project association');
-assert(!editor.includes('<strong>关联客户 / 项目：</strong>'),
+assert(!orderPreview.includes('<strong>关联客户 / 项目：</strong>'),
   'Supplier order preview must not print the removed CPC association');
 assert(editor.includes('attachSupplierPrintDocument'),
   'Printing must detach the A4 document from scroll and sticky layout ancestors');
@@ -168,21 +247,37 @@ assert.equal(
 );
 
 const v1 = {
-  order: { ...valid.order, supplier: '历史供应商 V1', remarks: 'V1 冻结备注' },
+  order: {
+    ...valid.order,
+    supplier: '历史供应商 V1',
+    remarks: 'V1 冻结备注',
+    systemLockEnabled: 'true',
+    systemLockTime: '2027-01-15T01:30:00.000Z',
+    systemLockPassword: '00123456',
+  },
   lines: [{ ...valid.lines[0], quantity: '0.003', price: '1.5' }],
 };
 const v2 = {
-  order: { ...valid.order, supplier: '当前供应商 V2', remarks: 'V2 当前备注' },
+  order: {
+    ...valid.order,
+    supplier: '当前供应商 V2',
+    remarks: 'V2 当前备注',
+    systemLockEnabled: 'true',
+    systemLockTime: '2027-02-15T01:30:00.000Z',
+    systemLockPassword: '00987654',
+  },
   lines: [{ ...valid.lines[0], name: '新版花膜', quantity: '1.005', price: '1.001' }],
 };
 const printableV1 = buildSupplierOrderPrintableSnapshot(v1);
 assert.deepEqual(printableV1.order, v1.order, 'Printable snapshot must preserve every order field');
 assert.deepEqual(printableV1.lines[0].line, v1.lines[0], 'Printable snapshot must preserve every line field');
 assert.equal(printableV1.lines[0].amountThousandths, BigInt(5));
+assert.equal(printableV1.order.systemLockPassword, '00123456');
 assert.equal(formatSupplierMoney(printableV1.totalThousandths), '0.005');
 const printableV2 = buildSupplierOrderPrintableSnapshot(v2);
 assert.notDeepEqual(printableV1, printableV2, 'Selecting V2 must not reuse V1 print content');
 assert.equal(printableV2.lines[0].amountThousandths, BigInt(1006));
+assert.equal(printableV2.order.systemLockPassword, '00987654');
 assert.equal(formatSupplierMoney(printableV2.totalThousandths), '1.006');
 
 const originalFeatureFlag = process.env.FEATURE_SUPPLIER_ORDERS;

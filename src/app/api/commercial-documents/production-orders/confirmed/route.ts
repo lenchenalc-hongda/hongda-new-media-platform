@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { draftContext, privateHeaders } from '@/lib/commercial-documents/cloud-drafts';
+import { privateHeaders } from '@/lib/commercial-documents/cloud-drafts';
 import { UUID_PATTERN, validateSupplierOrder } from '@/lib/commercial-supplier-orders/validation';
 import { supplierOrdersEnabled } from '@/lib/commercial-supplier-orders/availability';
+import {
+  supplierOrderDocumentContext,
+  validateSystemLockSupplier,
+} from '@/lib/commercial-supplier-orders/document-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,7 +15,7 @@ const reply = (body: Record<string, unknown>, status = 200) =>
 
 export async function GET() {
   if (!supplierOrdersEnabled()) return reply({ok:false,message:'功能尚未开放'},503);
-  const ctx = await draftContext();
+  const ctx = await supplierOrderDocumentContext();
   if (!ctx) return reply({ ok: false, message: '未授权' }, 403);
 
   let query = ctx.db.from('commercial_supplier_orders')
@@ -19,7 +23,7 @@ export async function GET() {
     .eq('org_id', ctx.profile.org_id)
     .order('created_at', { ascending: false })
     .limit(80);
-  if (!['admin', 'manager'].includes(ctx.user.role)) {
+  if (!['admin', 'manager'].includes(ctx.profile.role)) {
     query = query.eq('owner_profile_id', ctx.profile.id);
   }
   const { data, error } = await query;
@@ -29,7 +33,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   if (!supplierOrdersEnabled()) return reply({ok:false,message:'功能尚未开放'},503);
-  const ctx = await draftContext();
+  const ctx = await supplierOrderDocumentContext();
   if (!ctx) return reply({ ok: false, message: '无权保存' }, 403);
   let payload: unknown;
   try { payload = await request.json(); } catch {
@@ -52,6 +56,15 @@ export async function POST(request: NextRequest) {
 
   const checked = validateSupplierOrder(body.snapshot);
   if (!checked.ok) return reply({ ok: false, message: checked.message }, 422);
+  const lockSupplier = await validateSystemLockSupplier(
+    ctx.db,
+    ctx.profile.org_id,
+    checked.snapshot,
+    ctx.profile.role,
+  );
+  if (!lockSupplier.ok) {
+    return reply({ ok: false, message: lockSupplier.message }, lockSupplier.status);
+  }
 
   const { data, error } = await ctx.db.rpc('save_supplier_order_version', {
     p_request_id: requestId,
