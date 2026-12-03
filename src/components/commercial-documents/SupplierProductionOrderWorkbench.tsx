@@ -1232,14 +1232,15 @@ export default function SupplierProductionOrderWorkbench({
               )}
             </div>
             <div className="max-h-[calc(100vh-6rem)] overflow-auto">
-              <article id="supplier-print" className="commercial-print bg-white p-7 text-slate-900 shadow-sm">
+              <article id="supplier-print"
+                className="supplier-order-preview commercial-print mx-auto max-w-[780px] bg-white p-6 text-slate-900 shadow-sm sm:p-7">
                 <header className="border-b border-slate-200 pb-3 text-center">
                   <img src="/document-headers/hongda-quotation-header-zh.png"
-                    alt="宏达印业公司抬头" className="mx-auto w-full max-w-[650px]" />
+                    alt="宏达印业公司抬头" className="mx-auto w-full max-w-[620px]" />
                   <h2 className="mt-4 text-xl font-bold">外协布产单</h2>
                   <p className="mt-1 text-[11px] text-slate-500">HONGDA PRINTING · OUTSOURCING PRODUCTION ORDER</p>
                 </header>
-                <section className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                <section className="mt-4 grid grid-cols-1 gap-x-4 gap-y-1.5 text-[11px] leading-5 sm:grid-cols-2">
                   <p><strong>布产单号：</strong>{confirmedNo || '未正式开具'}</p>
                   <p><strong>版本：</strong>{confirmedVersion ? 'V' + displayedVersion : '—'}</p>
                   <p><strong>下单日期：</strong>{order.orderDate || '—'}</p>
@@ -1248,40 +1249,62 @@ export default function SupplierProductionOrderWorkbench({
                   <p className="col-span-2"><strong>供应商：</strong>{order.supplier || '—'} · {order.contact || '—'} · {order.phone || '—'}</p>
                   <p className="col-span-2"><strong>供应商地址：</strong>{order.address || '—'}</p>
                 </section>
-                <table className="mt-4 w-full table-fixed border-collapse text-[10px]">
-                  <colgroup>{[5,28,16,10,8,12,9,12].map(width => <col key={width} style={{ width: width + '%' }} />)}</colgroup>
+                <table className="supplier-order-table mt-4 w-full table-fixed border-collapse text-[10px] leading-tight">
+                  <colgroup>{[4,25,17,14,20,20].map(width => <col key={width} style={{ width: width + '%' }} />)}</colgroup>
                   <thead><tr className="bg-slate-800 text-white">
-                    <th className="border p-1 text-left">序</th><th className="border p-1 text-left">产品 / 工序</th>
-                    <th className="border p-1 text-left">规格</th><th className="border p-1 text-right">数量</th>
-                    <th className="border p-1 text-left">单位</th><th className="border p-1 text-right">单价</th>
-                    <th className="border p-1 text-left">价格类型</th><th className="border p-1 text-right">金额</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-center">序</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-left">产品 / 工序</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-left">规格</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-center">数量 / 单位</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-right">单价 / 类型</th>
+                    <th className="whitespace-nowrap border px-1.5 py-1.5 text-right">金额</th>
                   </tr></thead>
                   <tbody>
                     {printable.lines.map((row, index) => (
                       <tr key={row.line.id} className="align-top">
-                        <td className="border p-1">{index + 1}</td>
-                        <td className="border p-1 break-words">
-                          <p className="font-semibold">{row.line.name}</p>
-                          {row.line.material && <p className="text-slate-500">{row.line.material}</p>}
+                        <td className="border px-1.5 py-1.5 text-center tabular-nums">{index + 1}</td>
+                        <td className="border px-1.5 py-1.5 break-words">
+                          <p className="font-semibold leading-4">{row.line.name}</p>
+                          {row.line.material && <p className="mt-0.5 text-slate-500">{row.line.material}</p>}
                           {row.line.photoPath && photoUrls[row.line.photoPath] && (
                             <img src={photoUrls[row.line.photoPath]} alt={row.line.name}
-                              className="mt-1 max-h-16 max-w-24 border object-contain" />
+                              className="mt-1 max-h-12 max-w-16 border object-contain" />
                           )}
                         </td>
-                        <td className="border p-1 break-words">{row.line.spec || '—'}</td>
-                        <td className="border p-1 text-right">{row.line.quantity}</td>
-                        <td className="border p-1">{row.line.unit}</td>
-                        <td className="border p-1 text-right">{row.line.price || '—'}</td>
-                        <td className="border p-1">
-                          {row.line.priceType === 'FIXED' ? '固定价'
-                            : row.line.priceType === 'NEGOTIATED' ? '本次议价' : '临时产品'}
+                        <td className="border px-1.5 py-1.5 break-words">{row.line.spec || '—'}</td>
+                        <td className="whitespace-nowrap border px-1.5 py-1.5 text-center tabular-nums">
+                          {row.line.quantity}
+                          {row.line.unit ? ' ' + row.line.unit : ''}
                         </td>
-                        <td className="border p-1 text-right">{formatSupplierMoney(row.amountThousandths)}</td>
+                        <td className="border px-1.5 py-1.5">
+                          <div className="flex items-baseline justify-end gap-2">
+                            <span className="font-medium tabular-nums">{row.line.price || '—'}</span>
+                            <span className="whitespace-nowrap text-[9px] text-slate-600">
+                              {row.line.priceType === 'FIXED' ? '固定价'
+                                : row.line.priceType === 'NEGOTIATED' ? '本次议价' : '临时产品'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="border px-1.5 py-1.5 text-right tabular-nums">
+                          {formatSupplierMoney(row.amountThousandths)}
+                        </td>
                       </tr>
                     ))}
+                    {printable.lines.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="border px-3 py-4 text-center text-slate-500">
+                          暂无产品明细
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
-                <p className="mt-3 text-right text-base font-bold">合计：¥ {formatSupplierMoney(printable.totalThousandths)}</p>
+                <div className="mt-2 flex items-baseline justify-end gap-3 border-t border-slate-300 pt-2">
+                  <span className="text-[11px] text-slate-600">合计</span>
+                  <span className="text-sm font-bold tabular-nums">
+                    ¥ {formatSupplierMoney(printable.totalThousandths)}
+                  </span>
+                </div>
                 <section className="mt-4 space-y-1 text-[10px] leading-5">
                   <p><strong>材质 / 尺寸颜色 / 印刷工艺：</strong>{[order.material, order.dimensionsColors, order.printingProcess].filter(Boolean).join('；') || '—'}</p>
                   <p><strong>图纸 / 样品要求：</strong>{order.sampleRequirement || '—'}</p>
@@ -1376,6 +1399,9 @@ export default function SupplierProductionOrderWorkbench({
       )}
 
       <style dangerouslySetInnerHTML={{ __html: `
+        @media screen and (max-width: 639px) {
+          #supplier-print .supplier-order-table { min-width: 560px; }
+        }
         @media print {
           html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
           body > *:not(#supplier-print) { display: none !important; }
@@ -1389,6 +1415,17 @@ export default function SupplierProductionOrderWorkbench({
             overflow: visible !important;
             border: 0 !important;
             box-shadow: none !important;
+          }
+          #supplier-print .supplier-order-table {
+            font-size: 9px !important;
+            line-height: 1.3 !important;
+          }
+          #supplier-print .supplier-order-table th,
+          #supplier-print .supplier-order-table td {
+            padding: 3px 4px !important;
+          }
+          #supplier-print .supplier-order-table th {
+            white-space: nowrap !important;
           }
           #supplier-print thead { display: table-header-group; }
           #supplier-print tr, #supplier-print footer { break-inside: avoid; page-break-inside: avoid; }
