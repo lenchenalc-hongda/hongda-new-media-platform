@@ -17,8 +17,8 @@ assert.deepEqual(draftMetadata(saved), {
 });
 const english: CommercialDocumentDraft = { ...blank, language: 'en' };
 assert.equal(safeDraft(english, 'Sales')?.language, 'en');
-assert.equal(safeDraft({ ...blank, kind: 'machine_contract' }, 'Sales'), null,
-  'Machine contracts must stay on existing flow until expressly integrated');
+assert(safeDraft({ ...blank, kind: 'machine_contract' }, 'Sales'),
+  'Machine contracts must support cloud drafts in the unified lifecycle');
 assert.equal(safeDraft({ ...blank, accountDetails: 'FORGED_ACCOUNT' }, 'Sales')?.accountDetails, '',
   'Client JSON must not inject manually entered account details');
 assert.equal(safeDraft({ ...blank, sellerName: 'Forged seller' }, 'Sales')?.sellerName, '广东宏达印业股份有限公司');
@@ -34,7 +34,8 @@ assert(detail.includes('REVISION_CONFLICT') && detail.includes('409'));
 assert(detail.includes("status: 'deleted'"), 'Draft deletion is only a soft delete');
 assert(db.includes('enable row level security') && db.includes('quotation_drafts_select'));
 assert(db.includes('quotation_drafts_update') && db.includes('p.id=commercial_quotation_drafts.owner_profile_id'));
-assert(ui.includes('保存到草稿箱 / Save Draft'), 'Save Draft action must remain available in workbench');
+assert(ui.includes('立即保存草稿'), 'Draft save must remain available from the secondary menu');
+assert(ui.includes('输入将在停止后自动保存'), 'Workbench must expose automatic draft save status');
 assert(ui.includes('setCloudId') && ui.includes('setCloudRevision'));
 assert(!api.includes('localStorage') && !detail.includes('localStorage'));
 const historyMigration = readFileSync(new URL('../../supabase/migrations/20261027080000_commercial_quotation_draft_revisions.sql', import.meta.url), 'utf8');
@@ -51,11 +52,11 @@ assert(ui.includes('setCloudRevision(v.canEdit ? v.revision : 0)'));
 
 const navigation = readFileSync(new URL('../../src/lib/constants/navigation.ts', import.meta.url), 'utf8');
 const draftPage = readFileSync(new URL('../../src/app/commercial-documents/drafts/page.tsx', import.meta.url), 'utf8');
-assert(navigation.includes("{ label: '云端草稿箱', path: '/commercial-documents/drafts'"),
-  'Sidebar must expose cloud drafts as a direct destination');
+assert(navigation.includes("{ label: '草稿 / 已开具', path: '/commercial-documents/library'"),
+  'Sidebar must expose the unified draft and issued destination');
 assert(navigation.indexOf("path: '/commercial-documents/statement'") <
-  navigation.indexOf("path: '/commercial-documents/drafts'"),
-  'Cloud drafts must appear after monthly statements');
+  navigation.indexOf("path: '/commercial-documents/library'"),
+  'Unified library must appear after monthly statements');
 assert(!ui.includes('            云端草稿箱</button>'),
   'The workbench top bar should not duplicate the sidebar cloud-draft entry');
 const library = readFileSync(new URL('../../src/components/commercial-documents/CloudDraftLibrary.tsx', import.meta.url), 'utf8');

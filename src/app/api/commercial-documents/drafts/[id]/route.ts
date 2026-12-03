@@ -30,9 +30,37 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   try { payload = await request.json(); } catch { return response({ ok: false }, 400); }
   if (!payload || !Number.isSafeInteger(payload.revision) || (payload.revision as number) < 1)
     return response({ ok: false, message: '草稿修订号无效' }, 400);
+  const requestId = String(payload.requestId ?? '');
+  if (!uuid.test(requestId)) {
+    return response({ ok: false, message: '保存请求回执无效' }, 400);
+  }
   const draft = safeDraft(payload.draft, ctx.user.name);
   if (!draft) return response({ ok: false, message: '草稿格式无效' }, 422);
   if (!hasAuthorizedQuotationImages(draft, ctx.profile.org_id, ctx.profile.id, ctx.user.role)) return response({ ok: false, message: '报价照片归属校验失败' }, 403);
+  const replay = await ctx.db.from('commercial_quotation_drafts')
+    .select('id,revision,updated_at,draft_json')
+    .eq('id', params.id)
+    .eq('org_id', ctx.profile.org_id)
+    .eq('owner_profile_id', ctx.profile.id)
+    .eq('last_request_id', requestId)
+    .maybeSingle();
+  if (replay.error) return response({ ok: false, message: '保存回执读取失败' }, 503);
+  if (replay.data) {
+    if (JSON.stringify(replay.data.draft_json) !== JSON.stringify(draft)) {
+      return response({
+        ok: false,
+        code: 'REQUEST_MISMATCH',
+        message: '保存回执对应的草稿内容不一致',
+      }, 409);
+    }
+    return response({
+      ok: true,
+      id: replay.data.id,
+      revision: replay.data.revision,
+      updatedAt: replay.data.updated_at,
+      status: 'REPLAYED',
+    });
+  }
   // Updates must be conditional on exact revision and active owner, preventing lost edits.
   const { data, error } = await ctx.db.from('commercial_quotation_drafts')
     .update({
@@ -40,6 +68,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
       revision: (payload.revision as number) + 1,
       updated_at: new Date().toISOString(),
       updated_by_profile_id: ctx.profile.id,
+      last_request_id: requestId,
     })
     .eq('id', params.id).eq('org_id', ctx.profile.org_id)
     .eq('owner_profile_id', ctx.profile.id).eq('status','active')

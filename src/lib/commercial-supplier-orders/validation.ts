@@ -35,6 +35,9 @@ export interface SupplierOrderAttachment {
 export interface SupplierOrderPayload {
   order: Record<string, string>;
   systemLocks?: SupplierSystemLock[];
+  sourceOrderId?: string;
+  sourceOrderVersion?: number;
+  sourceOrderNo?: string;
   lines: SupplierOrderLine[];
   attachments?: SupplierOrderAttachment[];
 }

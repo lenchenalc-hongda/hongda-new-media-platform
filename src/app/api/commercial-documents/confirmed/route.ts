@@ -10,8 +10,9 @@ export async function GET(request:NextRequest) {
  if(!ctx) return reply({ok:false,message:'未授权'},403);
  const search=(request.nextUrl.searchParams.get('q')||'').trim().slice(0,80).replace(/[%_,().\\]/g,'');
  let query=ctx.db.from('commercial_confirmed_quotes')
-  .select('id,document_no,latest_version,owner_profile_id,created_at')
-  .eq('org_id',ctx.profile.org_id).order('created_at',{ascending:false}).limit(100);
+  .select('id,document_no,latest_version,owner_profile_id,created_at,status')
+  .eq('org_id',ctx.profile.org_id).eq('status','ISSUED')
+  .order('created_at',{ascending:false}).limit(100);
  if(!['admin','manager'].includes(ctx.user.role)) query=query.eq('owner_profile_id',ctx.profile.id);
  const {data,error}=await query;
  if(error) return reply({ok:false,message:'已保存报价查询失败'},503);
@@ -55,7 +56,25 @@ export async function POST(request:NextRequest) {
   p_request_id:requestId,p_quote_id:quoteId,p_expected_version:expected,
   p_draft_id:draftId,p_snapshot:draft,p_amount_thousandths:amount.amountMinor,
  });
- if(error) return reply({ok:false,code:error.message.includes('VERSION_CONFLICT')?'VERSION_CONFLICT':'SAVE_FAILED',message:error.message.includes('VERSION_CONFLICT')?'已确认报价产生新版本，请重新核对，防止覆盖':'确认失败，数据未更新'},error.message.includes('VERSION_CONFLICT')?409:503);
+ if(error){
+  const conflict=error.message.includes('VERSION_CONFLICT')
+    ||error.message.includes('REQUEST_MISMATCH')
+    ||error.message.includes('REQUEST_PAYLOAD_CONFLICT');
+  const forbidden=error.message.includes('DRAFT_REQUIRED')
+    ||error.message.includes('DRAFT_UNAVAILABLE')
+    ||error.message.includes('QUOTE_NOT_RETURNED')
+    ||error.message.includes('NUMBER_MISMATCH')
+    ||error.message.includes('REQUEST_FORBIDDEN');
+  return reply({
+    ok:false,
+    code:forbidden?'NOT_AUTHORIZED':conflict?'VERSION_CONFLICT':'SAVE_FAILED',
+    message:forbidden
+      ?'当前报价状态或来源草稿不允许开具，请先退回草稿箱'
+      :conflict
+        ?'已确认报价产生新版本，请重新核对，防止覆盖'
+        :'确认失败，数据未更新',
+  },forbidden?403:conflict?409:503);
+ }
  const row=Array.isArray(rows)?rows[0]:null;
  if(!row) return reply({ok:false,message:'确认返回结果缺失'},503);
  return reply({ok:true,quoteId:row.quote_id,version:row.version,versionId:row.version_id,confirmedAt:row.confirmed_at},201);

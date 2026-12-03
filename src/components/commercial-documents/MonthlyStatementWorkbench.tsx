@@ -2,29 +2,18 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import {
+  isStatementSnapshot,
+  statementClosingCents,
+  statementCents,
+  statementEntryCents,
+  type StatementEntry,
+  type StatementSnapshot,
+  validateStatementForIssue,
+} from '@/lib/commercial-statements/validation';
 
-type Entry = {
-  id: string;
-  date: string;
-  reference: string;
-  description: string;
-  quantity: string;
-  unit: string;
-  price: string;
-  receipt: string;
-  remark: string;
-};
-type Statement = {
-  customer: string;
-  customerReferenceId?: string;
-  contact: string;
-  month: string;
-  documentNo: string;
-  issueDate: string;
-  opening: string;
-  notes: string;
-  entries: Entry[];
-};
+type Entry = StatementEntry;
+type Statement = StatementSnapshot;
 interface CustomerOption { id: string; name: string; }
 let entrySequence = 0;
 const freshEntry = (): Entry => ({ id: 'line-' + Date.now() + '-' + ++entrySequence, date: '', reference: '', description: '', quantity: '', unit: '件', price: '', receipt: '', remark: '' });
@@ -37,35 +26,16 @@ const initialStatement = (): Statement => ({
   documentNo: 'DZ-' + today().slice(0, 7).replace('-', '') + '-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
   opening: '0', notes: '', entries: [freshEntry()],
 });
-function toCents(value: string): number | null {
-  const s = value.trim();
-  if (!/^-?\d+(?:\.\d{1,2})?$/.test(s)) return null;
-  const negative = s.startsWith('-');
-  const [whole, fraction = ''] = s.replace('-', '').split('.');
-  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-  return Number.isSafeInteger(cents) ? cents * (negative ? -1 : 1) : null;
-}
-function quantityNumber(value: string): number | null {
-  const s = value.trim();
-  if (!/^\d+(?:\.\d{1,4})?$/.test(s)) return null;
-  const result = Number(s);
-  return Number.isFinite(result) && result > 0 ? result : null;
-}
-function itemCents(entry: Entry): number | null {
-  const q = quantityNumber(entry.quantity);
-  const price = toCents(entry.price);
-  if (q === null || price === null || price < 0) return null;
-  const amount = q * price;
-  return Number.isSafeInteger(Math.round(amount)) ? Math.round(amount) : null;
-}
+const toCents = statementCents;
+const itemCents = statementEntryCents;
 const money = (cents: number) => (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const styles = `
-@page { size: A4; margin: 12mm; }
+@page { size: A4; margin: 12mm 10mm; }
 .statement-paper { font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif; }
 .statement-paper tr { break-inside: avoid; page-break-inside: avoid; }
 .statement-paper thead { display: table-header-group; }
 @media print {
-  html, body { background: white !important; }
+  html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
   body * { visibility: hidden !important; }
   .statement-paper, .statement-paper * { visibility: visible !important; }
   .statement-paper { position: absolute !important; left: 0; top: 0; width: 100% !important; max-width: none !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }
@@ -75,6 +45,16 @@ const styles = `
 export default function MonthlyStatementWorkbench({ userName }: { userName: string }) {
   const [draft, setDraft] = useState<Statement>(initialStatement);
   const [error, setError] = useState('');
+  const [draftId, setDraftId] = useState('');
+  const [draftRevision, setDraftRevision] = useState(0);
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState('');
+  const [cloudStatus, setCloudStatus] = useState('');
+  const [statementId, setStatementId] = useState('');
+  const [statementVersion, setStatementVersion] = useState(0);
+  const [readOnly, setReadOnly] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
+  const issueRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
   const [customerOptions, setCustomerOptions] = useState<CustomerOption[]>([]);
   const [customerLoading, setCustomerLoading] = useState(false);
@@ -128,30 +108,209 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
     </label>
   );
   const validate = () => {
-    if (!draft.customer.trim()) return '请填写客户全称。';
-    if (!/^\d{4}-\d{2}$/.test(draft.month)) return '请选择有效的对账月份。';
-    if (!draft.documentNo.trim() || !draft.issueDate) return '请填写对账单编号和出单日期。';
-    if (opening === null) return '期初余额应为有效金额，最多两位小数。';
-    if (draft.entries.length === 0) return '请至少填写一条对账明细。';
-    for (let i = 0; i < draft.entries.length; i++) {
-      const row = draft.entries[i];
-      if (!row.date || row.date.slice(0, 7) !== draft.month) return `第 ${i + 1} 行日期必须位于对账月份内。`;
-      if (!row.description.trim()) return `请填写第 ${i + 1} 行的项目名称。`;
-      if (itemCents(row) === null) return `第 ${i + 1} 行数量或单价不正确。`;
-      if (row.receipt.trim() && (toCents(row.receipt) === null || (toCents(row.receipt) ?? 0) < 0)) return `第 ${i + 1} 行收款金额不正确。`;
-    }
-    return '';
+    return validateStatementForIssue(draft)[0] ?? '';
   };
+
+  const meaningfulDraft = () => Boolean(
+    draft.customer.trim()
+    || draft.contact.trim()
+    || draft.entries.some(entry =>
+      entry.reference.trim()
+      || entry.description.trim()
+      || entry.price.trim()
+      || entry.receipt.trim()),
+  );
+
+  async function saveCloudDraft(): Promise<{ id: string; revision: number } | null> {
+    if (readOnly || busy || !meaningfulDraft()) return null;
+    const fingerprint = JSON.stringify({ draftId, draftRevision, draft });
+    const requestId = saveRequest.current?.fingerprint === fingerprint
+      ? saveRequest.current.requestId
+      : crypto.randomUUID();
+    saveRequest.current = { fingerprint, requestId };
+    setBusy(true);
+    setCloudStatus('正在保存对账单草稿…');
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/statements/drafts'
+        + (draftId ? '/' + encodeURIComponent(draftId) : ''),
+        {
+          method: draftId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            draft,
+            requestId,
+            expectedRevision: draftRevision,
+          }),
+        },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) {
+        throw new Error(json?.message || '对账单草稿保存失败');
+      }
+      const id = String(json.id ?? '');
+      const revision = Number(json.revision ?? 0);
+      if (!id || revision < 1) throw new Error('草稿回执不完整');
+      setDraftId(id);
+      setDraftRevision(revision);
+      setLastSavedSnapshot(JSON.stringify(draft));
+      saveRequest.current = null;
+      setCloudStatus('草稿已保存 · V' + revision);
+      return { id, revision };
+    } catch (caught) {
+      setCloudStatus(
+        '自动保存失败，当前输入已保留：'
+        + (caught instanceof Error ? caught.message : '网络异常'),
+      );
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (readOnly || busy || !meaningfulDraft()) return;
+    if (lastSavedSnapshot === JSON.stringify(draft)) return;
+    const timer = window.setTimeout(() => {
+      void saveCloudDraft();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // saveCloudDraft intentionally follows the current immutable form snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, readOnly, busy, lastSavedSnapshot]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const loadId = params.get('draftId') || '';
+    const confirmedId = params.get('statementId') || '';
+    if (loadId) {
+      void (async () => {
+        setBusy(true);
+        try {
+          const response = await fetch(
+            '/api/commercial-documents/statements/drafts/' + encodeURIComponent(loadId),
+            { cache: 'no-store' },
+          );
+          const json = await response.json().catch(() => null);
+          if (!response.ok || !json?.ok || !isStatementSnapshot(json.draft)) {
+            throw new Error(json?.message || '对账单草稿读取失败');
+          }
+          setDraft(json.draft);
+          setDraftId(json.id);
+          setDraftRevision(Number(json.revision ?? 0));
+          setLastSavedSnapshot(JSON.stringify(json.draft));
+          const sourceId = typeof json.source_statement_id === 'string'
+            && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(json.source_statement_id)
+            ? json.source_statement_id
+            : '';
+          setStatementId(sourceId);
+          setStatementVersion(sourceId ? Number(json.source_statement_version ?? 0) : 0);
+          setReadOnly(json.canEdit !== true);
+          setCloudStatus(
+            (sourceId ? '已打开退回草稿 · 原单 V' + Number(json.source_statement_version ?? 0) + ' · 修订 V' : '已打开云端草稿 V')
+            + Number(json.revision ?? 0),
+          );
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : '对账单草稿读取失败');
+        } finally {
+          setBusy(false);
+        }
+      })();
+      return;
+    }
+    if (confirmedId) {
+      void (async () => {
+        setBusy(true);
+        try {
+          const version = params.get('version');
+          const response = await fetch(
+            '/api/commercial-documents/statements/' + encodeURIComponent(confirmedId)
+            + (version ? '?version=' + encodeURIComponent(version) : ''),
+            { cache: 'no-store' },
+          );
+          const json = await response.json().catch(() => null);
+          if (!response.ok || !json?.ok || !isStatementSnapshot(json.selected?.snapshot)) {
+            throw new Error(json?.message || '已开具对账单读取失败');
+          }
+          setDraft(json.selected.snapshot);
+          setStatementId(json.statement.id);
+          setStatementVersion(Number(json.selected.version ?? 0));
+          setDraftId('');
+          setDraftRevision(0);
+          setLastSavedSnapshot(JSON.stringify(json.selected.snapshot));
+          setReadOnly(true);
+          setCloudStatus('只读查看已开具对账单 V' + Number(json.selected.version ?? 0));
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : '已开具对账单读取失败');
+        } finally {
+          setBusy(false);
+        }
+      })();
+    }
+  }, []);
+
   const print = async () => {
     const issue = validate();
     if (issue) { setError(issue); return; }
     setError('');
     try {
+      if (!readOnly && (draftId || !statementId || lastSavedSnapshot !== JSON.stringify(draft))) {
+        const saved = draftId && lastSavedSnapshot === JSON.stringify(draft)
+          ? { id: draftId, revision: draftRevision }
+          : await saveCloudDraft();
+        if (!saved) return;
+        const fingerprint = JSON.stringify({
+          statementId: statementId || null,
+          expectedVersion: statementVersion,
+          draftId: saved.id,
+          draft,
+        });
+        const requestId = issueRequest.current?.fingerprint === fingerprint
+          ? issueRequest.current.requestId
+          : crypto.randomUUID();
+        issueRequest.current = { fingerprint, requestId };
+        setBusy(true);
+        setCloudStatus('正在正式开具并归档对账单…');
+        const response = await fetch('/api/commercial-documents/statements', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId,
+            statementId: statementId || null,
+            expectedVersion: statementVersion,
+            draftId: saved.id,
+            snapshot: draft,
+          }),
+        });
+        const json = await response.json().catch(() => null);
+        if (!response.ok || !json?.ok) {
+          throw new Error(json?.message || '正式开具失败');
+        }
+        const result = json.result as Record<string, unknown>;
+        setStatementId(String(result.statementId ?? ''));
+        setStatementVersion(Number(result.version ?? 1));
+        setDraftId('');
+        setDraftRevision(0);
+        setLastSavedSnapshot(JSON.stringify(draft));
+        setReadOnly(true);
+        setCloudStatus('已正式开具 ' + String(result.documentNo ?? draft.documentNo)
+          + ' · V' + Number(result.version ?? 1));
+        issueRequest.current = null;
+        setBusy(false);
+      }
       await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.statement-paper img')).map(img => img.decode()));
       window.print();
-    } catch { setError('报价单中文抬头未加载，请检查网络。'); }
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : '对账单抬头未加载，请检查网络。',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
-  const save = () => {
+  const saveJson = () => {
     const blob = new Blob([JSON.stringify({ schema: 'hongda-statement-zh-v1', draft }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -170,6 +329,13 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
           !value.entries.every((entry: unknown) => !!entry && typeof entry === 'object' &&
              ['id','date','reference','description','quantity','unit','price','receipt','remark'].every(k => typeof (entry as Record<string, unknown>)[k] === 'string'))) throw new Error('invalid');
       setDraft(value);
+      setDraftId('');
+      setDraftRevision(0);
+      setStatementId('');
+      setStatementVersion(0);
+      setLastSavedSnapshot('');
+      setReadOnly(false);
+      setCloudStatus('JSON 已导入；有效内容将自动保存为云端草稿');
       setCustomerSearchOpen(false);
       setCustomerOptions([]);
       setCustomerError('');
@@ -178,7 +344,7 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
     if (uploadRef.current) uploadRef.current.value = '';
   };
   return <div className="space-y-4">
-    <style>{styles}</style>
+    <style dangerouslySetInnerHTML={{ __html: styles }} />
     <div className="statement-toolbar flex flex-wrap justify-between items-start gap-3">
       <div>
         <p className="text-xs text-gray-500">HongdaOS / 商务单据中心</p>
@@ -186,19 +352,35 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
         <p className="text-xs text-gray-500">操作人：{userName} · 复用中文报价单抬头</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link className="btn-secondary btn-sm" href="/commercial-documents">返回报价/合同</Link>
-        <button type="button" className="btn-secondary btn-sm" onClick={save}>下载 JSON 草稿</button>
-        <button type="button" className="btn-secondary btn-sm" onClick={() => uploadRef.current?.click()}>导入草稿</button>
-        <input type="file" aria-label="导入对账单草稿" accept="application/json,.json" className="hidden" ref={uploadRef} onChange={e => void load(e.target.files?.[0])} />
-        <button type="button" className="btn-primary btn-sm" onClick={() => void print()}>打印 / 保存 PDF</button>
+        <Link className="btn-secondary btn-sm"
+          href="/commercial-documents/library?type=statement">
+          草稿 / 已开具
+        </Link>
+        <button type="button" className="btn-primary btn-sm"
+          disabled={busy}
+          onClick={() => void print()}>
+          {busy ? '处理中…' : '打印 / 保存为 PDF'}
+        </button>
+        <details className="relative">
+          <summary className="btn-secondary btn-sm cursor-pointer">更多</summary>
+          <div className="absolute right-0 z-20 mt-1 flex min-w-44 flex-col gap-1 rounded border bg-white p-2 shadow">
+            <button type="button" className="btn-secondary btn-sm" onClick={saveJson}>下载 JSON 草稿</button>
+            <button type="button" className="btn-secondary btn-sm"
+              onClick={() => uploadRef.current?.click()}>导入草稿</button>
+          </div>
+        </details>
+        <input type="file" aria-label="导入对账单草稿" accept="application/json,.json"
+          className="hidden" ref={uploadRef} onChange={e => void load(e.target.files?.[0])} />
       </div>
     </div>
     <p className="statement-toolbar bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-900">
-      第一版为手工编制与核对模板，尚未连接正式回款账簿；收款额必须由业务/财务核对后填写。草稿仅在当前浏览器内编辑，离开前请下载 JSON 保存。
+      收款额必须由业务/财务核对后填写。编辑内容会自动保存到云端草稿；打印前会先正式归档。
     </p>
+    {cloudStatus && <p className="statement-toolbar rounded border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900"
+      role="status">{cloudStatus}</p>}
     {error && <div className="statement-toolbar bg-red-50 text-red-700 p-3 rounded text-sm" role="alert">{error}</div>}
     <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-start">
-      <section className="statement-toolbar space-y-4 bg-white border rounded-lg p-4">
+      <fieldset disabled={readOnly} className="statement-toolbar space-y-4 bg-white border rounded-lg p-4">
         <h2 className="font-bold">01 · 对账基础资料</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           <div className="relative sm:col-span-2">
@@ -239,7 +421,15 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
           {field('客户联系人', 'contact')}
           {field('对账月份 *', 'month', 'month')}
           {field('出单日期 *', 'issueDate', 'date')}
-          {field('对账单编号 *', 'documentNo')}
+          <label className="block text-sm text-gray-700">
+            <span className="block mb-1">对账单编号 *</span>
+            <input
+              className={input}
+              value={draft.documentNo}
+              disabled={Boolean(statementId && draftId)}
+              onChange={event => patch('documentNo', event.target.value)}
+            />
+          </label>
           {field('期初未结余额（元）', 'opening')}
         </div>
         <h2 className="font-bold">02 · 本月发生明细</h2>
@@ -254,7 +444,7 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
         </div>)}
         <button type="button" className="btn-secondary btn-sm w-full" onClick={() => patch('entries',[...draft.entries, freshEntry()])}>+ 新增明细</button>
         <label className="block text-sm">对账说明 / 付款备注<textarea rows={3} className={input} value={draft.notes} onChange={e => patch('notes',e.target.value)} /></label>
-      </section>
+      </fieldset>
       <section className="min-w-0 overflow-x-auto">
         <article className="statement-paper mx-auto w-full min-w-[520px] max-w-[810px] bg-white border shadow-sm p-7 text-gray-900">
           <img src="/document-headers/hongda-quotation-header-zh.png" width={2047} height={515} alt="宏达印业中文报价单抬头" className="block w-full h-auto" />

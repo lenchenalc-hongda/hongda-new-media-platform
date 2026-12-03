@@ -181,8 +181,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
       { label: '外协布产单', path: '/commercial-documents/production-orders', icon: '🏭' },
       { label: '供应商管理', path: '/commercial-documents/suppliers', icon: '🏢' },
       { label: '月度对账单', path: '/commercial-documents/statement', icon: '🧾' },
-      { label: '云端草稿箱', path: '/commercial-documents/drafts', icon: '📁' },
-      { label: '已保存报价', path: '/commercial-documents/confirmed', icon: '✅' },
+      { label: '草稿 / 已开具', path: '/commercial-documents/library', icon: '📚' },
     ],
   },
   {

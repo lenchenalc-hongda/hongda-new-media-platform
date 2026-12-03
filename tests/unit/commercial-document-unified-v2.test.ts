@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  isStatementSnapshot,
+  statementClosingCents,
+  validateStatementForIssue,
+} from '../../src/lib/commercial-statements/validation';
+
+const migration = readFileSync(new URL(
+  '../../supabase/migrations/20261203140000_commercial_document_unified_v2.sql',
+  import.meta.url,
+), 'utf8');
+const library = readFileSync(new URL(
+  '../../src/components/commercial-documents/CommercialDocumentLibrary.tsx',
+  import.meta.url,
+), 'utf8');
+const quote = readFileSync(new URL(
+  '../../src/components/commercial-documents/DocumentWorkbench.tsx',
+  import.meta.url,
+), 'utf8');
+const delivery = readFileSync(new URL(
+  '../../src/components/commercial-delivery-notes/DeliveryNoteWorkbench.tsx',
+  import.meta.url,
+), 'utf8');
+const supplier = readFileSync(new URL(
+  '../../src/components/commercial-documents/SupplierProductionOrderWorkbench.tsx',
+  import.meta.url,
+), 'utf8');
+const statement = readFileSync(new URL(
+  '../../src/components/commercial-documents/MonthlyStatementWorkbench.tsx',
+  import.meta.url,
+), 'utf8');
+const preview = readFileSync(new URL(
+  '../../src/components/commercial-documents/DocumentPreview.tsx',
+  import.meta.url,
+), 'utf8');
+
+const sample = {
+  customer: 'QA Customer',
+  contact: 'QA Contact',
+  month: '2026-12',
+  documentNo: 'DZ-QA-001',
+  issueDate: '2026-12-03',
+  opening: '0',
+  notes: '',
+  entries: [{
+    id: 'line-1',
+    date: '2026-12-03',
+    reference: 'DN-1',
+    description: 'QA item',
+    quantity: '2',
+    unit: '件',
+    price: '10.50',
+    receipt: '5',
+    remark: '',
+  }],
+};
+assert(isStatementSnapshot(sample));
+assert.deepEqual(validateStatementForIssue(sample), []);
+assert.equal(statementClosingCents(sample), 1600);
+
+assert(library.includes('LibraryType'));
+assert(migration.includes('commercial_quotation_drafts'));
+assert(migration.includes('commercial_supplier_order_drafts'));
+assert(migration.includes('commercial_statement_drafts'));
+assert(library.includes('退回草稿箱'));
+assert(library.includes('删除'));
+assert(library.includes('草稿箱') && library.includes('已开具'));
+
+assert(quote.includes('自动保存到云端草稿'));
+assert(quote.includes('confirmQuote(false)'));
+assert(!quote.includes('确认并保存报价</button>'),
+  'The quote top bar must only expose the two primary operations');
+assert(delivery.includes('自动') || delivery.includes('saveDraft();'),
+  'Delivery notes must debounce-save drafts');
+assert(delivery.includes('草稿箱 / 已开具'));
+assert(supplier.includes('saveDraft();'), 'Supplier orders must debounce-save drafts');
+assert(supplier.includes('草稿箱 / 已开具'));
+assert(statement.includes('/api/commercial-documents/statements/drafts'));
+assert(statement.includes('commercial_statement_issue') || statement.includes('/statements'));
+assert(statement.includes('草稿 / 已开具'));
+
+assert(preview.includes('@page { size: A4; margin: 12mm 10mm; }'));
+assert(preview.includes('html, body { margin: 0 !important; padding: 0 !important;'),
+  'Print reset must remove browser body margin');
+assert(migration.includes('commercial_quote_return_to_draft'));
+assert(migration.includes('commercial_supplier_order_return_to_draft'));
+assert(migration.includes('commercial_statement_return_to_draft'));
+assert(migration.includes('commercial_quote_soft_delete'));
+assert(migration.includes('commercial_supplier_order_soft_delete'));
+assert(migration.includes('commercial_statement_soft_delete'));
+assert(migration.includes('payment_snapshot') === false,
+  'Unified migration must not rewrite archived payment snapshots');
+assert(migration.includes("kind','machine_contract") === false
+  || migration.includes("'machine_contract'"));
+assert(migration.includes('sourceConfirmedQuoteId'));
+assert(migration.includes('sourceOrderId'));
+assert(migration.includes('last_request_id')
+  && migration.includes('commercial_quotation_drafts_request_idx'),
+  'Quotation draft creation must be idempotent by organisation request key');
+assert(migration.includes('QUOTE_NOT_RETURNED')
+  && migration.includes('STATEMENT_NOT_RETURNED'),
+  'Issued quotation and statement revisions must require return-to-draft');
+assert(migration.includes('commercial_supplier_order_issue')
+  && migration.includes('DRAFT_UNAVAILABLE'),
+  'Supplier issue must bind the returned draft and archive atomically');
+assert(migration.includes('source_insert_guard')
+  && migration.includes('DRAFT_SOURCE_IMMUTABLE'),
+  'Authenticated users must not forge or mutate returned-draft source links');
+assert(quote.includes('draftSaveRequest')
+  && quote.includes('requestId'),
+  'Quote autosave must reuse an idempotency request key');
+assert(quote.includes('setReadOnlyConfirmed(true);'));
+assert(statement.includes('source_statement_id')
+  && statement.includes('setReadOnly(true);'));
+assert(!supplier.includes('一键保存并打印 / PDF'),
+  'Supplier order primary print action must not be duplicated in the form footer');
+
+console.log('commercial-document-unified-v2.test.ts: PASS');

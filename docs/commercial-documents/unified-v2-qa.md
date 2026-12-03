@@ -1,0 +1,88 @@
+# Commercial Documents Unified V2 QA
+
+## Release candidate
+
+- Base master: `5f5c7ab386a6b7606e837857577161018901e913`
+- Migration: `supabase/migrations/20261203140000_commercial_document_unified_v2.sql`
+- Migration SHA-256: `409ae1bcd8496589330cfbd0c0f2de48c496c1c7feb93e01da0129e412d31e37`
+- Production status: not installed, not merged, not deployed.
+
+## Production read-only baseline
+
+Verified against Supabase project `amqpvxrurenevniilhtl` before QA installation:
+
+- Latest migration: `20261203120000`
+- Confirmed quotes: `32`
+- Confirmed quote versions: `51`
+- Active quotation drafts: `15`
+- Delivery notes: `1`
+- Supplier orders: `0`
+- Suppliers: `1`
+- Supplier products: `6`
+- Quote header fingerprint: `3ce72f9b8c99c9f18f4d5d9ff93e4dac`
+- Quote version fingerprint: `378c958b7358ff574590968637b5d67b`
+- Quotation draft fingerprint: `6c451318254192032e3ca760b55198e7`
+- Target migration installed: `false`
+- Statement tables present: `false`
+
+The source query reads the original quote and version rows directly. It does not copy or rewrite production quotations.
+
+## Isolated QA installation
+
+Installed only on Supabase project `xulmpqaknlwqqculbsek`, then registered version `20261203140000` once in migration history.
+
+- Migration history count for target: `1`
+- RLS enabled: quotation/order event tables and all four statement tables
+- Existing QA data before and after: quotes `1`, versions `1`, active drafts `3`, supplier orders `22`
+- Old authenticated supplier RPC execution: revoked
+- New transactional supplier issue RPC execution: granted
+
+## Verification
+
+Passed:
+
+- `pnpm typecheck`
+- `pnpm next build`
+- bundle secret audit
+- CI smoke suites
+- commercial quotation, delivery, supplier-order, catalog, image and Operator permission unit tests
+- Chromium PDF fixtures for 14 Chinese/English quotation variants, delivery notes and three-lock supplier orders
+- PG17 replay from the production supplier baseline through the new migration
+- PG17 machine contract, supplier order and statement V1 -> return-to-draft -> V2 -> logical-delete lifecycles
+- PG17 owner, admin, viewer and cross-organization read scopes
+- 60-row Chromium PDF output: 5 A4 pages, no blank pages, repeated table headings
+
+PDF first-visible-content measurements at 150dpi:
+
+- Chinese quotation: about `15.8mm`
+- English quotation fixture: about `11.9-17.4mm`
+- Machine contract: about `16.8mm`
+- Delivery note: about `11.9-17.1mm`
+- Supplier order with three locks: about `11.9-16.4mm`
+- Statement: about `11.9-17.1mm`
+
+## Hosted QA browser flows
+
+Performed in Chromium against the branch app connected to the isolated QA database:
+
+- Chinese quote autosave, reload, issue-before-print, return-to-draft and V2 issue
+- English quote V1 and machine contract V1
+- Delivery-note autosave, issue, return and V2
+- Equipment supplier order with three independent 8-digit passwords, issue, return, password preservation and V2
+- Statement autosave, issue, return and V2
+- Unified draft/issued library, subtype search and logical deletion
+- Fresh-tab browser console errors: `0`
+
+No Production SQL, migration repair, feature flag change, merge or deployment was performed.
+
+## Production release plan
+
+Before a separately authorized production release:
+
+1. Recheck the exact source HEAD and migration SHA-256.
+2. Record a current production backup or verified recoverable restore point.
+3. Requery production counts and fingerprints.
+4. Install only `20261203140000` after the current production migration baseline.
+5. Recheck migration history, table/RLS/function state and unchanged business-data fingerprints.
+6. Merge only the exact approved HEAD and wait for Master CI.
+7. Deploy the resulting exact Master SHA and complete production read-only UAT.

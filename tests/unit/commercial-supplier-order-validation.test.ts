@@ -168,7 +168,8 @@ assert(versionsMigration.includes('unique(order_id,version)'), 'Order history mu
 assert(versionsMigration.includes('v_order.latest_version<>p_expected_version'), 'Formal writes must compare expected versions');
 assert(api.includes('validateSupplierOrder'), 'Server endpoint must validate snapshots');
 assert(api.includes("query = query.eq('owner_profile_id'"), 'Non-manager list must restrict owner');
-assert(api.includes("rpc('save_supplier_order_version'"), 'Formal saves must use the transactional append-only RPC');
+assert(api.includes("rpc('commercial_supplier_order_issue'"),
+  'Formal saves must use the transactional RPC that also archives the source draft');
 assert(api.includes('expectedVersion'), 'Formal saves must require an expected version');
 assert(api.includes('CONFIRMATION_UNAVAILABLE'), 'Formal saves must return a DB-confirmed snapshot');
 assert(detailApi.includes('.order(\'version\',{ascending:false})'), 'History must return newest formal versions');
@@ -203,7 +204,8 @@ assert(editor.includes('供应商常用产品'));
 assert(editor.includes('本次成交单价'));
 assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
-assert(editor.includes('一键保存并打印'));
+assert(editor.includes('打印 / 保存为 PDF'),
+  'Supplier workbench must expose the unified archive-before-print action');
 assert(editor.includes('机器系统锁'));
 assert(editor.includes('随机生成此锁密码'));
 assert(editor.includes('systemLockEnabled'));
