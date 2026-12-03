@@ -21,7 +21,7 @@ export default async function SupplierProductionOrderPage() {
   if (profile.error
     || !profile.data?.is_active
     || profile.data.role !== user.role
-    || !['admin','manager','operator','sales'].includes(profile.data.role)) {
+    || !['admin','manager','sales'].includes(profile.data.role)) {
     redirect('/workspace-home?error=supplier_order_access_denied');
   }
   return (

@@ -2,6 +2,11 @@
  * Supplier production orders use thousandths of a yuan, matching commercial quotations.
  * Integer/BigInt arithmetic prevents binary floating-point drift when saving versions.
  */
+import {
+  SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN,
+  supplierSystemLockEnabled,
+} from './system-lock';
+
 export interface SupplierOrderLine {
   id: number;
   category: string;
@@ -133,6 +138,27 @@ export function validateSupplierOrder(snapshot: unknown): SupplierOrderValidatio
   for (const value of Object.values(order)) {
     if (typeof value !== 'string' || value.length > 3000) {
       return { ok: false, message: '单据字段格式无效' };
+    }
+  }
+  const lockEnabledValue = order.systemLockEnabled;
+  if (lockEnabledValue !== undefined
+    && !['', 'true', 'false'].includes(String(lockEnabledValue))) {
+    return { ok: false, message: '系统锁开关格式无效' };
+  }
+  if (supplierSystemLockEnabled(
+    order as Record<string, string | undefined>,
+  )) {
+    if (order.supplierMode !== 'REGISTERED') {
+      return { ok: false, message: '系统锁仅适用于已建档设备供应商' };
+    }
+    const lockTime = String(order.systemLockTime ?? '');
+    if (!lockTime || Number.isNaN(Date.parse(lockTime))) {
+      return { ok: false, message: '启用系统锁时必须填写有效锁定时间' };
+    }
+    if (!SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN.test(
+      String(order.systemLockPassword ?? ''),
+    )) {
+      return { ok: false, message: '启用系统锁时必须生成 8 位数字密码' };
     }
   }
   let total = BigInt(0);

@@ -10,7 +10,6 @@ import {
   supplierOrderFilePath,
 } from '@/lib/commercial-supplier-orders/validation';
 import { SUPPLIER_FILE_BUCKET } from '@/lib/commercial-supplier-orders/server';
-import MachineLockManagement from '@/components/commercial-documents/MachineLockManagement';
 
 type Supplier = {
   id: string;
@@ -1022,15 +1021,6 @@ export default function SupplierManagementWorkbench({
                 </div>
               </div>
             </section>
-          )}
-
-          {selected && selected.category === '设备供应商' && (
-            <MachineLockManagement
-              supplierId={selected.id}
-              supplierCategory={selected.category}
-              products={products}
-              canManage={canManage}
-            />
           )}
 
           {selected && (

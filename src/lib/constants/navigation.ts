@@ -255,7 +255,8 @@ export function getVisiblePortalGroups({
         ...group,
         items: group.items.filter(item => {
           if (item.path === '/commercial-documents/production-orders') {
-            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true';
+            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'
+              && ['admin','manager','sales'].includes(currentRole || '');
           }
           if (item.path === '/commercial-documents/suppliers') {
             return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'
