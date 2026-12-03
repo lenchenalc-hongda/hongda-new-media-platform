@@ -13,6 +13,7 @@ import {
   formatShanghaiDateTime,
   isoToShanghaiDateTimeInput,
   shanghaiDateTimeInputToIso,
+  supplierOrderHasSystemLockData,
   supplierSystemLockEnabled,
 } from '../../src/lib/commercial-supplier-orders/system-lock';
 
@@ -74,6 +75,17 @@ assert.equal(validateSupplierOrder({
   ...locked,
   order: { ...locked.order, supplierMode: 'TEMPORARY' },
 }).ok, false);
+assert.equal(supplierOrderHasSystemLockData(locked.order), true);
+assert.equal(supplierOrderHasSystemLockData({
+  systemLockEnabled: 'false',
+  systemLockTime: '',
+  systemLockPassword: '00123456',
+}), true);
+assert.equal(supplierOrderHasSystemLockData({
+  systemLockEnabled: 'false',
+  systemLockTime: '',
+  systemLockPassword: '',
+}), false);
 assert.equal(shanghaiDateTimeInputToIso('2027-01-15T09:30'), '2027-01-15T01:30:00.000Z');
 assert.equal(isoToShanghaiDateTimeInput('2027-01-15T01:30:00.000Z'), '2027-01-15T09:30');
 assert.match(formatShanghaiDateTime('2027-01-15T01:30:00.000Z'), /2027.*01.*15.*09.*30/);
@@ -94,6 +106,7 @@ const supplierApi = readFileSync(new URL('../../src/app/api/commercial-documents
 const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/suppliers/[id]/products/route.ts', import.meta.url), 'utf8');
 const systemLockApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/system-lock-password/route.ts', import.meta.url), 'utf8');
 const documentServer = readFileSync(new URL('../../src/lib/commercial-supplier-orders/document-server.ts', import.meta.url), 'utf8');
+const permissionsMigration = readFileSync(new URL('../../supabase/migrations/20261203110000_commercial_supplier_order_lock_permissions.sql', import.meta.url), 'utf8');
 const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
 const foundationMigration = readFileSync(new URL('../../supabase/migrations/20261202170000_commercial_supplier_order_foundation.sql', import.meta.url), 'utf8');
 const versionReadScopeMigration = readFileSync(new URL('../../supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql', import.meta.url), 'utf8');
@@ -148,15 +161,26 @@ assert(editor.includes('机器系统锁'));
 assert(editor.includes('随机生成密码'));
 assert(editor.includes('systemLockEnabled'));
 assert(editor.includes('systemLockPassword'));
+assert(editor.includes("equipmentSupplier && userRole !== 'operator'"),
+  'Operator must not see the system-lock editor');
+assert(editor.includes("canViewSystemLockPassword={userRole !== 'operator'}"),
+  'Operator preview must mask system-lock passwords');
 assert(orderPreview.includes('supplier-system-lock'));
 assert(orderPreview.includes('设定密码'));
 assert(systemLockApi.includes('randomInt'));
 assert(systemLockApi.includes("eq('org_id', ctx.profile.org_id)"));
 assert(systemLockApi.includes("supplier.data.category !== '设备供应商'"));
-assert(documentServer.includes("!['admin', 'manager', 'sales'].includes(ctx.profile.role)"),
-  'Operator and Viewer must not access production-order password APIs');
-assert(!supplierPage.includes("'operator','sales'"),
-  'Operator must not access the supplier-order password UI');
+assert(documentServer.includes("['admin', 'manager', 'operator', 'sales'].includes(ctx.profile.role)"),
+  'Operator must retain ordinary production-order API access');
+assert(supplierPage.includes("'admin','manager','operator','sales'"),
+  'Operator must retain the ordinary supplier-order page');
+assert(systemLockApi.includes("['admin', 'manager', 'sales'].includes(ctx.profile.role)"),
+  'Operator must remain unable to generate system-lock passwords');
+assert(permissionsMigration.includes('commercial_supplier_order_snapshot_has_lock_data'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_safe'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_draft_guard'));
+assert(permissionsMigration.includes('commercial_supplier_order_operator_version_guard'));
+assert(permissionsMigration.includes("p.role = 'operator'"));
 assert(!existsSync(new URL('../../supabase/migrations/20261203100000_commercial_supplier_machine_locks.sql', import.meta.url)),
   'Superseded machine-lock migration must not remain in the final tree');
 assert(!editor.includes('SUPPLIER_MACHINE_LOCK_ENCRYPTION_KEY'));

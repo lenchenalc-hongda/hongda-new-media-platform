@@ -60,6 +60,7 @@ export async function POST(request: NextRequest) {
     ctx.db,
     ctx.profile.org_id,
     checked.snapshot,
+    ctx.profile.role,
   );
   if (!lockSupplier.ok) {
     return reply({ ok: false, message: lockSupplier.message }, lockSupplier.status);

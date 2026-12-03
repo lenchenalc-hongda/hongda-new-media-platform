@@ -35,6 +35,7 @@ export async function PATCH(req:NextRequest,{params}:{params:{id:string}}){
   ctx.db,
   ctx.profile.org_id,
   d as unknown as SupplierOrderPayload,
+  ctx.profile.role,
  );
  if(!lockSupplier.ok) return reply({ok:false,message:lockSupplier.message},lockSupplier.status);
  const existing=await ctx.db.from(table)

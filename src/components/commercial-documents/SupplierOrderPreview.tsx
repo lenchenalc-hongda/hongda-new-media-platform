@@ -14,12 +14,14 @@ export default function SupplierOrderPreview({
   version,
   userName,
   photoUrls,
+  canViewSystemLockPassword = true,
 }: {
   snapshot: SupplierOrderPayload;
   confirmedNo: string;
   version: number;
   userName: string;
   photoUrls: Record<string, string>;
+  canViewSystemLockPassword?: boolean;
 }) {
   const order = snapshot.order;
   const attachments = snapshot.attachments ?? [];
@@ -45,7 +47,11 @@ export default function SupplierOrderPreview({
         <p className="col-span-2"><strong>供应商地址：</strong>{order.address || '—'}</p>
       </section>
       <table className="supplier-order-table mt-4 w-full table-fixed border-collapse text-[10px] leading-tight">
-        <colgroup>{[4,25,17,14,20,20].map(width => <col key={width} style={{ width: width + '%' }} />)}</colgroup>
+        <colgroup>
+          {[4,25,17,14,20,20].map((width, index) => (
+            <col key={index} style={{ width: width + '%' }} />
+          ))}
+        </colgroup>
         <thead><tr className="bg-slate-800 text-white">
           <th className="whitespace-nowrap border px-1.5 py-1.5 text-center">序</th>
           <th className="whitespace-nowrap border px-1.5 py-1.5 text-left">产品 / 工序</th>
@@ -120,7 +126,9 @@ export default function SupplierOrderPreview({
             <p><strong>锁定时间：</strong>{formatShanghaiDateTime(order.systemLockTime)}</p>
             <p className="sm:col-span-2">
               <strong>设定密码：</strong>
-              <span className="font-mono tracking-[0.18em]">{order.systemLockPassword || '—'}</span>
+              <span className="font-mono tracking-[0.18em]">
+                {canViewSystemLockPassword ? order.systemLockPassword || '—' : '********'}
+              </span>
             </p>
           </div>
         </section>

@@ -232,11 +232,25 @@ export function getVisiblePortalGroups({
   currentRole = null,
 }: PortalVisibilityOptions): PortalGroup[] {
   if (currentRole === 'operator') {
-    return workshopOrdersEnabled
-      ? PORTAL_GROUPS
-        .filter(group => group.id === 'workshop')
-        .map(group => ({ ...group, items: [...group.items] }))
-      : [];
+    const operatorGroups: PortalGroup[] = [];
+    if (workshopOrdersEnabled) {
+      const workshop = PORTAL_GROUPS.find(group => group.id === 'workshop');
+      if (workshop) {
+        operatorGroups.push({ ...workshop, items: [...workshop.items] });
+      }
+    }
+    if (process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true') {
+      const commercial = PORTAL_GROUPS.find(group => group.id === 'commercial');
+      if (commercial) {
+        operatorGroups.push({
+          ...commercial,
+          items: commercial.items.filter(
+            item => item.path === '/commercial-documents/production-orders',
+          ),
+        });
+      }
+    }
+    return operatorGroups;
   }
 
   const groups = PORTAL_GROUPS.filter(group => {
@@ -255,8 +269,7 @@ export function getVisiblePortalGroups({
         ...group,
         items: group.items.filter(item => {
           if (item.path === '/commercial-documents/production-orders') {
-            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'
-              && ['admin','manager','sales'].includes(currentRole || '');
+            return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true';
           }
           if (item.path === '/commercial-documents/suppliers') {
             return process.env.NEXT_PUBLIC_FEATURE_SUPPLIER_ORDERS === 'true'

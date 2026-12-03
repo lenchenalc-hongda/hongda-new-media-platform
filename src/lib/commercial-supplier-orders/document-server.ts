@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { draftContext } from '@/lib/commercial-documents/cloud-drafts';
 import {
+  supplierOrderHasSystemLockData,
   supplierSystemLockEnabled,
 } from './system-lock';
 import {
@@ -10,7 +11,7 @@ import {
 
 export async function supplierOrderDocumentContext() {
   const ctx = await draftContext();
-  if (!ctx || !['admin', 'manager', 'sales'].includes(ctx.profile.role)) {
+  if (!ctx || !['admin', 'manager', 'operator', 'sales'].includes(ctx.profile.role)) {
     return null;
   }
   return ctx;
@@ -24,9 +25,25 @@ export async function validateSystemLockSupplier(
   db: SupabaseClient,
   orgId: string,
   snapshot: SupplierOrderPayload,
+  actorRole: string,
 ): Promise<SupplierValidation> {
   const order = snapshot.order;
-  if (!supplierSystemLockEnabled(order)) return { ok: true };
+  const hasLockData = supplierOrderHasSystemLockData(order);
+  if (!hasLockData) return { ok: true };
+  if (actorRole === 'operator') {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Operator 只能处理不包含机器系统锁信息的普通布产单',
+    };
+  }
+  if (!supplierSystemLockEnabled(order)) {
+    return {
+      ok: false,
+      status: 422,
+      message: '未启用系统锁的布产单不能携带锁定时间或密码',
+    };
+  }
   if (order.supplierMode !== 'REGISTERED'
     || !UUID_PATTERN.test(String(order.supplierId ?? ''))) {
     return {

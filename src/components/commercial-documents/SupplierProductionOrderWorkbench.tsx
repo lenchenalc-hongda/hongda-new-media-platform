@@ -16,6 +16,7 @@ import { SUPPLIER_FILE_BUCKET } from '@/lib/commercial-supplier-orders/server';
 import {
   isoToShanghaiDateTimeInput,
   shanghaiDateTimeInputToIso,
+  supplierOrderHasSystemLockData,
 } from '@/lib/commercial-supplier-orders/system-lock';
 import SupplierOrderPreview from '@/components/commercial-documents/SupplierOrderPreview';
 
@@ -805,7 +806,9 @@ export default function SupplierProductionOrderWorkbench({
       setConfirmedNo('');
       setDisplayedVersion(0);
       setVersionHistory([]);
-      setReadOnly(Boolean(json.readOnly));
+      setReadOnly(Boolean(json.readOnly)
+        || userRole === 'operator'
+          && supplierOrderHasSystemLockData(draft.order));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
       setShowSystemLockPassword(false);
@@ -854,7 +857,9 @@ export default function SupplierProductionOrderWorkbench({
       setLastSavedSnapshot(JSON.stringify(latest.snapshot));
       setDraftId('');
       setDraftRevision(0);
-      setReadOnly(Boolean(json.readOnly));
+      setReadOnly(Boolean(json.readOnly)
+        || userRole === 'operator'
+          && supplierOrderHasSystemLockData(latest.snapshot.order));
       setOwnerReadOnly(Boolean(json.readOnly));
       setRevising(false);
       setShowSystemLockPassword(false);
@@ -885,7 +890,10 @@ export default function SupplierProductionOrderWorkbench({
     if (!selected) return;
     setSnapshot(selected.snapshot);
     setDisplayedVersion(version);
-    setReadOnly(ownerReadOnly || version !== confirmedVersion);
+    setReadOnly(ownerReadOnly
+      || version !== confirmedVersion
+      || userRole === 'operator'
+        && supplierOrderHasSystemLockData(selected.snapshot.order));
     setRevising(false);
     setShowSystemLockPassword(false);
     setMessage(version === confirmedVersion ? '正在查看最新正式版本' : '正在查看历史 V' + version);
@@ -1291,7 +1299,7 @@ export default function SupplierProductionOrderWorkbench({
             </div>
           </Card>
 
-          {equipmentSupplier && (
+          {equipmentSupplier && userRole !== 'operator' && (
             <Card title="06 机器系统锁">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
                 <div>
@@ -1407,6 +1415,7 @@ export default function SupplierProductionOrderWorkbench({
                 version={confirmedVersion ? displayedVersion : 0}
                 userName={userName}
                 photoUrls={photoUrls}
+                canViewSystemLockPassword={userRole !== 'operator'}
               />
             </div>
           </div>

@@ -37,6 +37,7 @@ export async function POST(req:NextRequest){
   ctx.db,
   ctx.profile.org_id,
   draft as unknown as SupplierOrderPayload,
+  ctx.profile.role,
  );
  if(!lockSupplier.ok) return reply({ok:false,message:lockSupplier.message},lockSupplier.status);
  const requestId=body.requestId===undefined

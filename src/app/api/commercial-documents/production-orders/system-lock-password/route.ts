@@ -17,6 +17,9 @@ export async function POST(request: NextRequest) {
   }
   const ctx = await supplierOrderDocumentContext();
   if (!ctx) return reply({ ok: false, message: '无权生成系统锁密码' }, 403);
+  if (!['admin', 'manager', 'sales'].includes(ctx.profile.role)) {
+    return reply({ ok: false, message: 'Operator 无权生成机器系统锁密码' }, 403);
+  }
 
   let body: Record<string, unknown>;
   try {
