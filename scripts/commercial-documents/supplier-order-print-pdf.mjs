@@ -53,8 +53,9 @@ try {
     if (pdfText.status !== 0) {
       throw new Error('pdftotext failed for supplier order system-lock PDF');
     }
+    const normalizedPdfText = pdfText.stdout.replace(/\s+/g, '');
     for (const expected of ['机器系统锁', '00123456', 'HD-BP-QA-SYSTEM-LOCK-001']) {
-      if (!pdfText.stdout.includes(expected)) {
+      if (!normalizedPdfText.includes(expected.replace(/\s+/g, ''))) {
         throw new Error('Supplier order system-lock PDF missing: ' + expected);
       }
     }
