@@ -28,7 +28,7 @@ export async function validateSystemLockSupplier(
   actorRole: string,
 ): Promise<SupplierValidation> {
   const order = snapshot.order;
-  const hasLockData = supplierOrderHasSystemLockData(order);
+  const hasLockData = supplierOrderHasSystemLockData(order, snapshot.systemLocks);
   if (!hasLockData) return { ok: true };
   if (actorRole === 'operator') {
     return {

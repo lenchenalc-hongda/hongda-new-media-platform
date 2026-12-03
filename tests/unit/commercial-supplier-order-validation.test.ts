@@ -9,11 +9,13 @@ import {
   supplierOrdersEnabled,
 } from '../../src/lib/commercial-supplier-orders/availability';
 import {
+  MAX_SUPPLIER_SYSTEM_LOCKS,
   SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN,
   formatShanghaiDateTime,
   isoToShanghaiDateTimeInput,
   shanghaiDateTimeInputToIso,
   supplierOrderHasSystemLockData,
+  supplierOrderSystemLocks,
   supplierSystemLockEnabled,
 } from '../../src/lib/commercial-supplier-orders/system-lock';
 
@@ -62,6 +64,7 @@ const locked = {
 };
 assert.equal(validateSupplierOrder(locked).ok, true);
 assert.equal(supplierSystemLockEnabled(locked.order), true);
+assert.equal(MAX_SUPPLIER_SYSTEM_LOCKS, 3);
 assert.equal(SUPPLIER_SYSTEM_LOCK_PASSWORD_PATTERN.test('00123456'), true);
 assert.equal(validateSupplierOrder({
   ...locked,
@@ -86,6 +89,49 @@ assert.equal(supplierOrderHasSystemLockData({
   systemLockTime: '',
   systemLockPassword: '',
 }), false);
+const multiLocked = {
+  ...locked,
+  systemLocks: [
+    { lockTime: '2027-01-15T01:30:00.000Z', password: '00123456' },
+    { lockTime: '2027-01-16T01:30:00.000Z', password: '00234567' },
+    { lockTime: '2027-01-17T01:30:00.000Z', password: '00345678' },
+  ],
+};
+assert.equal(validateSupplierOrder(multiLocked).ok, true);
+assert.deepEqual(
+  supplierOrderSystemLocks(multiLocked.order, multiLocked.systemLocks),
+  multiLocked.systemLocks,
+);
+assert.equal(supplierOrderHasSystemLockData(
+  { ...multiLocked.order, systemLockEnabled: 'false', systemLockTime: '', systemLockPassword: '' },
+  multiLocked.systemLocks,
+), true);
+assert.equal(validateSupplierOrder({
+  ...multiLocked,
+  systemLocks: [...multiLocked.systemLocks, {
+    lockTime: '2027-01-18T01:30:00.000Z',
+    password: '00456789',
+  }],
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...multiLocked,
+  systemLocks: [multiLocked.systemLocks[0], multiLocked.systemLocks[0]],
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...multiLocked,
+  systemLocks: [
+    { ...multiLocked.systemLocks[0], lockTime: '2027-01-17T01:30:00.000Z' },
+    { ...multiLocked.systemLocks[1], lockTime: '2027-01-16T01:30:00.000Z' },
+  ],
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...multiLocked,
+  order: { ...multiLocked.order, systemLockPassword: '99999999' },
+}).ok, false);
+assert.equal(validateSupplierOrder({
+  ...locked,
+  order: { ...locked.order, systemLockEnabled: 'false' },
+}).ok, false);
 assert.equal(shanghaiDateTimeInputToIso('2027-01-15T09:30'), '2027-01-15T01:30:00.000Z');
 assert.equal(isoToShanghaiDateTimeInput('2027-01-15T01:30:00.000Z'), '2027-01-15T09:30');
 assert.match(formatShanghaiDateTime('2027-01-15T01:30:00.000Z'), /2027.*01.*15.*09.*30/);
@@ -107,6 +153,7 @@ const productApi = readFileSync(new URL('../../src/app/api/commercial-documents/
 const systemLockApi = readFileSync(new URL('../../src/app/api/commercial-documents/production-orders/system-lock-password/route.ts', import.meta.url), 'utf8');
 const documentServer = readFileSync(new URL('../../src/lib/commercial-supplier-orders/document-server.ts', import.meta.url), 'utf8');
 const permissionsMigration = readFileSync(new URL('../../supabase/migrations/20261203110000_commercial_supplier_order_lock_permissions.sql', import.meta.url), 'utf8');
+const multiLockMigration = readFileSync(new URL('../../supabase/migrations/20261203120000_commercial_supplier_order_multi_locks.sql', import.meta.url), 'utf8');
 const managementMigration = readFileSync(new URL('../../supabase/migrations/20261202190000_commercial_supplier_management_v1.sql', import.meta.url), 'utf8');
 const foundationMigration = readFileSync(new URL('../../supabase/migrations/20261202170000_commercial_supplier_order_foundation.sql', import.meta.url), 'utf8');
 const versionReadScopeMigration = readFileSync(new URL('../../supabase/migrations/20261202200000_commercial_supplier_version_read_scope.sql', import.meta.url), 'utf8');
@@ -158,15 +205,23 @@ assert(editor.includes('保存为供应商常用产品'));
 assert(editor.includes('技术附件'));
 assert(editor.includes('一键保存并打印'));
 assert(editor.includes('机器系统锁'));
-assert(editor.includes('随机生成密码'));
+assert(editor.includes('随机生成此锁密码'));
 assert(editor.includes('systemLockEnabled'));
 assert(editor.includes('systemLockPassword'));
+assert(editor.includes('添加第二道锁'));
+assert(editor.includes('添加第三道锁'));
+assert(editor.includes('systemLocks'));
+assert(!editor.includes('showSystemLockPassword'));
+assert(editor.includes('type="text"'));
+assert(editor.includes('第 {index + 1} 道系统锁'));
 assert(editor.includes("equipmentSupplier && userRole !== 'operator'"),
   'Operator must not see the system-lock editor');
 assert(editor.includes("canViewSystemLockPassword={userRole !== 'operator'}"),
   'Operator preview must mask system-lock passwords');
 assert(orderPreview.includes('supplier-system-lock'));
-assert(orderPreview.includes('设定密码'));
+assert(orderPreview.includes('systemLocks.map'));
+assert(orderPreview.includes('formatShanghaiDateTime(lock.lockTime)'));
+assert(orderPreview.includes('lock.password'));
 assert(systemLockApi.includes('randomInt'));
 assert(systemLockApi.includes("eq('org_id', ctx.profile.org_id)"));
 assert(systemLockApi.includes("supplier.data.category !== '设备供应商'"));
@@ -181,6 +236,10 @@ assert(permissionsMigration.includes('commercial_supplier_order_operator_safe'))
 assert(permissionsMigration.includes('commercial_supplier_order_operator_draft_guard'));
 assert(permissionsMigration.includes('commercial_supplier_order_operator_version_guard'));
 assert(permissionsMigration.includes("p.role = 'operator'"));
+assert(multiLockMigration.includes("jsonb_array_length(v_raw_locks) NOT BETWEEN 1 AND 3"));
+assert(multiLockMigration.includes('SYSTEM_LOCK_TIMES_NOT_ASCENDING'));
+assert(multiLockMigration.includes('SYSTEM_LOCK_COMPATIBILITY_MIRROR_MISMATCH'));
+assert(multiLockMigration.includes("p_snapshot ? 'systemLocks'"));
 assert(!existsSync(new URL('../../supabase/migrations/20261203100000_commercial_supplier_machine_locks.sql', import.meta.url)),
   'Superseded machine-lock migration must not remain in the final tree');
 assert(!editor.includes('SUPPLIER_MACHINE_LOCK_ENCRYPTION_KEY'));

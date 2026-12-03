@@ -20,8 +20,11 @@ try {
   const text = await page.locator('#supplier-print').innerText();
   for (const expected of [
     '机器系统锁',
-    '是否需要：需要',
-    '设定密码：00123456',
+    '共 3 道',
+    '2027/01/15 09:30',
+    '00123456',
+    '00234567',
+    '00345678',
     'HD-BP-QA-SYSTEM-LOCK-001',
   ]) {
     if (!text.includes(expected)) {
@@ -35,6 +38,7 @@ try {
   await page.emulateMedia({ media: 'print' });
   await page.pdf({
     path: 'output/supplier-order-qa/system-lock.pdf',
+    format: 'A4',
     preferCSSPageSize: true,
     printBackground: true,
     displayHeaderFooter: false,
@@ -54,7 +58,13 @@ try {
       throw new Error('pdftotext failed for supplier order system-lock PDF');
     }
     const normalizedPdfText = pdfText.stdout.replace(/\s+/g, '');
-    for (const expected of ['机器系统锁', '00123456', 'HD-BP-QA-SYSTEM-LOCK-001']) {
+    for (const expected of [
+      '机器系统锁',
+      '00123456',
+      '00234567',
+      '00345678',
+      'HD-BP-QA-SYSTEM-LOCK-001',
+    ]) {
       if (!normalizedPdfText.includes(expected.replace(/\s+/g, ''))) {
         throw new Error('Supplier order system-lock PDF missing: ' + expected);
       }

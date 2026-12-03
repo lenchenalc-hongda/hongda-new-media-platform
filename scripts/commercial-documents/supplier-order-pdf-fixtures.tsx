@@ -35,6 +35,11 @@ const lockedSnapshot: SupplierOrderPayload = {
     systemLockTime: '2027-01-15T01:30:00.000Z',
     systemLockPassword: '00123456',
   },
+  systemLocks: [
+    { lockTime: '2027-01-15T01:30:00.000Z', password: '00123456' },
+    { lockTime: '2027-01-16T01:30:00.000Z', password: '00234567' },
+    { lockTime: '2027-01-17T01:30:00.000Z', password: '00345678' },
+  ],
   lines: [
     {
       id: 1,
@@ -74,5 +79,5 @@ let html = renderToStaticMarkup(
 html = html.replaceAll('/document-headers/hongda-quotation-header-zh.png', header);
 writeFileSync(
   'output/supplier-order-qa/system-lock.html',
-  `<!doctype html><html lang="zh"><meta charset="utf-8"><style>${css}</style><body><main><div class="commercial-root"><div class="commercial-workspace"><div class="commercial-preview-shell"><div class="commercial-preview-inner"><div class="commercial-preview-scroll">${html}</div></div></div></div></div></main></body></html>`,
+  `<!doctype html><html lang="zh"><meta charset="utf-8"><style>${css} @page { size: A4; margin: 0; }</style><body><main><div class="commercial-root"><div class="commercial-workspace"><div class="commercial-preview-shell"><div class="commercial-preview-inner"><div class="commercial-preview-scroll">${html}</div></div></div></div></div></main></body></html>`,
 );
