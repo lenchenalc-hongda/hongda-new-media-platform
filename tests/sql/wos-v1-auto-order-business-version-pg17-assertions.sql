@@ -417,11 +417,21 @@ BEGIN
     '21000000-0000-4000-8000-000000000002',
     true
   );
+  BEGIN
+    PERFORM public.wos_operator_review_correction(
+      v_order_id,
+      8,
+      '55000000-0000-4000-8000-000000000099',
+      repeat('验', 501)
+    );
+    RAISE EXCEPTION 'CORRECTION_REVIEW_LONG_NOTE_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
   v_review := public.wos_operator_review_correction(
     v_order_id,
     8,
     '55000000-0000-4000-8000-000000000002',
-    'Synthetic operator reviews the V3 resubmission after office revision.'
+    NULL
   );
   IF v_review->>'status' <> 'REVIEWED'
     OR (v_review->>'version')::integer <> 9
@@ -429,6 +439,24 @@ BEGIN
     OR v_review->>'workflowStatus' <> 'WAITING_MATERIAL'
   THEN
     RAISE EXCEPTION 'OPERATOR_REVIEW_VERSION_COMPAT_FAILED';
+  END IF;
+  IF (
+    SELECT count(*)
+    FROM public.wos_status_history
+    WHERE entity_id = v_order_id
+      AND reason_code = 'P2_OPERATOR_REVIEW_CORRECTION'
+      AND note IS NULL
+  ) <> 1 THEN
+    RAISE EXCEPTION 'OPTIONAL_CORRECTION_REVIEW_NOTE_NOT_NULL';
+  END IF;
+  v_review := public.wos_operator_review_correction(
+    v_order_id,
+    8,
+    '55000000-0000-4000-8000-000000000002',
+    NULL
+  );
+  IF v_review->>'status' <> 'REPLAYED' THEN
+    RAISE EXCEPTION 'OPTIONAL_CORRECTION_REVIEW_REPLAY_FAILED';
   END IF;
   v_digest_after := public.wos_v1_m2_spec_digest(v_order_id);
   IF v_digest_after IS DISTINCT FROM v_digest_before THEN

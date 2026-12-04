@@ -4,6 +4,12 @@ import {
   WOS_QA_SUPABASE_REF,
   type WosSupabaseRuntime,
 } from './production-runtime-contract';
+import {
+  countWosOperatorNote,
+  normalizeWosOperatorNote,
+  WOS_OPERATOR_NOTE_MAX,
+  WOS_OPERATOR_NOTE_MIN,
+} from './operator-note';
 
 export const WOS_V1_PRODUCTION_M2_QA_UAT_AUTHORIZATION_ID =
   'WOS-V1-PRODUCTION-M2-QA-UAT-017' as const;
@@ -41,13 +47,22 @@ export const WOS_V1_APP_OPERATOR_ROLES = ['admin', 'manager', 'operator'] as con
 const uuid = z.string().uuid();
 const version = z.number().int().positive().max(2147483646);
 const versionLabel = z.string().regex(/^V[1-9][0-9]{0,20}$/);
-const note = z.string().trim()
-  .refine(value => Array.from(value).length >= 10, {
+const requiredNote = z.string()
+  .transform(value => normalizeWosOperatorNote(value) ?? '')
+  .refine(value => countWosOperatorNote(value) >= WOS_OPERATOR_NOTE_MIN, {
     message: 'NOTE_TOO_SHORT',
   })
-  .refine(value => Array.from(value).length <= 500, {
+  .refine(value => countWosOperatorNote(value) <= WOS_OPERATOR_NOTE_MAX, {
     message: 'NOTE_TOO_LONG',
   });
+const optionalNote = z.string()
+  .transform(value => normalizeWosOperatorNote(value) ?? undefined)
+  .refine(
+    value => value === undefined
+      || countWosOperatorNote(value) <= WOS_OPERATOR_NOTE_MAX,
+    { message: 'NOTE_TOO_LONG' },
+  )
+  .optional();
 const imageCategory = z.enum(WOS_V1_IMAGE_CATEGORIES);
 const arrivalStatus = z.enum(['EXPECTED', 'ARRIVED']);
 const filmUnit = z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']);
@@ -273,14 +288,14 @@ const operation = z.discriminatedUnion('operation', [
     expectedVersion: version,
     requestId: uuid,
     action: z.enum(['ACCEPT', 'REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']),
-    reason: note,
+    reason: optionalNote,
   }).strict(),
   z.object({
     operation: z.literal('SAVE_CORRECTION'),
     orderId: uuid,
     expectedVersion: version,
     requestId: uuid,
-    reason: note,
+    reason: requiredNote,
     patch: correctionPatch,
     imageChanged: z.boolean().optional(),
   }).strict(),
@@ -289,16 +304,26 @@ const operation = z.discriminatedUnion('operation', [
     orderId: uuid,
     expectedVersion: version,
     requestId: uuid,
-    reason: note,
+    reason: requiredNote,
   }).strict(),
   z.object({
     operation: z.literal('REVIEW_CORRECTION'),
     orderId: uuid,
     expectedVersion: version,
     requestId: uuid,
-    note,
+    note: optionalNote,
   }).strict(),
 ]).superRefine((value, ctx) => {
+  if (value.operation === 'OPERATOR_ACTION'
+    && value.action === 'RETURN_FOR_INFORMATION'
+    && (!value.reason
+      || countWosOperatorNote(value.reason) < WOS_OPERATOR_NOTE_MIN)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['reason'],
+      message: 'NOTE_TOO_SHORT',
+    });
+  }
   if (value.operation === 'SAVE_CORRECTION'
     && Object.keys(value.patch).length === 0
     && value.imageChanged !== true) {
@@ -578,7 +603,7 @@ export function wosV1RpcInvocation(request: WosV1AppRequest): {
           p_expected_version: request.expectedVersion,
           p_request_id: request.requestId,
           p_action: request.action,
-          p_reason: request.reason,
+          p_reason: request.reason ?? null,
         },
       };
     case 'SAVE_CORRECTION':
@@ -610,7 +635,7 @@ export function wosV1RpcInvocation(request: WosV1AppRequest): {
           p_order_id: request.orderId,
           p_expected_version: request.expectedVersion,
           p_request_id: request.requestId,
-          p_note: request.note,
+          p_note: request.note ?? null,
         },
       };
   }

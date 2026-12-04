@@ -294,7 +294,7 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000001',
     'ACCEPT',
-    'Synthetic operator accepts the current submitted order.'
+    NULL
   );
   IF v_accept->>'status' <> 'APPLIED'
     OR (v_accept->>'version')::integer <> 3
@@ -309,7 +309,7 @@ BEGIN
     3,
     '82000000-0000-4000-8000-000000000002',
     'REVIEW_DOCUMENTS',
-    'Synthetic operator confirms current documents and enters material review.'
+    NULL
   );
   IF v_review->>'status' <> 'APPLIED'
     OR (v_review->>'version')::integer <> 4
@@ -325,7 +325,7 @@ BEGIN
     3,
     '82000000-0000-4000-8000-000000000002',
     'REVIEW_DOCUMENTS',
-    'Synthetic operator confirms current documents and enters material review.'
+    NULL
   );
   IF v_replay->>'status' <> 'REPLAYED'
     OR (v_replay->>'version')::integer <> 4
@@ -378,8 +378,18 @@ BEGIN
       AND reason_code = 'P2_OPERATOR_REVIEW_DOCUMENTS'
       AND previous_status = 'WORKSHOP_REVIEW'
       AND next_status = 'WAITING_MATERIAL'
+      AND note IS NULL
   ) <> 1 THEN
     RAISE EXCEPTION 'DOCUMENT_REVIEW_AUDIT_RECEIPT_INVALID';
+  END IF;
+  IF (
+    SELECT count(*)
+    FROM public.wos_status_history
+    WHERE entity_id = v_order_id
+      AND reason_code = 'P2_OPERATOR_ACCEPT'
+      AND note IS NULL
+  ) <> 1 THEN
+    RAISE EXCEPTION 'OPTIONAL_ACCEPT_NOTE_NOT_NULL';
   END IF;
 END;
 $normal$;
@@ -388,13 +398,14 @@ DO $negative$
 DECLARE
   v_blocker_order uuid := '81000000-0000-4000-8000-000000000002';
   v_missing_images_order uuid := '81000000-0000-4000-8000-000000000003';
+  v_return jsonb;
 BEGIN
   PERFORM public.wos_operator_order_action(
     v_blocker_order,
     2,
     '82000000-0000-4000-8000-000000000011',
     'ACCEPT',
-    'Synthetic operator accepts the blocked order for negative validation.'
+    '收'
   );
   BEGIN
     PERFORM public.wos_operator_order_action(
@@ -420,7 +431,7 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000021',
     'ACCEPT',
-    'Synthetic operator accepts the three-image order for negative validation.'
+    repeat('验', 500)
   );
   BEGIN
     PERFORM public.wos_operator_order_action(
@@ -440,6 +451,60 @@ BEGIN
   ) <> 'WORKSHOP_REVIEW:3' THEN
     RAISE EXCEPTION 'INCOMPLETE_IMAGE_ORDER_CHANGED_STATE';
   END IF;
+
+  IF (
+    SELECT note
+    FROM public.wos_status_history
+    WHERE entity_id = v_blocker_order
+      AND reason_code = 'P2_OPERATOR_ACCEPT'
+  ) <> '收' OR (
+    SELECT length(note)
+    FROM public.wos_status_history
+    WHERE entity_id = v_missing_images_order
+      AND reason_code = 'P2_OPERATOR_ACCEPT'
+  ) <> 500 THEN
+    RAISE EXCEPTION 'OPTIONAL_NOTE_LENGTH_AUDIT_FAILED';
+  END IF;
+
+  v_return := public.wos_operator_order_action(
+    v_blocker_order,
+    3,
+    '82000000-0000-4000-8000-000000000052',
+    'RETURN_FOR_INFORMATION',
+    repeat('需', 500)
+  );
+  IF v_return->>'workflowStatus' <> 'NEEDS_INFORMATION'
+    OR (
+      SELECT length(description)
+      FROM public.wos_blockers
+      WHERE entity_id = v_blocker_order
+        AND blocker_code = 'P2_DOCUMENTS_INCOMPLETE'
+      ORDER BY opened_at DESC
+      LIMIT 1
+    ) <> 500
+  THEN
+    RAISE EXCEPTION 'RETURN_MAXIMUM_REASON_FAILED';
+  END IF;
+
+  v_return := public.wos_operator_order_action(
+    v_missing_images_order,
+    3,
+    '82000000-0000-4000-8000-000000000053',
+    'RETURN_FOR_INFORMATION',
+    repeat('补', 10)
+  );
+  IF v_return->>'workflowStatus' <> 'NEEDS_INFORMATION'
+    OR (
+      SELECT length(description)
+      FROM public.wos_blockers
+      WHERE entity_id = v_missing_images_order
+        AND blocker_code = 'P2_DOCUMENTS_INCOMPLETE'
+      ORDER BY opened_at DESC
+      LIMIT 1
+    ) <> 10
+  THEN
+    RAISE EXCEPTION 'RETURN_MINIMUM_REASON_FAILED';
+  END IF;
 END;
 $negative$;
 
@@ -454,11 +519,71 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000031',
     'ACCEPT',
-    'Synthetic operator accepts before exercising the preserved return path.'
+    NULL
   );
   IF v_accept->>'workflowStatus' <> 'WORKSHOP_REVIEW' THEN
     RAISE EXCEPTION 'RETURN_FLOW_ACCEPT_FAILED';
   END IF;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000039',
+      'RETURN_FOR_INFORMATION',
+      NULL
+    );
+    RAISE EXCEPTION 'RETURN_WITHOUT_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000040',
+      'RETURN_FOR_INFORMATION',
+      E'\n\n\n\n\n\n\n\n\n\n'
+    );
+    RAISE EXCEPTION 'RETURN_WITH_WHITESPACE_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000049',
+      'RETURN_FOR_INFORMATION',
+      repeat(chr(160) || chr(8195) || chr(133), 4)
+    );
+    RAISE EXCEPTION 'RETURN_WITH_UNICODE_WHITESPACE_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000050',
+      'RETURN_FOR_INFORMATION',
+      '资料不足'
+    );
+    RAISE EXCEPTION 'RETURN_WITH_SHORT_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000051',
+      'RETURN_FOR_INFORMATION',
+      repeat('需', 501)
+    );
+    RAISE EXCEPTION 'RETURN_WITH_LONG_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
 
   v_return := public.wos_operator_order_action(
     v_order_id,
@@ -477,9 +602,24 @@ BEGIN
         AND blocker_code = 'P2_DOCUMENTS_INCOMPLETE'
         AND blocker_category = 'DOCUMENT'
         AND status = 'OPEN'
+        AND description LIKE 'Synthetic print position%'
     )
   THEN
     RAISE EXCEPTION 'RETURN_FLOW_REGRESSION';
+  END IF;
+  IF (
+    SELECT note
+    FROM public.wos_status_history
+    WHERE entity_id = v_order_id
+      AND reason_code = 'P2_OPERATOR_ACCEPT'
+  ) IS NOT NULL OR (
+    SELECT count(*)
+    FROM public.wos_status_history
+    WHERE entity_id = v_order_id
+      AND reason_code = 'P2_OPERATOR_RETURN_FOR_INFORMATION'
+      AND note LIKE 'Synthetic print position%'
+  ) <> 1 THEN
+    RAISE EXCEPTION 'RETURN_FLOW_AUDIT_NOTE_INVALID';
   END IF;
 END;
 $return_flow$;

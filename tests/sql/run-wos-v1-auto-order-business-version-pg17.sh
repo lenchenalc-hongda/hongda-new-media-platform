@@ -71,6 +71,9 @@ apply_file "$DATABASE" tests/sql/wos-v1-manufacturing-project-library-pg17-asser
 psql_db "$DATABASE" -q \
   -c "SET wos_v1.auto_order_version_migration_authorized = 'YES'" \
   -f /work/supabase/migrations/20261129193000_wos_v1_auto_order_business_version.sql
+psql_db "$DATABASE" -q \
+  -c "SET wos_v1.operator_optional_notes_authorized = 'YES'" \
+  -f /work/supabase/migrations/20261204170000_wos_operator_optional_notes.sql
 apply_file "$DATABASE" tests/sql/wos-v1-auto-order-business-version-pg17-assertions.sql
 
 REQUEST_A='56000000-0000-4000-8000-000000000001'
