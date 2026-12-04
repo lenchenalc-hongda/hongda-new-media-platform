@@ -66,9 +66,12 @@ psql_db -q -f /work/supabase/migrations/20261202200000_commercial_supplier_versi
 psql_db -q -f /work/supabase/migrations/20261203110000_commercial_supplier_order_lock_permissions.sql
 psql_db -q -f /work/supabase/migrations/20261203120000_commercial_supplier_order_multi_locks.sql
 psql_db -q -f /work/supabase/migrations/20261203140000_commercial_document_unified_v2.sql
+psql_db -q -f /work/supabase/migrations/20261204100000_commercial_statement_amount_validation.sql
 psql_db -q -f /work/tests/sql/commercial-document-unified-v2-pg17-assertions.sql
+psql_db -q -f /work/tests/sql/commercial-statement-amount-validation-pg17.sql
 
 echo 'COMMERCIAL_DOCUMENT_UNIFIED_V2_PG17=PASS'
 echo 'MACHINE_CONTRACT_LIFECYCLE=PASS'
 echo 'SUPPLIER_ORDER_LIFECYCLE=PASS'
 echo 'STATEMENT_LIFECYCLE=PASS'
+echo 'STATEMENT_AMOUNT_VALIDATION=PASS'

@@ -14,6 +14,12 @@ import {
 
 type Entry = StatementEntry;
 type Statement = StatementSnapshot;
+type StatementVersion = {
+  id: string;
+  version: number;
+  snapshot: StatementSnapshot;
+  issued_at: string;
+};
 interface CustomerOption { id: string; name: string; }
 let entrySequence = 0;
 const freshEntry = (): Entry => ({ id: 'line-' + Date.now() + '-' + ++entrySequence, date: '', reference: '', description: '', quantity: '', unit: '件', price: '', receipt: '', remark: '' });
@@ -51,6 +57,7 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
   const [cloudStatus, setCloudStatus] = useState('');
   const [statementId, setStatementId] = useState('');
   const [statementVersion, setStatementVersion] = useState(0);
+  const [statementVersions, setStatementVersions] = useState<StatementVersion[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const saveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
@@ -183,6 +190,7 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
     const params = new URLSearchParams(window.location.search);
     const loadId = params.get('draftId') || '';
     const confirmedId = params.get('statementId') || '';
+    const detailOnly = params.get('readonly') === '1';
     if (loadId) {
       void (async () => {
         setBusy(true);
@@ -205,10 +213,12 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
             : '';
           setStatementId(sourceId);
           setStatementVersion(sourceId ? Number(json.source_statement_version ?? 0) : 0);
-          setReadOnly(json.canEdit !== true);
+          setReadOnly(json.canEdit !== true || detailOnly);
           setCloudStatus(
-            (sourceId ? '已打开退回草稿 · 原单 V' + Number(json.source_statement_version ?? 0) + ' · 修订 V' : '已打开云端草稿 V')
-            + Number(json.revision ?? 0),
+            detailOnly
+              ? '只读查看对账单草稿详情 V' + Number(json.revision ?? 0) + ' · 不会自动保存'
+              : (sourceId ? '已打开退回草稿 · 原单 V' + Number(json.source_statement_version ?? 0) + ' · 修订 V' : '已打开云端草稿 V')
+                + Number(json.revision ?? 0),
           );
         } catch (caught) {
           setError(caught instanceof Error ? caught.message : '对账单草稿读取失败');
@@ -235,6 +245,14 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
           setDraft(json.selected.snapshot);
           setStatementId(json.statement.id);
           setStatementVersion(Number(json.selected.version ?? 0));
+          setStatementVersions(Array.isArray(json.versions)
+            ? json.versions.map((row: StatementVersion) => ({
+                id: String(row.id),
+                version: Number(row.version),
+                snapshot: row.snapshot,
+                issued_at: String(row.issued_at ?? ''),
+              }))
+            : []);
           setDraftId('');
           setDraftRevision(0);
           setLastSavedSnapshot(JSON.stringify(json.selected.snapshot));
@@ -248,6 +266,43 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
       })();
     }
   }, []);
+
+  const openStatementVersion = async (version: number) => {
+    if (!statementId || !Number.isSafeInteger(version) || version < 1) return;
+    setBusy(true);
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/statements/' + encodeURIComponent(statementId)
+        + '?version=' + encodeURIComponent(String(version)),
+        { cache: 'no-store' },
+      );
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !isStatementSnapshot(json.selected?.snapshot)) {
+        throw new Error(json?.message || '历史对账单版本读取失败');
+      }
+      setDraft(json.selected.snapshot);
+      setStatementVersion(Number(json.selected.version));
+      setStatementVersions(Array.isArray(json.versions)
+        ? json.versions.map((row: StatementVersion) => ({
+            id: String(row.id),
+            version: Number(row.version),
+            snapshot: row.snapshot,
+            issued_at: String(row.issued_at ?? ''),
+          }))
+        : []);
+      setDraftId('');
+      setDraftRevision(0);
+      setLastSavedSnapshot('');
+      setReadOnly(true);
+      setError('');
+      setCloudStatus('只读查看已开具对账单 V' + Number(json.selected.version)
+        + ' · 可重新打印，不会生成新版本');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '历史对账单版本读取失败');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const print = async () => {
     const issue = validate();
@@ -289,6 +344,12 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
         const result = json.result as Record<string, unknown>;
         setStatementId(String(result.statementId ?? ''));
         setStatementVersion(Number(result.version ?? 1));
+        setStatementVersions(previous => [{
+          id: String(result.versionId ?? ''),
+          version: Number(result.version ?? 1),
+          snapshot: draft,
+          issued_at: new Date().toISOString(),
+        }, ...previous.filter(row => row.version !== Number(result.version ?? 1))]);
         setDraftId('');
         setDraftRevision(0);
         setLastSavedSnapshot(JSON.stringify(draft));
@@ -378,6 +439,38 @@ export default function MonthlyStatementWorkbench({ userName }: { userName: stri
     </p>
     {cloudStatus && <p className="statement-toolbar rounded border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900"
       role="status">{cloudStatus}</p>}
+    {statementId && statementVersions.length > 0 && (
+      <section aria-label="已开具对账单历史版本"
+        className="statement-toolbar rounded-lg border border-blue-200 bg-blue-50 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-xs text-blue-950">已开具历史版本</strong>
+          <span className="text-[11px] text-blue-800">切换只读快照；重新打印不会生成新版本</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {statementVersions.map(version => {
+            const total = statementClosingCents(version.snapshot);
+            return (
+              <button key={version.id || version.version} type="button"
+                className={version.version === statementVersion
+                  ? 'btn-primary btn-sm'
+                  : 'btn-secondary btn-sm'}
+                disabled={busy}
+                onClick={() => void openStatementVersion(version.version)}>
+                V{version.version}
+                {total !== null && <span className="ml-2 font-normal">¥{money(total)}</span>}
+                {version.issued_at && (
+                  <span className="ml-2 font-normal opacity-75">
+                    {new Date(version.issued_at).toLocaleString('zh-CN', {
+                      timeZone: 'Asia/Shanghai',
+                    })}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    )}
     {error && <div className="statement-toolbar bg-red-50 text-red-700 p-3 rounded text-sm" role="alert">{error}</div>}
     <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-start">
       <fieldset disabled={readOnly} className="statement-toolbar space-y-4 bg-white border rounded-lg p-4">

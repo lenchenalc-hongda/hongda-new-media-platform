@@ -237,7 +237,7 @@ export default function DeliveryNoteWorkbench({
     const params = new URLSearchParams(window.location.search);
     const draftIdParam = params.get('draftId') || '';
     const noteIdParam = params.get('noteId') || '';
-    if (draftIdParam) void openDraft(draftIdParam);
+    if (draftIdParam) void openDraft(draftIdParam, params.get('readonly') === '1');
     else if (noteIdParam) void openNote(noteIdParam);
     // Deep links are resolved once for this mounted workbench.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -641,7 +641,7 @@ export default function DeliveryNoteWorkbench({
     }
   }
 
-  async function openDraft(id: string) {
+  async function openDraft(id: string, detailOnly = false) {
     setBusy(true);
     setMessage('正在读取草稿…');
     try {
@@ -664,7 +664,7 @@ export default function DeliveryNoteWorkbench({
       setSnapshot(draft);
       setDraftId(json.id);
       setDraftRevision(json.revision);
-      setCloudReadOnly(json.canEdit !== true);
+      setCloudReadOnly(json.canEdit !== true || detailOnly);
       setSourceNoteId(json.sourceNoteId || '');
       setSourceNoteVersion(Number(json.sourceNoteVersion ?? 0));
       setDraftRevisions(json.revisions ?? []);
@@ -674,7 +674,7 @@ export default function DeliveryNoteWorkbench({
       setNoteStatus('');
       setRevising(false);
       setLibraryOpen(false);
-      setMessage('草稿已载入');
+      setMessage(detailOnly ? '草稿详情已载入 · 只读查看，不会自动保存' : '草稿已载入');
     } finally {
       setBusy(false);
     }

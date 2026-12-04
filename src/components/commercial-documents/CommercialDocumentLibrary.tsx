@@ -57,6 +57,17 @@ function editHref(row: LibraryRow) {
   return otherHref(row, '/commercial-documents/statement');
 }
 
+function draftDetailHref(row: LibraryRow) {
+  const base = row.type === 'quotation'
+    ? '/commercial-documents'
+    : row.type === 'delivery'
+      ? '/commercial-documents/delivery-notes'
+      : row.type === 'supplier'
+        ? '/commercial-documents/production-orders'
+        : '/commercial-documents/statement';
+  return base + '?draftId=' + encodeURIComponent(row.recordId) + '&readonly=1';
+}
+
 function otherHref(row: LibraryRow, base: string) {
   return row.status === 'DRAFT'
     ? base + '?draftId=' + encodeURIComponent(row.recordId)
@@ -306,6 +317,11 @@ export default function CommercialDocumentLibrary({
                       <Link className="btn-secondary btn-sm" href={editHref(row)}>
                         {row.status === 'DRAFT' ? '修改' : '查看详情'}
                       </Link>
+                      {row.status === 'DRAFT' && (
+                        <Link className="btn-secondary btn-sm" href={draftDetailHref(row)}>
+                          查看详情
+                        </Link>
+                      )}
                       {row.status === 'DRAFT' && row.type !== 'delivery' && (
                         <button type="button" className="btn-secondary btn-sm"
                           disabled={busy}

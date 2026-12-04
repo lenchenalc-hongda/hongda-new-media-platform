@@ -74,6 +74,9 @@ export async function POST(request: NextRequest) {
     p_total_cents: total,
   });
   if (result.error) {
+    const amountInvalid = result.error.message.includes('STATEMENT_AMOUNT_INVALID')
+      || result.error.message.includes('STATEMENT_AMOUNT_OUT_OF_RANGE');
+    const amountMismatch = result.error.message.includes('STATEMENT_TOTAL_MISMATCH');
     const conflict = result.error.message.includes('VERSION_CONFLICT')
       || result.error.message.includes('REQUEST_MISMATCH');
     const forbidden = result.error.message.includes('FORBIDDEN')
@@ -83,13 +86,25 @@ export async function POST(request: NextRequest) {
       || result.error.message.includes('NUMBER_MISMATCH');
     return reply({
       ok: false,
-      code: forbidden ? 'NOT_AUTHORIZED' : conflict ? 'VERSION_CONFLICT' : 'ISSUE_FAILED',
-      message: forbidden
-        ? '当前账号无权开具这份对账单'
-        : conflict
-          ? '对账单已在别处更新，请重新核对'
-          : '正式开具失败，数据库事务已回滚',
-    }, forbidden ? 403 : conflict ? 409 : 503);
+      code: amountMismatch
+        ? 'AMOUNT_MISMATCH'
+        : amountInvalid
+          ? 'INVALID_AMOUNT'
+          : forbidden
+            ? 'NOT_AUTHORIZED'
+            : conflict
+              ? 'VERSION_CONFLICT'
+              : 'ISSUE_FAILED',
+      message: amountMismatch
+        ? '对账单总金额与明细计算结果不一致，请重新核对；当前编辑内容已保留'
+        : amountInvalid
+          ? '对账单金额或数量格式无效，请重新核对；当前编辑内容已保留'
+          : forbidden
+            ? '当前账号无权开具这份对账单'
+            : conflict
+              ? '对账单已在别处更新，请重新核对'
+              : '正式开具失败，数据库事务已回滚',
+    }, amountMismatch || amountInvalid ? 422 : forbidden ? 403 : conflict ? 409 : 503);
   }
   const issued = result.data as Record<string, unknown>;
   return reply({ ok: true, result: issued }, 201);

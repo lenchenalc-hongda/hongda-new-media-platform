@@ -10,6 +10,10 @@ const migration = readFileSync(new URL(
   '../../supabase/migrations/20261203140000_commercial_document_unified_v2.sql',
   import.meta.url,
 ), 'utf8');
+const amountMigration = readFileSync(new URL(
+  '../../supabase/migrations/20261204100000_commercial_statement_amount_validation.sql',
+  import.meta.url,
+), 'utf8');
 const library = readFileSync(new URL(
   '../../src/components/commercial-documents/CommercialDocumentLibrary.tsx',
   import.meta.url,
@@ -28,6 +32,10 @@ const supplier = readFileSync(new URL(
 ), 'utf8');
 const statement = readFileSync(new URL(
   '../../src/components/commercial-documents/MonthlyStatementWorkbench.tsx',
+  import.meta.url,
+), 'utf8');
+const statementApi = readFileSync(new URL(
+  '../../src/app/api/commercial-documents/statements/route.ts',
   import.meta.url,
 ), 'utf8');
 const preview = readFileSync(new URL(
@@ -58,6 +66,11 @@ const sample = {
 assert(isStatementSnapshot(sample));
 assert.deepEqual(validateStatementForIssue(sample), []);
 assert.equal(statementClosingCents(sample), 1600);
+assert.equal(statementClosingCents({ ...sample, opening: '-100', entries: [{
+  ...sample.entries[0],
+  receipt: '0',
+}] }), -7900, 'Negative closing balances must remain valid');
+assert.deepEqual(validateStatementForIssue({ ...sample, opening: '-100' }), []);
 
 assert(library.includes('LibraryType'));
 assert(migration.includes('commercial_quotation_drafts'));
@@ -66,6 +79,10 @@ assert(migration.includes('commercial_statement_drafts'));
 assert(library.includes('退回草稿箱'));
 assert(library.includes('删除'));
 assert(library.includes('草稿箱') && library.includes('已开具'));
+assert(library.includes('draftDetailHref') && library.includes("readonly=1"),
+  'Every unified draft row must expose a distinct read-only detail link');
+assert(library.indexOf("'查看详情'") > 0 && library.includes('修改'),
+  'Draft rows must keep separate modify and detail actions');
 
 assert(quote.includes('自动保存到云端草稿'));
 assert(quote.includes('confirmQuote(false)'));
@@ -111,9 +128,31 @@ assert(quote.includes('draftSaveRequest')
   && quote.includes('requestId'),
   'Quote autosave must reuse an idempotency request key');
 assert(quote.includes('setReadOnlyConfirmed(true);'));
+assert(quote.includes('已开具历史版本') && quote.includes('openConfirmedVersion')
+  && quote.includes('confirmedVersions'),
+  'Quotation detail must expose all issued versions');
+assert(delivery.includes("params.get('readonly') === '1'")
+  && delivery.includes('detailOnly'),
+  'Delivery draft details must be read-only');
+assert(supplier.includes("params.get('readonly') === '1'")
+  && supplier.includes('detailOnly'),
+  'Supplier-order draft details must be read-only');
 assert(statement.includes('source_statement_id')
   && statement.includes('setReadOnly(true);'));
+assert(statement.includes('已开具对账单历史版本')
+  && statement.includes('openStatementVersion'),
+  'Statement detail must expose all issued versions');
 assert(!supplier.includes('一键保存并打印 / PDF'),
   'Supplier order primary print action must not be duplicated in the form footer');
+assert(amountMigration.includes('commercial_statement_computed_total')
+  && amountMigration.includes('STATEMENT_TOTAL_MISMATCH')
+  && amountMigration.includes('commercial_statement_version_amount_guard'),
+  'Statement RPC and version inserts must validate the server-computed total');
+assert(!amountMigration.includes('p_total_cents < 0'),
+  'Valid negative closing balances must not be rejected by the database');
+assert(statementApi.includes("code: amountMismatch")
+  && statementApi.includes("'AMOUNT_MISMATCH'")
+  && statementApi.includes('当前编辑内容已保留'),
+  'Statement amount mismatches must return a clear non-destructive error');
 
 console.log('commercial-document-unified-v2.test.ts: PASS');

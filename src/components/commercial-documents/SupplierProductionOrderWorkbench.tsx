@@ -560,7 +560,7 @@ export default function SupplierProductionOrderWorkbench({
     const params = new URLSearchParams(window.location.search);
     const draftIdParam = params.get('draftId') || '';
     const confirmedIdParam = params.get('confirmedId') || '';
-    if (draftIdParam) void openDraft(draftIdParam);
+    if (draftIdParam) void openDraft(draftIdParam, params.get('readonly') === '1');
     else if (confirmedIdParam) void openConfirmed(confirmedIdParam);
     // Deep links are resolved once for this mounted workbench.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -862,7 +862,7 @@ export default function SupplierProductionOrderWorkbench({
     }
   }
 
-  async function openDraft(id: string) {
+  async function openDraft(id: string, detailOnly = false) {
     setBusy(true);
     try {
       const response = await fetch(
@@ -888,6 +888,7 @@ export default function SupplierProductionOrderWorkbench({
       setDisplayedVersion(0);
       setVersionHistory([]);
       setReadOnly(Boolean(json.readOnly)
+        || detailOnly
         || userRole === 'operator'
           && supplierOrderHasSystemLockData(draft.order, draft.systemLocks));
       setOwnerReadOnly(Boolean(json.readOnly));
@@ -906,7 +907,7 @@ export default function SupplierProductionOrderWorkbench({
         }
       }
       setLibraryOpen(false);
-      setMessage('草稿已打开');
+      setMessage(detailOnly ? '草稿详情已打开 · 只读查看，不会自动保存' : '草稿已打开');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '草稿读取失败');
     } finally {
