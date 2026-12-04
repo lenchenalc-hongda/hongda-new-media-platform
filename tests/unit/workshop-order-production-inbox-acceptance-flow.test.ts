@@ -11,6 +11,7 @@ import {
   wosOperatorActionErrorMessage,
   wosOperatorActionOption,
 } from '../../src/lib/workshop-orders/operator-order-actions';
+import { parseWosV1AppRequest } from '../../src/lib/workshop-orders/production-app-contract';
 
 const order = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -104,6 +105,18 @@ assert.deepEqual(validateWosOperatorActionNote('😀😀😀😀😀'), {
   message: '已输入 5 字，还需至少 5 字。',
 });
 assert.equal(validateWosOperatorActionNote('😀'.repeat(500)).valid, true);
+const emojiRequest = (note: string) => parseWosV1AppRequest({
+  operation: 'OPERATOR_ACTION',
+  orderId: '11111111-1111-4111-8111-111111111111',
+  expectedVersion: 2,
+  requestId: '55555555-5555-4555-8555-555555555555',
+  action: 'ACCEPT',
+  reason: note,
+});
+assert.equal(emojiRequest('😀'.repeat(5)), null);
+assert(emojiRequest('😀'.repeat(10)));
+assert(emojiRequest('😀'.repeat(300)));
+assert.equal(emojiRequest('😀'.repeat(501)), null);
 assert.equal(
   validateWosOperatorActionNote('已核对订单资料并确认接单').valid,
   true,

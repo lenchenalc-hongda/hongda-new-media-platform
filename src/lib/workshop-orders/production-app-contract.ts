@@ -41,7 +41,13 @@ export const WOS_V1_APP_OPERATOR_ROLES = ['admin', 'manager', 'operator'] as con
 const uuid = z.string().uuid();
 const version = z.number().int().positive().max(2147483646);
 const versionLabel = z.string().regex(/^V[1-9][0-9]{0,20}$/);
-const note = z.string().trim().min(10).max(500);
+const note = z.string().trim()
+  .refine(value => Array.from(value).length >= 10, {
+    message: 'NOTE_TOO_SHORT',
+  })
+  .refine(value => Array.from(value).length <= 500, {
+    message: 'NOTE_TOO_LONG',
+  });
 const imageCategory = z.enum(WOS_V1_IMAGE_CATEGORIES);
 const arrivalStatus = z.enum(['EXPECTED', 'ARRIVED']);
 const filmUnit = z.enum(['METER', 'SQUARE_METER', 'SHEET', 'ROLL']);
