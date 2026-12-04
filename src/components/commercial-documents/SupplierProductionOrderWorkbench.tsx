@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import {
   buildSupplierOrderPrintableSnapshot,
@@ -555,6 +556,16 @@ export default function SupplierProductionOrderWorkbench({
     return () => { cancelled = true; };
   }, [lines, attachments]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const draftIdParam = params.get('draftId') || '';
+    const confirmedIdParam = params.get('confirmedId') || '';
+    if (draftIdParam) void openDraft(draftIdParam, params.get('readonly') === '1');
+    else if (confirmedIdParam) void openConfirmed(confirmedIdParam);
+    // Deep links are resolved once for this mounted workbench.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function loadLibrary() {
     const [draftResponse, confirmedResponse] = await Promise.all([
       fetch('/api/commercial-documents/production-orders/drafts', { cache: 'no-store' }),
@@ -722,6 +733,21 @@ export default function SupplierProductionOrderWorkbench({
     }
   }
 
+  useEffect(() => {
+    const meaningful = Boolean(
+      order.supplier.trim()
+      || lines.some(line => line.name.trim() || line.price.trim()),
+    );
+    if (readOnly || !meaningful || busy
+      || JSON.stringify(snapshot) === lastSavedSnapshot) return;
+    const timer = window.setTimeout(() => {
+      void saveDraft();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // saveDraft follows the current immutable supplier-order snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, readOnly, lastSavedSnapshot, busy]);
+
   async function issueDocument({
     openLibraryAfter = false,
   }: { openLibraryAfter?: boolean } = {}): Promise<SupplierOrderPayload | null> {
@@ -782,7 +808,7 @@ export default function SupplierProductionOrderWorkbench({
       setDraftId('');
       setDraftRevision(0);
       setRevising(false);
-      setReadOnly(false);
+      setReadOnly(true);
       setVersionHistory(previous => [
         {
           version,
@@ -814,7 +840,7 @@ export default function SupplierProductionOrderWorkbench({
     setActivePane('preview');
     try {
       const alreadyIssued = Boolean(
-        confirmedId && confirmedVersion > 0 && !revising && !unsaved,
+        confirmedId && confirmedVersion > 0 && !draftId && !revising && !unsaved,
       );
       if (!alreadyIssued) {
         const confirmed = await issueDocument();
@@ -836,7 +862,7 @@ export default function SupplierProductionOrderWorkbench({
     }
   }
 
-  async function openDraft(id: string) {
+  async function openDraft(id: string, detailOnly = false) {
     setBusy(true);
     try {
       const response = await fetch(
@@ -853,12 +879,16 @@ export default function SupplierProductionOrderWorkbench({
       setDraftId(json.id);
       setDraftRevision(json.revision);
       setLastSavedSnapshot(JSON.stringify(draft));
-      setConfirmedId('');
-      setConfirmedVersion(0);
-      setConfirmedNo('');
+      const sourcedOrderId = typeof draft.sourceOrderId === 'string'
+        && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(draft.sourceOrderId)
+        ? draft.sourceOrderId : '';
+      setConfirmedId(sourcedOrderId);
+      setConfirmedVersion(sourcedOrderId ? Number(draft.sourceOrderVersion ?? 0) : 0);
+      setConfirmedNo(sourcedOrderId ? String(draft.sourceOrderNo ?? '') : '');
       setDisplayedVersion(0);
       setVersionHistory([]);
       setReadOnly(Boolean(json.readOnly)
+        || detailOnly
         || userRole === 'operator'
           && supplierOrderHasSystemLockData(draft.order, draft.systemLocks));
       setOwnerReadOnly(Boolean(json.readOnly));
@@ -877,7 +907,7 @@ export default function SupplierProductionOrderWorkbench({
         }
       }
       setLibraryOpen(false);
-      setMessage('草稿已打开');
+      setMessage(detailOnly ? '草稿详情已打开 · 只读查看，不会自动保存' : '草稿已打开');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '草稿读取失败');
     } finally {
@@ -1095,23 +1125,28 @@ export default function SupplierProductionOrderWorkbench({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={newOrder}>新建</button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => { void openLibrary(); }}>
+          <Link className="btn-secondary btn-sm"
+            href="/commercial-documents/library?type=supplier">
             草稿箱 / 已开具
+          </Link>
+          <button type="button" className="btn-primary btn-sm" disabled={busy}
+            onClick={() => { void printDocument(); }}>
+            {busy ? '归档中…' : '打印 / 保存为 PDF'}
           </button>
-          {canManageProducts && (
-            <a className="btn-secondary btn-sm" href="/commercial-documents/suppliers">供应商管理</a>
-          )}
-          <button type="button" className="btn-secondary btn-sm" disabled={busy}
-            onClick={() => { void printDocument(); }}>打印 / PDF</button>
-          {confirmedId && !revising && (
-            <button type="button" className="btn-secondary btn-sm"
-              onClick={() => {
-                setRevising(true);
-                setReadOnly(false);
-                setMessage('已进入修订模式，保存后生成下一个不可变版本');
-              }}>创建修订版本</button>
-          )}
+          <details className="relative">
+            <summary className="btn-secondary btn-sm cursor-pointer">更多</summary>
+            <div className="absolute right-0 z-30 mt-1 flex min-w-44 flex-col gap-1 rounded border bg-white p-2 shadow">
+              <button type="button" className="btn-secondary btn-sm" onClick={newOrder}>新建</button>
+              <button type="button" className="btn-secondary btn-sm"
+                disabled={readOnly || busy}
+                onClick={() => { void saveDraft(); }}>
+                立即保存草稿
+              </button>
+              {canManageProducts && (
+                <a className="btn-secondary btn-sm" href="/commercial-documents/suppliers">供应商管理</a>
+              )}
+            </div>
+          </details>
         </div>
       </header>
 
@@ -1462,18 +1497,6 @@ export default function SupplierProductionOrderWorkbench({
             </Card>
           )}
 
-          {!readOnly && (
-            <div className="sticky bottom-3 z-20 flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
-              <button type="button" className="btn-secondary" disabled={busy}
-                onClick={() => { void saveDraft(); }}>保存云端草稿</button>
-              <button type="button" className="btn-primary" disabled={busy}
-                onClick={() => { void issueDocument(); }}>
-                {confirmedId ? '开具新版本 V' + (confirmedVersion + 1) : '正式开具布产单'}
-              </button>
-              <button type="button" className="btn-secondary" disabled={busy}
-                onClick={() => { void printDocument(); }}>一键保存并打印 / PDF</button>
-            </div>
-          )}
         </fieldset>
 
         <aside className={'min-w-0 ' + (activePane === 'preview' ? '' : 'hidden lg:block')}>
@@ -1606,7 +1629,7 @@ export default function SupplierProductionOrderWorkbench({
           }
           #supplier-print thead { display: table-header-group; }
           #supplier-print tr, #supplier-print footer { break-inside: avoid; page-break-inside: avoid; }
-          @page { size: A4; margin: 12mm; }
+          @page { size: A4; margin: 12mm 10mm; }
         }
       ` }} />
     </section>

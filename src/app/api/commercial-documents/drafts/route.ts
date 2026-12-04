@@ -30,17 +30,71 @@ export async function POST(request: NextRequest) {
   if (!ctx) return response({ ok: false, message: '无权创建报价草稿' }, 403);
   let payload: unknown;
   try { payload = await request.json(); } catch { return response({ ok: false, message: '请求格式无效' }, 400); }
-  const value = typeof payload === 'object' && payload !== null
-    ? (payload as Record<string, unknown>).draft : null;
+  const body = typeof payload === 'object' && payload !== null
+    ? payload as Record<string, unknown>
+    : {};
+  const value = body.draft ?? null;
+  const requestId = String(body.requestId ?? '');
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestId)) {
+    return response({ ok: false, message: '保存请求回执无效' }, 400);
+  }
   const draft = safeDraft(value, ctx.user.name);
   if (!draft) return response({ ok: false, message: '草稿内容格式无效或超过容量限制' }, 422);
   if (!hasAuthorizedQuotationImages(draft, ctx.profile.org_id, ctx.profile.id, ctx.user.role)) return response({ ok: false, message: '报价照片归属校验失败' }, 403);
+  const replay = await ctx.db.from('commercial_quotation_drafts')
+    .select('id,revision,updated_at,draft_json')
+    .eq('org_id', ctx.profile.org_id)
+    .eq('owner_profile_id', ctx.profile.id)
+    .eq('last_request_id', requestId)
+    .maybeSingle();
+  if (replay.error) return response({ ok: false, message: '保存回执读取失败' }, 503);
+  if (replay.data) {
+    if (JSON.stringify(replay.data.draft_json) !== JSON.stringify(draft)) {
+      return response({
+        ok: false,
+        code: 'REQUEST_MISMATCH',
+        message: '保存回执对应的草稿内容不一致',
+      }, 409);
+    }
+    return response({
+      ok: true,
+      id: replay.data.id,
+      revision: replay.data.revision,
+      updatedAt: replay.data.updated_at,
+      status: 'REPLAYED',
+    });
+  }
   const { data, error } = await ctx.db.from('commercial_quotation_drafts')
     .insert({
       org_id: ctx.profile.org_id, owner_profile_id: ctx.profile.id,
       updated_by_profile_id: ctx.profile.id, draft_json: draft,
-      ...draftMetadata(draft),
+      ...draftMetadata(draft), last_request_id: requestId,
     }).select('id,revision,updated_at').single();
-  if (error || !data) return response({ ok: false, message: '草稿保存失败，请保留当前编辑内容' }, 503);
+  if (error || !data) {
+    const raced = await ctx.db.from('commercial_quotation_drafts')
+      .select('id,revision,updated_at,draft_json')
+      .eq('org_id', ctx.profile.org_id)
+      .eq('owner_profile_id', ctx.profile.id)
+      .eq('last_request_id', requestId)
+      .maybeSingle();
+    if (raced.data
+      && JSON.stringify(raced.data.draft_json) === JSON.stringify(draft)) {
+      return response({
+        ok: true,
+        id: raced.data.id,
+        revision: raced.data.revision,
+        updatedAt: raced.data.updated_at,
+        status: 'REPLAYED',
+      });
+    }
+    if (raced.data) {
+      return response({
+        ok: false,
+        code: 'REQUEST_MISMATCH',
+        message: '保存回执对应的草稿内容不一致',
+      }, 409);
+    }
+    return response({ ok: false, message: '草稿保存失败，请保留当前编辑内容' }, 503);
+  }
   return response({ ok: true, id: data.id, revision: data.revision, updatedAt: data.updated_at }, 201);
 }

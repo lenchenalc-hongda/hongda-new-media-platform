@@ -12,7 +12,7 @@ function safeDisplay(value: string, fallback = '—'): string {
 }
 
 export const commercialPrintStyles = [
-  '@page { size: A4; margin: 13mm 12mm; }',
+  '@page { size: A4; margin: 12mm 10mm; }',
   '.commercial-print { font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif; }',
   '.commercial-print thead { display: table-header-group; }',
   '.commercial-print tr { break-inside: avoid; page-break-inside: avoid; }',
@@ -56,7 +56,7 @@ export const commercialPrintStyles = [
   '.commercial-print .document-product-note-body { min-width: 0; white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }',
   '@media screen and (max-width: 560px) { .commercial-print .document-product-note { display: block; } .commercial-print .document-product-note-label { display: block; margin-bottom: 2px; } .commercial-print .document-payment-qr-grid { grid-template-columns: minmax(0, 1fr); } }',
   '@media print {',
-  ' html, body { background: #fff !important; }',
+  ' html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }',
   ' body * { visibility: hidden !important; }',
   ' body aside, .commercial-editor, .commercial-top-bar, .commercial-warning,',
   ' .commercial-errors, .commercial-tabs, .commercial-preview-controls, .commercial-preview-help { display: none !important; }',
@@ -66,6 +66,8 @@ export const commercialPrintStyles = [
   '   max-height: none !important; overflow: visible !important; margin: 0 !important;',
   '   padding: 0 !important; border: 0 !important; box-shadow: none !important; }',
   ' .commercial-root > * { margin-top: 0 !important; }',
+  ' .commercial-root > :not(.commercial-workspace) { display: none !important; }',
+  ' .commercial-workspace > :not(.commercial-preview-shell) { display: none !important; }',
   ' .commercial-print tfoot { display: table-row-group; }',
   ' #commercial-print, #commercial-print * { visibility: visible !important; }',
   ' #commercial-print { position: static; display: block !important;',
@@ -97,7 +99,7 @@ export default function DocumentPreview({ draft, selectedMethod, imageUrls = {} 
 
   return (
     <article id="commercial-print" className={`commercial-print${imageHeader ? " compact-quotation" : ""} bg-white text-gray-900 w-full max-w-[810px] mx-auto border border-gray-200 shadow-sm p-7 sm:p-10`}>
-      <style>{commercialPrintStyles}</style>
+      <style dangerouslySetInnerHTML={{ __html: commercialPrintStyles }} />
       <header className="no-split">
         {imageHeader ? (
           <img

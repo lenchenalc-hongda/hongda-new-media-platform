@@ -25,6 +25,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsx tests/unit/commercial-document-header.test.tsx
       - run: pnpm exec tsx tests/unit/commercial-document-template.test.ts
+      - run: pnpm exec tsx tests/unit/commercial-document-unified-v2.test.ts
       - run: pnpm typecheck
       - run: |
           mkdir -p output/quotation-qa output/delivery-qa output/supplier-order-qa

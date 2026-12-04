@@ -36,10 +36,11 @@ assert(editor.includes('historicalPaymentSnapshot') && editor.includes('archived
   'Archived bank metadata and QR hashes must be respected');
 assert(editor.includes('sourceConfirmedQuoteId') && editor.includes('sourceConfirmedVersion'),
   'Modification drafts must retain their original confirmed quote link');
-assert(editor.includes('确认并保存报价') && editor.includes("params.get('confirmedId')"));
+assert(editor.includes('打印 / 保存为 PDF') && editor.includes("params.get('confirmedId')"));
+assert(editor.includes('confirmQuote(false)'), 'Printing must issue without a second confirmation dialog');
 assert(editor.includes('setConfirmedVersion') && editor.includes('crypto.randomUUID()'));
 assert(library.includes('已保存报价') && library.includes('编辑修改'));
-assert(menu.includes("label: '已保存报价'"));
+assert(menu.includes("label: '草稿 / 已开具'"));
 assert(fourDigitGuard.includes("v_price !~ '^[0-9]{1,11}([.][0-9]{1,4})?$'"),
   'Cloud confirmed quote guard must permit 4-digit unit prices');
 assert(fourDigitGuard.includes("v_qty !~ '^[0-9]{1,9}([.][0-9]{1,3})?$'"),

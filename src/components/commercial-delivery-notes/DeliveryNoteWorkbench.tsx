@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import DeliveryNotePreview from './DeliveryNotePreview';
 import {
@@ -168,6 +169,7 @@ export default function DeliveryNoteWorkbench({
   const [noteStatus, setNoteStatus] = useState('');
   const [revising, setRevising] = useState(false);
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState('');
+  const [cloudReadOnly, setCloudReadOnly] = useState(false);
   const [activePane, setActivePane] = useState<'edit' | 'preview'>('edit');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -229,6 +231,16 @@ export default function DeliveryNoteWorkbench({
 
   useEffect(() => {
     void loadLibraries();
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const draftIdParam = params.get('draftId') || '';
+    const noteIdParam = params.get('noteId') || '';
+    if (draftIdParam) void openDraft(draftIdParam, params.get('readonly') === '1');
+    else if (noteIdParam) void openNote(noteIdParam);
+    // Deep links are resolved once for this mounted workbench.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -326,6 +338,7 @@ export default function DeliveryNoteWorkbench({
   function newDocument() {
     setSnapshot(initialDeliveryNote(userName, createDeliveryDocumentNo()));
     setDraftId('');
+    setCloudReadOnly(false);
     setDraftRevision(0);
     setSourceNoteId('');
     setSourceNoteVersion(0);
@@ -451,11 +464,37 @@ export default function DeliveryNoteWorkbench({
     }
   }
 
+  useEffect(() => {
+    const meaningful = Boolean(
+      snapshot.customerName.trim()
+      || snapshot.shipToCompany.trim()
+      || snapshot.items.some(item =>
+        item.name.trim()
+        || item.specification.trim()
+        || item.quantity !== '1'),
+    );
+    if ((noteId && noteVersion > 0 && !revising)
+      || cloudReadOnly
+      || noteStatus === 'ISSUED' || noteStatus === 'RECEIPT_RECORDED'
+      || noteStatus === 'VOID' || !meaningful || busy
+      || JSON.stringify(snapshot) === lastSavedSnapshot) return;
+    const timer = window.setTimeout(() => {
+      void saveDraft();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // saveDraft follows the current immutable delivery snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, noteId, noteVersion, revising, noteStatus, lastSavedSnapshot, busy, cloudReadOnly]);
+
   async function issueDocument({
     openLibraryAfter = false,
   }: {
     openLibraryAfter?: boolean;
   } = {}): Promise<DeliveryIssueReceipt | null> {
+    if (cloudReadOnly) {
+      setMessage('只读草稿不能开具或修改');
+      return null;
+    }
     if (issueInFlight.current) return null;
     const validation = validateDeliveryNote(snapshot);
     if (validation.length > 0) {
@@ -538,6 +577,7 @@ export default function DeliveryNoteWorkbench({
       setRevising(false);
       setLastSavedSnapshot(JSON.stringify(issuedSnapshot));
       setDraftId('');
+      setCloudReadOnly(false);
       setDraftRevision(0);
       setSourceNoteId('');
       setSourceNoteVersion(0);
@@ -601,7 +641,7 @@ export default function DeliveryNoteWorkbench({
     }
   }
 
-  async function openDraft(id: string) {
+  async function openDraft(id: string, detailOnly = false) {
     setBusy(true);
     setMessage('正在读取草稿…');
     try {
@@ -624,6 +664,7 @@ export default function DeliveryNoteWorkbench({
       setSnapshot(draft);
       setDraftId(json.id);
       setDraftRevision(json.revision);
+      setCloudReadOnly(json.canEdit !== true || detailOnly);
       setSourceNoteId(json.sourceNoteId || '');
       setSourceNoteVersion(Number(json.sourceNoteVersion ?? 0));
       setDraftRevisions(json.revisions ?? []);
@@ -633,7 +674,7 @@ export default function DeliveryNoteWorkbench({
       setNoteStatus('');
       setRevising(false);
       setLibraryOpen(false);
-      setMessage('草稿已载入');
+      setMessage(detailOnly ? '草稿详情已载入 · 只读查看，不会自动保存' : '草稿已载入');
     } finally {
       setBusy(false);
     }
@@ -660,6 +701,7 @@ export default function DeliveryNoteWorkbench({
       setRevising(false);
       setVersions(json.versions ?? []);
       setDraftId('');
+      setCloudReadOnly(false);
       setDraftRevision(0);
       setSourceNoteId('');
       setSourceNoteVersion(0);
@@ -869,7 +911,7 @@ export default function DeliveryNoteWorkbench({
   }
 
   const amountTotal = deliveryTotalThousandths(snapshot);
-  const readOnly = Boolean(noteId && noteVersion > 0 && !revising);
+  const readOnly = Boolean(cloudReadOnly || (noteId && noteVersion > 0 && !revising));
   const libraryTerm = libraryQuery.trim().toLocaleLowerCase('zh-CN');
   const visibleDrafts = drafts.filter(row =>
     !libraryTerm
@@ -907,29 +949,33 @@ export default function DeliveryNoteWorkbench({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={newDocument}>
-            新建
-          </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setLibraryOpen(true)}>
+          <Link className="btn-secondary btn-sm" href="/commercial-documents/library?type=delivery">
             草稿箱 / 已开具
-          </button>
-          <button type="button" className="btn-secondary btn-sm"
-            onClick={() => setSnapshot(previous => ({
-              ...previous,
-              language: previous.language === 'zh' ? 'en' : 'zh',
-            }))}>
-            {snapshot.language === 'zh' ? 'English' : '中文'}
-          </button>
+          </Link>
           <button type="button" className="btn-secondary btn-sm" disabled={busy}
             onClick={() => { void printDocument(); }}>
-            打印 / PDF
+            {busy ? '归档中…' : '打印 / 保存为 PDF'}
           </button>
-          {noteId && noteStatus === 'ISSUED' && !revising && (
-            <button type="button" className="btn-secondary btn-sm"
-              onClick={() => setRevising(true)}>
-              创建修订版本
-            </button>
-          )}
+          <details className="relative">
+            <summary className="btn-secondary btn-sm cursor-pointer">更多</summary>
+            <div className="absolute right-0 z-30 mt-1 flex min-w-40 flex-col gap-1 rounded border bg-white p-2 shadow">
+              <button type="button" className="btn-secondary btn-sm" onClick={newDocument}>新建</button>
+              <button type="button" className="btn-secondary btn-sm"
+                onClick={() => setSnapshot(previous => ({
+                  ...previous,
+                  language: previous.language === 'zh' ? 'en' : 'zh',
+                }))}>
+                {snapshot.language === 'zh' ? '切换 English' : '切换中文'}
+              </button>
+              {noteId && noteStatus === 'ISSUED' && (
+                <button type="button" className="btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={() => { void voidNote(); }}>
+                  作废
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </header>
 
@@ -1153,29 +1199,6 @@ export default function DeliveryNoteWorkbench({
                 }))} />
             </div>
           </Card>
-
-          {!readOnly && (
-            <div className="commercial-preview-controls sticky bottom-3 z-20 flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
-              <button type="button" className="btn-secondary" disabled={busy}
-                onClick={() => { void saveDraft(); }}>
-                保存云端草稿
-              </button>
-              <button type="button" className="btn-primary" disabled={busy}
-                onClick={() => { void issueDocument(); }}>
-                {sourceNoteId
-                  ? '确认重新开具 V' + (sourceNoteVersion + 1)
-                  : noteId
-                    ? '确认开具新版本 V' + (noteVersion + 1)
-                    : '确认开具送货单'}
-              </button>
-              {noteId && (
-                <button type="button" className="btn-secondary" disabled={busy}
-                  onClick={() => { void voidNote(); }}>
-                  作废
-                </button>
-              )}
-            </div>
-          )}
 
           {readOnly && noteStatus === 'ISSUED' && (
             <Card title="内部签收登记">

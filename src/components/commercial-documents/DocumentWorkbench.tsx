@@ -2,6 +2,7 @@
 
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import Link from 'next/link';
 import DocumentPreview from './DocumentPreview';
 import StandardProductSelector, {
   type StandardProductSelection,
@@ -77,6 +78,13 @@ function createDocumentNo(kind: CommercialDocumentDraft['kind'], date: string): 
 }
 
 interface CustomerOption { id: string; name: string; }
+type ConfirmedQuoteVersion = {
+  id: string;
+  version: number;
+  amount_thousandths: number;
+  currency: string;
+  confirmed_at: string;
+};
 function localDateToday(): string {
   const date = new Date();
   return [String(date.getFullYear()).padStart(4, '0'),
@@ -131,12 +139,17 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
   const [customerError, setCustomerError] = useState('');
   const [customerLoading, setCustomerLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const draftSaveRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
+  const draftSaveInFlight = useRef(false);
   const [cloudId, setCloudId] = useState('');
   const [cloudRevision, setCloudRevision] = useState(0);
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState('');
   const [confirmedId,setConfirmedId] = useState('');
   const [confirmedVersion,setConfirmedVersion] = useState(0);
+  const [confirmedLatestVersion,setConfirmedLatestVersion] = useState(0);
+  const [confirmedVersions,setConfirmedVersions] = useState<ConfirmedQuoteVersion[]>([]);
   const [readOnlyConfirmed,setReadOnlyConfirmed] = useState(false);
+  const [cloudReadOnly,setCloudReadOnly] = useState(false);
   const [confirmRequestId,setConfirmRequestId] = useState('');
   const hasUnsavedChanges = !!cloudId && !!lastSavedSnapshot && JSON.stringify(draft) !== lastSavedSnapshot;
   const [cloudStatus, setCloudStatus] = useState('');
@@ -787,6 +800,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
     const params = new URLSearchParams(window.location.search);
     const id = params.get('draftId') || '';
     const historyVersion = Number(params.get('restoreRevision') || 0);
+    const detailOnly = params.get('readonly') === '1';
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return;
     let cancelled = false;
     void (async () => {
@@ -810,6 +824,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
         setDraft(restored);
         setCloudId(v.canEdit ? v.id : '');
         setCloudRevision(v.canEdit ? v.revision : 0);
+        setCloudReadOnly(!v.canEdit || detailOnly);
         // A modification draft keeps its original confirmed-quote parent across logout.
         if (v.canEdit && typeof restored.sourceConfirmedQuoteId === 'string'
           && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(restored.sourceConfirmedQuoteId)
@@ -820,7 +835,9 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
         setLastSavedSnapshot(historyVersion || !v.canEdit ? '' : JSON.stringify(restored));
         setCloudStatus(historyVersion
           ? '已载入历史 V' + historyVersion + ' · 下一次保存会新增修订，不覆盖旧记录'
-          : v.canEdit ? '已载入草稿 V' + v.revision : '只读查看他人草稿；可另存为自己的新草稿');
+          : detailOnly
+            ? '只读查看草稿详情 V' + v.revision + ' · 不保存、不改变修订号'
+            : v.canEdit ? '已载入草稿 V' + v.revision : '只读查看他人草稿；可另存为自己的新草稿');
         setActiveTab('edit');
       } catch (e) {
         if (!cancelled) setCloudStatus('读取草稿失败：' + (e instanceof Error ? e.message : '网络异常'));
@@ -863,9 +880,19 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
         restored.sourceConfirmedVersion=data.quote.latest_version;
         setDraft(restored);
         setHistoricalPaymentSnapshot(data.selected.payment_snapshot ?? null);
-        setConfirmedId(data.canEdit ? data.quote.id : '');
-        setConfirmedVersion(data.quote.latest_version);
-        setReadOnlyConfirmed(params.get('readonly')==='1'||!data.canEdit);
+        setConfirmedId(data.quote.id);
+        setConfirmedVersion(Number(data.selected.version));
+        setConfirmedLatestVersion(Number(data.quote.latest_version));
+        setConfirmedVersions(Array.isArray(data.versions)
+          ? data.versions.map((row: ConfirmedQuoteVersion) => ({
+              id: String(row.id ?? ''),
+              version: Number(row.version),
+              amount_thousandths: Number(row.amount_thousandths ?? 0),
+              currency: String(row.currency ?? 'CNY'),
+              confirmed_at: String(row.confirmed_at ?? ''),
+            }))
+          : []);
+        setReadOnlyConfirmed(true);
         setCloudId('');setCloudRevision(0);setLastSavedSnapshot('');
         setCloudStatus('已载入已确认报价 V'+data.selected.version+(data.canEdit?' · 修改需再次确认才会新增正式版本':' · 只读查看'));
       }catch(e){if(!cancelled)setCloudStatus(e instanceof Error?e.message:'读取失败');}
@@ -873,11 +900,44 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
     })();
     return ()=>{cancelled=true;};
   },[userName]);
-  const confirmQuote = async () => {
-    if(readOnlyConfirmed){setCloudStatus('只读报价不可确认；请返回已保存报价库');return;}
+  const openConfirmedVersion = async (version: number) => {
+    if (!confirmedId || !Number.isSafeInteger(version) || version < 1) return;
+    setCloudBusy(true);
+    try {
+      const response = await fetch(
+        '/api/commercial-documents/confirmed/' + encodeURIComponent(confirmedId)
+        + '?version=' + encodeURIComponent(String(version)),
+        { cache: 'no-store' },
+      );
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ok || !isDraftShape(data.selected?.snapshot)) {
+        throw new Error(data?.message || '历史报价版本读取失败');
+      }
+      const restored = normalizeImportedDraft(data.selected.snapshot, userName);
+      setDraft(restored);
+      setHistoricalPaymentSnapshot(data.selected.payment_snapshot ?? null);
+      setConfirmedVersion(Number(data.selected.version));
+      setConfirmedLatestVersion(Number(data.quote.latest_version));
+      if (Array.isArray(data.versions)) setConfirmedVersions(data.versions);
+      setReadOnlyConfirmed(true);
+      setCloudId('');
+      setCloudRevision(0);
+      setLastSavedSnapshot('');
+      setErrors([]);
+      setActiveTab('edit');
+      setCloudStatus('只读查看已确认报价 V' + Number(data.selected.version)
+        + ' · 可重新打印，不会生成新版本');
+    } catch (error) {
+      setCloudStatus(error instanceof Error ? error.message : '历史报价版本读取失败');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+  const confirmQuote = async (interactive = true): Promise<boolean> => {
+    if(readOnlyConfirmed||cloudReadOnly){setCloudStatus('只读草稿或已开具报价不可确认');return false;}
     const problems=validateForPrint(draft);
-    if(problems.length){setErrors(problems);setActiveTab('edit');return;}
-    if(!window.confirm('确认并保存报价？系统会新增不可覆盖的正式版本，草稿将从草稿箱移出。'))return;
+    if(problems.length){setErrors(problems);setActiveTab('edit');return false;}
+    if(interactive&&!window.confirm('确认并保存报价？系统会新增不可覆盖的正式版本，草稿将从草稿箱移出。'))return false;
     const id=confirmRequestId||crypto.randomUUID();setConfirmRequestId(id);
     setCloudBusy(true);
     try{
@@ -889,28 +949,44 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
       const v=await r.json();
       if(!r.ok||!v.ok)throw Error(v.message||'正式保存失败');
       setConfirmedId(v.quoteId);setConfirmedVersion(v.version);
+      setConfirmedLatestVersion(Number(v.version));
+      setConfirmedVersions(previous => [{
+        id: String(v.versionId ?? ''),
+        version: Number(v.version),
+        amount_thousandths: documentAmount(draft).amountMinor,
+        currency: draft.currency,
+        confirmed_at: new Date().toISOString(),
+      }, ...previous.filter(row => row.version !== Number(v.version))]);
       setDraft(prev=>({...prev,sourceConfirmedQuoteId:v.quoteId,sourceConfirmedVersion:v.version}));
       setCloudId('');setCloudRevision(0);setLastSavedSnapshot('');
+      setReadOnlyConfirmed(true);
       setConfirmRequestId('');
       setCloudStatus('正式报价已确认并保存 V'+v.version+' · 历史版本不会被覆盖');
+      return true;
     }catch(e){setCloudStatus('确认未完成，页面内容已保留：'+(e instanceof Error?e.message:'未知错误'));}
     finally{setCloudBusy(false);}
+    return false;
   };
-  const saveCloudDraft = async () => {
-    if (draft.kind !== 'quotation') {
-      setCloudStatus('当前云端草稿只支持产品报价单，机器合同请继续使用原有文件保存方式。');
-      return;
+  const saveCloudDraft = async (): Promise<boolean> => {
+    if(readOnlyConfirmed || cloudReadOnly || draftSaveInFlight.current){
+      if(readOnlyConfirmed || cloudReadOnly) setCloudStatus('只读模式不可保存草稿');
+      return false;
     }
-    if(readOnlyConfirmed){setCloudStatus('只读模式不可保存草稿');return;}
+    draftSaveInFlight.current = true;
     setCloudBusy(true);
     try {
       const url = cloudId
         ? '/api/commercial-documents/drafts/' + encodeURIComponent(cloudId)
         : '/api/commercial-documents/drafts';
+      const fingerprint = JSON.stringify({ cloudId, cloudRevision, draft });
+      const requestId = draftSaveRequest.current?.fingerprint === fingerprint
+        ? draftSaveRequest.current.requestId
+        : crypto.randomUUID();
+      draftSaveRequest.current = { fingerprint, requestId };
       const r = await fetch(url, {
         method: cloudId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft, revision: cloudRevision }),
+        body: JSON.stringify({ draft, revision: cloudRevision, requestId }),
         cache: 'no-store',
       });
       const v = await r.json();
@@ -918,13 +994,37 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
       setCloudId(v.id); setCloudRevision(v.revision);
       setLastSavedSnapshot(JSON.stringify(draft));
       setConfirmRequestId('');
+      draftSaveRequest.current = null;
       setCloudStatus('已保存云端草稿 · V' + v.revision +
         ' · ' + new Date(v.updatedAt).toLocaleString('zh-CN'));
+      return true;
     } catch (e) {
       setCloudStatus('保存未成功，页面内容已保留：' +
         (e instanceof Error ? e.message : '网络错误'));
-    } finally { setCloudBusy(false); }
+      return false;
+    } finally {
+      draftSaveInFlight.current = false;
+      setCloudBusy(false);
+    }
   };
+
+  useEffect(() => {
+    if (readOnlyConfirmed || cloudReadOnly || cloudBusy) return;
+    const meaningful = Boolean(
+      draft.buyerName.trim()
+      || draft.projectName.trim()
+      || draft.sections.some(section =>
+        section.items.some(item =>
+          item.name.trim() || item.unitPrice.trim() || item.photoPath)),
+    );
+    if (!meaningful || JSON.stringify(draft) === lastSavedSnapshot) return;
+    const timer = window.setTimeout(() => {
+      void saveCloudDraft();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // saveCloudDraft follows the current immutable draft snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, readOnlyConfirmed, cloudReadOnly, lastSavedSnapshot, cloudBusy]);
   const openCloudDraft = async (draftId: string) => {
     if (!window.confirm('打开云端草稿将替换当前表单内容。若尚未保存，请先取消并保存。是否继续？')) return;
     setCloudBusy(true);
@@ -1063,6 +1163,16 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
       return;
     }
     setErrors([]);
+    const alreadyIssued = Boolean(
+      confirmedId
+      && confirmedVersion > 0
+      && readOnlyConfirmed
+      && !hasUnsavedChanges,
+    );
+    if (!alreadyIssued) {
+      const issued = await confirmQuote(false);
+      if (!issued) return;
+    }
     // Print the same preview only after every header and payment image is decoded.
     try {
       const printRoot = document.querySelector('#commercial-print');
@@ -1095,24 +1205,77 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
           <p className="text-xs text-gray-500 mt-1">登录用户：{userName} · 所有已登录员工可使用</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-
-          <button type="button" className="btn-primary btn-sm" disabled={cloudBusy || !!photoUploading || readOnlyConfirmed || draft.kind !== 'quotation'}
-            onClick={saveCloudDraft}>{cloudBusy ? '处理中…' : '保存到草稿箱 / Save Draft'}</button>
-          <button type="button" className="btn-primary btn-sm" disabled={cloudBusy || !!photoUploading || readOnlyConfirmed || draft.kind !== 'quotation'}
-            onClick={confirmQuote}>确认并保存报价</button>
-          {cloudId && <button type="button" className="btn-secondary btn-sm" onClick={copyToNewCloudDraft}>复制为新草稿</button>}
-          <button type="button" className="btn-secondary btn-sm" onClick={saveJson}>下载草稿 JSON</button>
-          <button type="button" className="btn-secondary btn-sm" disabled={readOnlyConfirmed} onClick={() => fileRef.current?.click()}>导入草稿</button>
+          <Link className="btn-secondary btn-sm"
+            href={'/commercial-documents/library?type=quotation'
+              + (draft.kind === 'machine_contract' ? '&subtype=machine_contract' : '')}>
+            草稿 / 已开具
+          </Link>
+          <button type="button" className="btn-primary btn-sm"
+            disabled={cloudBusy || !!photoUploading || cloudReadOnly}
+            onClick={() => void printPdf()}>
+            {cloudBusy ? '归档中…' : '打印 / 保存为 PDF'}
+          </button>
+          <details className="relative">
+            <summary className="btn-secondary btn-sm cursor-pointer">更多</summary>
+            <div className="absolute right-0 z-30 mt-1 flex min-w-44 flex-col gap-1 rounded border bg-white p-2 shadow">
+              <button type="button" className="btn-secondary btn-sm"
+            disabled={readOnlyConfirmed || cloudReadOnly}
+                onClick={() => void saveCloudDraft()}>
+                立即保存草稿
+              </button>
+              {cloudId && <button type="button" className="btn-secondary btn-sm" onClick={copyToNewCloudDraft}>复制为新草稿</button>}
+              <button type="button" className="btn-secondary btn-sm" onClick={saveJson}>下载草稿 JSON</button>
+              <button type="button" className="btn-secondary btn-sm" disabled={readOnlyConfirmed || cloudReadOnly} onClick={() => fileRef.current?.click()}>导入草稿</button>
+            </div>
+          </details>
           <input aria-label="导入报价草稿 JSON" className="hidden" type="file" ref={fileRef} accept=".json,application/json" onChange={importJson} />
-          <button type="button" className="btn-primary btn-sm" onClick={printPdf}>打印 / 保存为 PDF</button>
         </div>
       </div>
 
 
       {confirmedId && <p className="text-xs text-gray-700">已确认报价 V{confirmedVersion} · 修改需再次确认生成新版本</p>}
+      {confirmedId && confirmedVersions.length > 0 && (
+        <section aria-label="已开具历史版本"
+          className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-xs text-blue-950">已开具历史版本</strong>
+            <span className="text-[11px] text-blue-800">
+              点击切换只读快照；重新打印不会创建新版本
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {confirmedVersions.map(version => (
+              <button key={version.id || version.version} type="button"
+                className={version.version === confirmedVersion
+                  ? 'btn-primary btn-sm'
+                  : 'btn-secondary btn-sm'}
+                disabled={cloudBusy}
+                onClick={() => void openConfirmedVersion(version.version)}>
+                V{version.version}
+                {version.version === confirmedLatestVersion ? '（最新）' : ''}
+                <span className="ml-2 font-normal">
+                  {formatMoney(version.amount_thousandths, version.currency)}
+                </span>
+                {version.confirmed_at && (
+                  <span className="ml-2 font-normal opacity-75">
+                    {new Date(version.confirmed_at).toLocaleString('zh-CN', {
+                      timeZone: 'Asia/Shanghai',
+                    })}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {readOnlyConfirmed && <p role="status" className="text-xs text-amber-800">正在查看历史已确认报价 · 不可覆盖原版本</p>}
-      {cloudId && <p role="status" className="text-xs font-medium text-gray-600">
-        {hasUnsavedChanges ? '● 有未保存的修改' : '✓ 已与云端草稿同步'} · 当前 V{cloudRevision}
+      {cloudReadOnly && <p role="status" className="text-xs text-amber-800">
+        正在只读查看草稿详情 · 不保存、不改变修订号、不生成新单据
+      </p>}
+      {!readOnlyConfirmed && !cloudReadOnly && <p role="status" className="text-xs font-medium text-gray-600">
+        {cloudBusy ? '正在自动保存…'
+          : cloudId && !hasUnsavedChanges ? '✓ 已自动保存到云端草稿'
+            : '● 输入将在停止后自动保存'} · 当前 V{cloudRevision}
       </p>}
       {cloudStatus && <p role="status" className="rounded bg-blue-50 border border-blue-200 text-blue-900 text-xs p-3">{cloudStatus}</p>}
       {photoStatus && <p role="status" className="rounded bg-amber-50 border border-amber-200 text-amber-900 text-xs p-3">{photoStatus}</p>}
@@ -1163,11 +1326,10 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
 
       <div className="commercial-warning bg-amber-50 text-amber-900 border border-amber-200 rounded-lg p-3 text-xs leading-relaxed">
 
-        <strong>存档状态：</strong>产品报价支持云端草稿；正式 PDF 归档与不可变历史版本仍在开发，
-        <strong>打印 / 保存为 PDF 不等于已完成云端正式归档</strong>。
+        <strong>存档状态：</strong>草稿会自动保存；打印 / 保存为 PDF 会先正式归档，再打开打印窗口。
+        已开具报价必须先从列表退回草稿箱才能形成下一版本。
         可搜索现有客户项目库（受原权限规则限制）或手动输入新客户。
-        编号采用高随机度生成，但数据库唯一性登记尚未上线，手工修改编号暂不能跨员工防重。
-        尚未保存的页面修改不会自动同步，离开前请点击「保存到草稿箱」；机器合同暂不支持云端草稿。
+        编号采用高随机度生成，并在正式开具时执行组织内唯一性登记。
       </div>
 
       {errors.length > 0 && (
@@ -1186,7 +1348,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
       </div>
 
       <div className="commercial-workspace grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-start">
-        <fieldset disabled={readOnlyConfirmed} className={(activeTab === 'preview' ? 'hidden lg:block' : '') + ' commercial-editor min-w-0 space-y-4'}>
+        <fieldset disabled={readOnlyConfirmed || cloudReadOnly} className={(activeTab === 'preview' ? 'hidden lg:block' : '') + ' commercial-editor min-w-0 space-y-4'}>
 
           <Panel title="01 · 单据基础信息">
             <div className="grid grid-cols-2 gap-3">
@@ -1414,7 +1576,7 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
                                   : item.photoPath
                                     ? (draft.language === 'en' ? 'Replace photo' : '更换照片')
                                     : (draft.language === 'en' ? '+ Upload photo' : '+ 上传照片')}
-                                <input type="file" className="sr-only" disabled={!!photoUploading || readOnlyConfirmed}
+                                <input type="file" className="sr-only" disabled={!!photoUploading || readOnlyConfirmed || cloudReadOnly}
                                   accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                                   aria-label={draft.language === 'en' ? 'Upload product photo' : '上传产品照片'}
                                   onChange={event => {
@@ -1702,14 +1864,12 @@ export default function DocumentWorkbench({ userName, userRole, initialCloudList
                 setDraft(replacement); setCustomerSearchOpen(false); setErrors([]);
               }
             }}>重置模板</button>
-            <button type="button" className="btn-primary" onClick={printPdf}>核对并生成 PDF</button>
           </div>
         </fieldset>
         <div className={(activeTab === 'edit' ? 'hidden lg:block' : '') + ' commercial-preview-shell'}>
           <div className="commercial-preview-inner lg:sticky lg:top-4 space-y-2">
             <div className="commercial-preview-controls flex justify-between items-center">
               <h2 className="text-sm font-semibold text-gray-700">A4 PDF 排版预览</h2>
-              <button type="button" className="btn-secondary btn-sm" onClick={printPdf}>保存为 PDF</button>
             </div>
             <div className="commercial-preview-scroll max-h-[78vh] overflow-auto border border-gray-200 rounded-lg bg-gray-100 p-2">
               <DocumentPreview draft={draft} selectedMethod={selectedMethod} imageUrls={photoUrls} />

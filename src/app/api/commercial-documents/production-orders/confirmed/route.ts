@@ -19,8 +19,8 @@ export async function GET() {
   if (!ctx) return reply({ ok: false, message: '未授权' }, 403);
 
   let query = ctx.db.from('commercial_supplier_orders')
-    .select('id,order_no,latest_version,created_at,owner_profile_id,supplier_id,supplier_mode')
-    .eq('org_id', ctx.profile.org_id)
+    .select('id,order_no,latest_version,created_at,owner_profile_id,supplier_id,supplier_mode,status')
+    .eq('org_id', ctx.profile.org_id).eq('status','ISSUED')
     .order('created_at', { ascending: false })
     .limit(80);
   if (!['admin', 'manager'].includes(ctx.profile.role)) {
@@ -66,10 +66,11 @@ export async function POST(request: NextRequest) {
     return reply({ ok: false, message: lockSupplier.message }, lockSupplier.status);
   }
 
-  const { data, error } = await ctx.db.rpc('save_supplier_order_version', {
+  const { data, error } = await ctx.db.rpc('commercial_supplier_order_issue', {
     p_request_id: requestId,
     p_order_id: orderId,
     p_expected_version: expectedVersion,
+    p_draft_id: draftId,
     p_snapshot: checked.snapshot,
     p_total_thousandths: checked.amountThousandths,
   });
@@ -82,16 +83,22 @@ export async function POST(request: NextRequest) {
       : error.message.includes('SUPPLIER_PRODUCT_INVALID') ? 'SUPPLIER_PRODUCT_INVALID'
       : error.message.includes('SUPPLIER_PRICE_TYPE_MISMATCH') ? 'PRICE_TYPE_MISMATCH'
       : error.message.includes('SUPPLIER_FILE_REFERENCE_INVALID') ? 'FILE_REFERENCE_INVALID'
+      : error.message.includes('ORDER_NOT_RETURNED') ? 'ORDER_NOT_RETURNED'
+      : error.message.includes('DRAFT_REQUIRED') ? 'DRAFT_REQUIRED'
       : error.message.includes('NOT_AUTHORIZED') ? 'NOT_AUTHORIZED'
+      : error.message.includes('DRAFT_UNAVAILABLE') ? 'DRAFT_UNAVAILABLE'
       : 'SAVE_FAILED';
     const status = code === 'VERSION_CONFLICT' || code === 'REQUEST_MISMATCH' ? 409
-      : ['SUPPLIER_REFERENCE_INVALID','SUPPLIER_PRODUCT_INVALID','FILE_REFERENCE_INVALID','NOT_AUTHORIZED'].includes(code) ? 403
+      : ['SUPPLIER_REFERENCE_INVALID','SUPPLIER_PRODUCT_INVALID','FILE_REFERENCE_INVALID','NOT_AUTHORIZED','DRAFT_UNAVAILABLE','ORDER_NOT_RETURNED','DRAFT_REQUIRED'].includes(code) ? 403
       : ['AMOUNT_MISMATCH','FIXED_PRICE_MISMATCH','PRICE_TYPE_MISMATCH'].includes(code) ? 422 : 503;
     return reply({
       ok: false,
       code,
       message: code === 'VERSION_CONFLICT' ? '订单已有更新版本，请重新打开后核对'
         : code === 'REQUEST_MISMATCH' ? '本次请求号对应另一份内容，请重新保存'
+        : code === 'ORDER_NOT_RETURNED' ? '已开具布产单必须先退回草稿箱才能生成下一版本'
+        : code === 'DRAFT_REQUIRED' ? '重新开具必须引用原单退回草稿'
+        : code === 'DRAFT_UNAVAILABLE' ? '来源草稿已失效或不属于当前账号'
         : code === 'AMOUNT_MISMATCH' ? '订单金额与明细不一致'
         : code === 'FIXED_PRICE_MISMATCH' ? '固定产品价格已变化，请重新选择产品价格'
         : code === 'PRICE_TYPE_MISMATCH' ? '产品价格类型已变化，请重新选择'
@@ -115,18 +122,6 @@ export async function POST(request: NextRequest) {
       code: 'CONFIRMATION_UNAVAILABLE',
       message: '正式单据已保存，但确认快照读取失败；请重试，系统不会重复开具',
     }, 503);
-  }
-  if (draftId) {
-    await ctx.db.from('commercial_supplier_order_drafts')
-      .update({
-        status: 'archived',
-        updated_by_profile_id: ctx.profile.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', draftId)
-      .eq('org_id', ctx.profile.org_id)
-      .eq('owner_profile_id', ctx.profile.id)
-      .eq('status', 'active');
   }
   return reply({
     ok: true,

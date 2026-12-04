@@ -65,3 +65,22 @@ export async function PATCH(req:NextRequest,{params}:{params:{id:string}}){
  if(!data)return reply({ok:false,code:'VERSION_CONFLICT',message:'草稿已经被其他页面更新，请重新打开后核对'},409);
  return reply({ok:true,id:params.id,revision:data.revision,updatedAt:data.updated_at,status:'SAVED'});
 }
+
+export async function DELETE(req:NextRequest,{params}:{params:{id:string}}){
+ if(!supplierOrdersEnabled())return reply({ok:false,message:'功能尚未开放'},503);
+ const ctx=await supplierOrderDocumentContext();if(!ctx)return reply({ok:false,message:'无权访问'},403);
+ if(!uuid(params.id))return reply({ok:false,message:'ID错误'},400);
+ let body:Record<string,unknown>;try{body=await req.json();}catch{return reply({ok:false,message:'格式无效'},400);}
+ const revision=Number(body.revision??0);
+ if(!Number.isSafeInteger(revision)||revision<1)return reply({ok:false,message:'版本无效'},422);
+ const result=await ctx.db.from(table).update({
+  status:'deleted',revision:revision+1,updated_at:new Date().toISOString(),
+  updated_by_profile_id:ctx.profile.id,
+ })
+  .eq('id',params.id).eq('org_id',ctx.profile.org_id)
+  .eq('owner_profile_id',ctx.profile.id).eq('revision',revision)
+  .eq('status','active').select('id').maybeSingle();
+ if(result.error)return reply({ok:false,message:'删除失败'},503);
+ if(!result.data)return reply({ok:false,code:'VERSION_CONFLICT',message:'草稿已变化，不能直接删除'},409);
+ return reply({ok:true});
+}

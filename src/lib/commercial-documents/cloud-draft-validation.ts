@@ -4,7 +4,7 @@ import { isDraftShape, normalizeImportedDraft, type CommercialDocumentDraft } fr
 export function safeDraft(value: unknown, salespersonName: string): CommercialDocumentDraft | null {
   if (!isDraftShape(value)) return null;
   const draft = normalizeImportedDraft(value, salespersonName);
-  if (draft.kind !== 'quotation') return null;
+  if (!['quotation','machine_contract'].includes(draft.kind)) return null;
   if (JSON.stringify(draft).length > 200_000) return null;
   return draft;
 }
