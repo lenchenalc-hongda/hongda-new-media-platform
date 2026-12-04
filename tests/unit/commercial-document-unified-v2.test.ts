@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   isStatementSnapshot,
+  statementCents,
   statementClosingCents,
   validateStatementForIssue,
 } from '../../src/lib/commercial-statements/validation';
@@ -12,6 +13,10 @@ const migration = readFileSync(new URL(
 ), 'utf8');
 const amountMigration = readFileSync(new URL(
   '../../supabase/migrations/20261204100000_commercial_statement_amount_validation.sql',
+  import.meta.url,
+), 'utf8');
+const decimalCentsMigration = readFileSync(new URL(
+  '../../supabase/migrations/20261204110000_commercial_statement_decimal_cents_fix.sql',
   import.meta.url,
 ), 'utf8');
 const library = readFileSync(new URL(
@@ -66,6 +71,22 @@ const sample = {
 assert(isStatementSnapshot(sample));
 assert.deepEqual(validateStatementForIssue(sample), []);
 assert.equal(statementClosingCents(sample), 1600);
+for (const [input, expected] of [
+  ['10', 1000],
+  ['10.5', 1050],
+  ['10.50', 1050],
+  ['10.05', 1005],
+  ['0.5', 50],
+  ['0.05', 5],
+  ['0.1', 10],
+  ['1.9', 190],
+  ['2.99', 299],
+  ['-1.5', -150],
+  ['-0.5', -50],
+  ['0', 0],
+] as const) {
+  assert.equal(statementCents(input), expected, `statementCents(${input})`);
+}
 assert.equal(statementClosingCents({ ...sample, opening: '-100', entries: [{
   ...sample.entries[0],
   receipt: '0',
@@ -154,5 +175,9 @@ assert(statementApi.includes("code: amountMismatch")
   && statementApi.includes("'AMOUNT_MISMATCH'")
   && statementApi.includes('当前编辑内容已保留'),
   'Statement amount mismatches must return a clear non-destructive error');
+assert(decimalCentsMigration.includes("length(v_fraction) = 1")
+  && decimalCentsMigration.includes("(v_fraction || '0')::numeric")
+  && decimalCentsMigration.includes("length(v_fraction) = 2"),
+  'One decimal places must be converted to tens of cents');
 
 console.log('commercial-document-unified-v2.test.ts: PASS');
