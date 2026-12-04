@@ -9,7 +9,7 @@ BEGIN
   IF current_setting(
     'wos_v1.production_stage_workspace_rollback_authorized',
     true
-  ) <> 'yes' THEN
+  ) IS DISTINCT FROM 'yes' THEN
     RAISE EXCEPTION
       'WOS_PRODUCTION_STAGE_WORKSPACE_ROLLBACK_REQUIRES_AUTHORIZATION';
   END IF;

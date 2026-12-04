@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   deriveWosProductionStage,
@@ -106,6 +107,20 @@ const paused = deriveWosProductionStage({ workflowStatus: 'PAUSED' });
 assert.equal(paused.stage?.key, 'PRODUCTION');
 assert.equal(paused.exceptionLabel, '暂停生产');
 assert.equal(paused.activeOrderList, true);
+for (const workflowStatus of ['BLOCKED', 'NEEDS_INFORMATION']) {
+  const pausedOrigin = deriveWosProductionStage({
+    workflowStatus,
+    originStatus: 'PAUSED',
+  });
+  assert.equal(pausedOrigin.stage?.key, 'PRODUCTION');
+  assert.equal(pausedOrigin.stageNumber, 6);
+  assert.equal(
+    pausedOrigin.exceptionLabel,
+    workflowStatus === 'BLOCKED'
+      ? '已阻断'
+      : '资料退回 · 待补充',
+  );
+}
 
 const cancelled = deriveWosProductionStage({ workflowStatus: 'CANCELLED' });
 assert.equal(cancelled.stage, null);
@@ -131,6 +146,26 @@ const migration = readFileSync(
   'supabase/migrations/20261204180000_workshop_order_system_production_stage_workspace.sql',
   'utf8',
 );
+const correctiveMigration = readFileSync(
+  'supabase/migrations/20261205100000_workshop_order_system_production_stage_origin_fix.sql',
+  'utf8',
+);
+const rollback = readFileSync(
+  'docs/workshop-order-system/production-readiness/sql/WOS_V1_PRODUCTION_STAGE_WORKSPACE_ROLLBACK_NOT_AUTHORIZED.sql',
+  'utf8',
+);
+assert.equal(
+  createHash('sha256').update(migration).digest('hex'),
+  '9298e216d17605ecc0f65b1f77a8b48e6ee84f553a7b2902a031551b6cc080be',
+);
+assert.equal(
+  createHash('sha256').update(correctiveMigration).digest('hex'),
+  'a5c82cdcf6cdad4b9634d44b2e04c9ab4d44a2016062bf53679ce749ff3b0145',
+);
+assert.equal(
+  createHash('sha256').update(rollback).digest('hex'),
+  '31f2c7ed9513196be3b5776ed3a9014931c67e8562dee92c9b9e269c6694e1fe',
+);
 assert(migration.includes('SECURITY INVOKER'));
 assert(!migration.includes('SECURITY DEFINER'));
 assert(!/\b(UPDATE|DELETE|INSERT)\s+public\./i.test(migration));
@@ -143,6 +178,21 @@ assert(migration.includes("history.next_status = production_order.workflow_statu
 assert(migration.includes("v_role NOT IN ('admin', 'manager')"));
 assert(migration.includes('OWNER_FILTER_FORBIDDEN'));
 assert(migration.includes('GRANT EXECUTE ON FUNCTION public.wos_v1_production_order_workspace'));
+assert(correctiveMigration.includes('SECURITY INVOKER'));
+assert(!correctiveMigration.includes('SECURITY DEFINER'));
+assert(!/\b(UPDATE|DELETE|INSERT)\s+public\./i.test(correctiveMigration));
+assert.equal(
+  (correctiveMigration.match(
+    /history\.previous_status IS DISTINCT FROM history\.next_status/g,
+  ) || []).length,
+  2,
+);
+assert(!correctiveMigration.includes(
+  "NULLIF(btrim(history.previous_status), '') IS NOT NULL",
+));
+assert(rollback.includes(
+  "current_setting(\n    'wos_v1.production_stage_workspace_rollback_authorized',\n    true\n  ) IS DISTINCT FROM 'yes'",
+));
 
 const component = readFileSync(
   'src/components/workshop-orders/ProductionStageProgress.tsx',

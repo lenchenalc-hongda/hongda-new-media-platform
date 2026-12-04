@@ -252,12 +252,15 @@ function orderRow(value: unknown): OrderRow | null {
     || typeof row.version_label !== 'string'
     || typeof row.workflow_status !== 'string'
     || typeof row.updated_at !== 'string') return null;
+  const statusOrigin = row.status_origin !== undefined
+    ? row.status_origin
+    : row.origin_status;
   return {
     ...row,
     created_at: typeof row.created_at === 'string' ? row.created_at : null,
     incoming_material_quantity: incomingMaterialQuantity,
-    status_origin: typeof row.status_origin === 'string'
-      ? row.status_origin
+    status_origin: typeof statusOrigin === 'string'
+      ? statusOrigin
       : null,
     stage_key: typeof row.stage_key === 'string' ? row.stage_key : null,
   } as unknown as OrderRow;
@@ -355,6 +358,7 @@ async function enrichOrderRows(
   client: WosV1DataClient,
   actor: WosV1Actor,
   orders: readonly OrderRow[],
+  originResolvedByWorkspace = false,
 ): Promise<readonly OrderRow[] | null> {
   if (orders.length === 0) return orders;
   const orderIds = [...new Set(orders.map(order => order.id))];
@@ -399,12 +403,14 @@ async function enrichOrderRows(
     2000,
   );
   let statusOrigins: Record<string, string> = {};
-  const exceptionOrderIds = orders
-    .filter(order =>
-      (order.workflow_status === 'NEEDS_INFORMATION'
-        || order.workflow_status === 'BLOCKED')
-      && !order.status_origin)
-    .map(order => order.id);
+  const exceptionOrderIds = originResolvedByWorkspace
+    ? []
+    : orders
+      .filter(order =>
+        (order.workflow_status === 'NEEDS_INFORMATION'
+          || order.workflow_status === 'BLOCKED')
+        && !order.status_origin)
+      .map(order => order.id);
   if (exceptionOrderIds.length > 0) {
     const originResult = await client.rpc(
       'wos_v1_production_stage_origins',
@@ -700,6 +706,7 @@ async function handleGet(
       auth.client,
       auth.actor,
       scopedOrders,
+      true,
     );
     if (!orders) return json(503, 'WOS_V1_ORDER_READ_UNAVAILABLE');
     const nextCursor = typeof workspaceData.nextCursor === 'string'

@@ -128,6 +128,7 @@ class FakeClient implements WosV1DataClient {
   operatorError: { code: string; message?: string } | null = null;
   readonly operatorActionArgs: Row[] = [];
   readonly reviewCorrectionArgs: Row[] = [];
+  readonly originLookupArgs: Row[] = [];
   readonly profiles: Row[] = [
     {
       id: officeProfileId,
@@ -323,6 +324,7 @@ class FakeClient implements WosV1DataClient {
       };
     }
     if (name === 'wos_v1_production_stage_origins') {
+      this.originLookupArgs.push(args);
       const ids = Array.isArray(args.p_order_ids)
         ? args.p_order_ids.map(String)
         : [];
@@ -336,7 +338,8 @@ class FakeClient implements WosV1DataClient {
         const latest = [...this.history]
           .filter(event =>
             event.entity_id === id
-            && event.next_status === order.workflow_status)
+            && event.next_status === order.workflow_status
+            && event.previous_status !== event.next_status)
           .sort((left, right) =>
             Date.parse(String(right.created_at))
               - Date.parse(String(left.created_at)))[0];
@@ -397,7 +400,8 @@ class FakeClient implements WosV1DataClient {
           const latest = [...this.history]
             .filter(event =>
               event.entity_id === order.id
-              && event.next_status === order.workflow_status)
+              && event.next_status === order.workflow_status
+              && event.previous_status !== event.next_status)
             .sort((left, right) =>
               Date.parse(String(right.created_at))
                 - Date.parse(String(left.created_at)))[0];
@@ -572,6 +576,7 @@ class FakeClient implements WosV1DataClient {
       if (order.version !== args.p_expected_version) {
         return { data: null, error: { code: 'PT409' } };
       }
+      const previousStatus = String(order.workflow_status);
       const action = String(args.p_action);
       if (action === 'ACCEPT' && order.workflow_status === 'SUBMITTED') {
         order.version = Number(order.version) + 1;
@@ -607,6 +612,15 @@ class FakeClient implements WosV1DataClient {
       } else {
         return { data: null, error: { code: 'PT409' } };
       }
+      this.history.push({
+        organization_id: organizationId,
+        entity_type: 'PRODUCTION_ORDER',
+        entity_id: order.id,
+        previous_status: previousStatus,
+        next_status: order.workflow_status,
+        reason_code: action,
+        created_at: '2026-11-23T00:00:04.000Z',
+      });
       const result = {
         status: 'APPLIED',
         orderId: order.id,
@@ -636,6 +650,15 @@ class FakeClient implements WosV1DataClient {
       if (typeof patch.productName === 'string') order.product_name = patch.productName;
       order.version = Number(order.version) + 1;
       order.version_label = 'V2';
+      this.history.push({
+        organization_id: organizationId,
+        entity_type: 'PRODUCTION_ORDER',
+        entity_id: order.id,
+        previous_status: 'NEEDS_INFORMATION',
+        next_status: 'NEEDS_INFORMATION',
+        reason_code: 'P2_OFFICE_SAVE_CORRECTION',
+        created_at: '2026-11-23T00:00:05.000Z',
+      });
       const result = {
         status: 'SAVED',
         orderId: order.id,
@@ -676,7 +699,7 @@ class FakeClient implements WosV1DataClient {
         previous_status: 'NEEDS_INFORMATION',
         next_status: 'WORKSHOP_REVIEW',
         reason_code: 'P2_OFFICE_RESUBMIT_CORRECTION',
-        created_at: '2026-11-23T00:00:05.000Z',
+        created_at: '2026-11-23T00:00:06.000Z',
         metadata: {
           newVersion: order.version,
           newVersionLabel: order.version_label,
@@ -1296,6 +1319,19 @@ try {
   });
   assert.equal(saved.status, 200);
 
+  const savedWithoutResubmit = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=DOCUMENT_REVIEW'
+      + '&query=WOS-SYNTHETIC-RETURN-REVISION',
+  });
+  assert.equal(savedWithoutResubmit.status, 200);
+  const savedStageData = savedWithoutResubmit.json.data as Row;
+  assert.equal(savedStageData.total, 1);
+  const savedStageItem = (savedStageData.items as Row[])[0];
+  assert.equal(savedStageItem.workflow_status, 'NEEDS_INFORMATION');
+  assert.equal(savedStageItem.status_origin, 'WORKSHOP_REVIEW');
+  assert.equal(savedStageItem.stage_key, 'DOCUMENT_REVIEW');
+
   const resubmitted = await call({
     userId: officeUserId,
     path: '/api/workshop-orders/v1',
@@ -1549,6 +1585,7 @@ try {
     workflow_status: 'CANCELLED',
   });
 
+  const originLookupsBeforeWorkspace = fake.originLookupArgs.length;
   const allStagesFirst = await call({
     userId: operatorUserId,
     path: '/api/workshop-orders/v1?view=inbox&stage=ALL',
@@ -1573,6 +1610,11 @@ try {
   assert.equal(secondItems.length, 20);
   const firstIds = new Set((allData.items as Row[]).map(row => row.id));
   assert(secondItems.every(row => !firstIds.has(row.id)));
+  assert.equal(
+    fake.originLookupArgs.length,
+    originLookupsBeforeWorkspace,
+    'workspace list must reuse origin_status from the count snapshot',
+  );
 
   const materialStage = await call({
     userId: operatorUserId,

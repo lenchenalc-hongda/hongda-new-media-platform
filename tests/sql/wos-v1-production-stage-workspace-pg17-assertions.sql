@@ -87,27 +87,28 @@ CREATE POLICY test_manufacturing_projects_same_org
 
 DO $acl_assertions$
 BEGIN
-  IF (
-    SELECT prosecdef
-    FROM pg_proc
-    WHERE oid =
-      'public.wos_v1_production_order_workspace(text,text,date,date,text,timestamptz,uuid,integer)'::regprocedure
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc function
+    WHERE function.pronamespace = 'public'::regnamespace
+      AND function.proname IN (
+        'wos_v1_production_order_workspace',
+        'wos_v1_production_stage_origins',
+        'wos_v1_production_stage_key'
+      )
+      AND (
+        function.prosecdef
+        OR function.proconfig IS DISTINCT FROM
+          ARRAY['search_path=""']::text[]
+        OR NOT has_function_privilege(
+          'authenticated',
+          function.oid,
+          'EXECUTE'
+        )
+        OR has_function_privilege('anon', function.oid, 'EXECUTE')
+      )
   ) THEN
-    RAISE EXCEPTION 'WORKSPACE_MUST_BE_SECURITY_INVOKER';
-  END IF;
-  IF NOT has_function_privilege(
-    'authenticated',
-    'public.wos_v1_production_order_workspace(text,text,date,date,text,timestamptz,uuid,integer)',
-    'EXECUTE'
-  ) THEN
-    RAISE EXCEPTION 'AUTHENTICATED_EXECUTE_MISSING';
-  END IF;
-  IF has_function_privilege(
-    'anon',
-    'public.wos_v1_production_order_workspace(text,text,date,date,text,timestamptz,uuid,integer)',
-    'EXECUTE'
-  ) THEN
-    RAISE EXCEPTION 'ANON_EXECUTE_MUST_BE_DENIED';
+    RAISE EXCEPTION 'WORKSPACE_FUNCTION_SECURITY_MISMATCH';
   END IF;
 END;
 $acl_assertions$;
@@ -265,7 +266,7 @@ INSERT INTO public.wos_status_history (
     '10000000-0000-4000-8000-000000000002',
     'sales',
     'DOCUMENTS_INCOMPLETE',
-    now()
+    '2026-12-01T02:00:00Z'
   ),
   (
     '30000000-0000-4000-8000-000000000001',
@@ -276,7 +277,145 @@ INSERT INTO public.wos_status_history (
     '10000000-0000-4000-8000-000000000002',
     'sales',
     'MATERIAL_BLOCKED',
-    now()
+    '2026-12-01T02:06:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '50000000-0000-4000-8000-000000000004',
+    'NEEDS_INFORMATION',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'P2_OFFICE_SAVE_CORRECTION',
+    '2026-12-01T02:01:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000013',
+    'PAUSED',
+    'BLOCKED',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'PRODUCTION_PAUSED_BLOCKED',
+    '2026-12-01T03:00:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000014',
+    'PAUSED',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'PAUSED_INFORMATION_RETURN',
+    '2026-12-01T03:01:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000015',
+    'WORKSHOP_REVIEW',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'OLD_VALID_ORIGIN',
+    '2026-12-01T03:02:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000015',
+    NULL,
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'LATEST_NULL_ORIGIN',
+    '2026-12-01T03:03:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000016',
+    'READY_TO_START',
+    'BLOCKED',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'OLD_VALID_ORIGIN',
+    '2026-12-01T03:04:00Z'
+  ),
+  (
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000016',
+    'UNRECOGNIZED_SOURCE',
+    'BLOCKED',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'LATEST_UNKNOWN_ORIGIN',
+    '2026-12-01T03:05:00Z'
+  );
+
+INSERT INTO public.wos_status_history (
+  id,
+  organization_id,
+  entity_type,
+  entity_id,
+  previous_status,
+  next_status,
+  actor_profile_id,
+  actor_role,
+  reason_code,
+  created_at
+) VALUES
+  (
+    '31000000-0000-4000-8000-000000000001',
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000017',
+    'WORKSHOP_REVIEW',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'OLD_VALID_ORIGIN',
+    '2026-12-01T03:06:00Z'
+  ),
+  (
+    '31000000-0000-4000-8000-000000000002',
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000017',
+    '',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'LATEST_EMPTY_ORIGIN',
+    '2026-12-01T03:07:00Z'
+  ),
+  (
+    '31000000-0000-4000-8000-000000000003',
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000018',
+    'UNRECOGNIZED_SOURCE',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'SAME_TIMESTAMP_LOWER_ID',
+    '2026-12-01T03:08:00Z'
+  ),
+  (
+    '31000000-0000-4000-8000-000000000004',
+    '30000000-0000-4000-8000-000000000001',
+    'PRODUCTION_ORDER',
+    '52000000-0000-4000-8000-000000000018',
+    'WORKSHOP_REVIEW',
+    'NEEDS_INFORMATION',
+    '10000000-0000-4000-8000-000000000002',
+    'sales',
+    'SAME_TIMESTAMP_HIGHER_ID',
+    '2026-12-01T03:08:00Z'
   );
 
 INSERT INTO public.wos_production_orders (
@@ -323,6 +462,83 @@ SELECT
   now(),
   now() + (index || ' seconds')::interval
 FROM generate_series(1, 55) AS index;
+
+INSERT INTO public.wos_production_orders (
+  id,
+  organization_id,
+  customer_name_snapshot,
+  order_number,
+  product_name,
+  sales_owner_profile_id,
+  project_owner_profile_id,
+  priority,
+  is_urgent,
+  version_label,
+  workflow_status,
+  requested_quantity,
+  current_batch_quantity,
+  planned_ship_date,
+  product_material,
+  created_by_profile_id,
+  submitted_at,
+  version,
+  created_at,
+  updated_at
+)
+SELECT
+  extra.id,
+  '30000000-0000-4000-8000-000000000001',
+  'Synthetic Customer',
+  extra.order_number,
+  'Synthetic Product',
+  '10000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000002',
+  'MEDIUM',
+  false,
+  'V1',
+  extra.workflow_status,
+  100,
+  100,
+  '2026-12-20',
+  'PP',
+  '10000000-0000-4000-8000-000000000002',
+  now(),
+  1,
+  now(),
+  now()
+FROM (
+  VALUES
+    (
+      '52000000-0000-4000-8000-000000000013'::uuid,
+      'BLOCKED',
+      'WOS-EXCEPTION-BLOCKED-PAUSED'
+    ),
+    (
+      '52000000-0000-4000-8000-000000000014'::uuid,
+      'NEEDS_INFORMATION',
+      'WOS-EXCEPTION-NEEDS-PAUSED'
+    ),
+    (
+      '52000000-0000-4000-8000-000000000015'::uuid,
+      'NEEDS_INFORMATION',
+      'WOS-EXCEPTION-LATEST-NULL'
+    ),
+    (
+      '52000000-0000-4000-8000-000000000016'::uuid,
+      'BLOCKED',
+      'WOS-EXCEPTION-LATEST-UNKNOWN'
+    ),
+    (
+      '52000000-0000-4000-8000-000000000017'::uuid,
+      'NEEDS_INFORMATION',
+      'WOS-EXCEPTION-LATEST-EMPTY'
+    ),
+    (
+      '52000000-0000-4000-8000-000000000018'::uuid,
+      'NEEDS_INFORMATION',
+      'WOS-EXCEPTION-SAME-TIMESTAMP'
+    )
+) AS extra(id, workflow_status, order_number);
 
 INSERT INTO public.wos_production_orders (
   id,
@@ -409,6 +625,7 @@ DECLARE
   v_material jsonb;
   v_completed jsonb;
   v_origins jsonb;
+  v_origins_replay jsonb;
   v_cursor_parts text[];
   v_date_filtered jsonb;
   v_owner_filtered jsonb;
@@ -419,13 +636,13 @@ BEGIN
   v_all := public.wos_v1_production_order_workspace(
     'ALL', NULL, NULL, NULL, NULL, NULL, NULL, 50
   );
-  IF (v_all->>'total')::integer <> 69 THEN
+  IF (v_all->>'total')::integer <> 75 THEN
     RAISE EXCEPTION 'ALL_TOTAL_WRONG: %', v_all->>'total';
   END IF;
   IF jsonb_array_length(v_all->'items') <> 50 THEN
     RAISE EXCEPTION 'ALL_FIRST_PAGE_WRONG';
   END IF;
-  IF (v_all->'counts'->>'ALL')::integer <> 69 THEN
+  IF (v_all->'counts'->>'ALL')::integer <> 75 THEN
     RAISE EXCEPTION 'ALL_COUNT_WRONG';
   END IF;
   IF (v_all->'counts'->>'COMPLETED')::integer <> 1
@@ -433,13 +650,13 @@ BEGIN
     RAISE EXCEPTION 'HISTORY_COUNTS_WRONG';
   END IF;
   IF (v_all->'counts'->>'PENDING_ACCEPTANCE')::integer <> 57
-    OR (v_all->'counts'->>'DOCUMENT_REVIEW')::integer <> 2
+    OR (v_all->'counts'->>'DOCUMENT_REVIEW')::integer <> 3
     OR (v_all->'counts'->>'MATERIAL_PREPARATION')::integer <> 3
     OR (v_all->'counts'->>'PENDING_SCHEDULING')::integer <> 1
     OR (v_all->'counts'->>'PENDING_START')::integer <> 2
-    OR (v_all->'counts'->>'PRODUCTION')::integer <> 2
+    OR (v_all->'counts'->>'PRODUCTION')::integer <> 4
     OR (v_all->'counts'->>'PENDING_SHIPMENT')::integer <> 2
-    OR (v_all->'counts'->>'UNKNOWN')::integer <> 0 THEN
+    OR (v_all->'counts'->>'UNKNOWN')::integer <> 3 THEN
     RAISE EXCEPTION 'FULL_STAGE_COUNT_MATRIX_WRONG:%',
       v_all->'counts'::text;
   END IF;
@@ -458,7 +675,7 @@ BEGIN
     v_cursor_parts[2]::uuid,
     50
   );
-  IF jsonb_array_length(v_second->'items') <> 19 THEN
+  IF jsonb_array_length(v_second->'items') <> 25 THEN
     RAISE EXCEPTION 'SECOND_PAGE_WRONG: %',
       jsonb_array_length(v_second->'items');
   END IF;
@@ -505,12 +722,42 @@ BEGIN
 
   v_origins := public.wos_v1_production_stage_origins(ARRAY[
     '50000000-0000-4000-8000-000000000004'::uuid,
-    '50000000-0000-4000-8000-000000000012'::uuid
+    '50000000-0000-4000-8000-000000000012'::uuid,
+    '52000000-0000-4000-8000-000000000013'::uuid,
+    '52000000-0000-4000-8000-000000000014'::uuid,
+    '52000000-0000-4000-8000-000000000015'::uuid,
+    '52000000-0000-4000-8000-000000000016'::uuid,
+    '52000000-0000-4000-8000-000000000017'::uuid,
+    '52000000-0000-4000-8000-000000000018'::uuid
+  ]);
+  v_origins_replay := public.wos_v1_production_stage_origins(ARRAY[
+    '50000000-0000-4000-8000-000000000004'::uuid,
+    '50000000-0000-4000-8000-000000000012'::uuid,
+    '52000000-0000-4000-8000-000000000013'::uuid,
+    '52000000-0000-4000-8000-000000000014'::uuid,
+    '52000000-0000-4000-8000-000000000015'::uuid,
+    '52000000-0000-4000-8000-000000000016'::uuid,
+    '52000000-0000-4000-8000-000000000017'::uuid,
+    '52000000-0000-4000-8000-000000000018'::uuid
   ]);
   IF v_origins->>'50000000-0000-4000-8000-000000000004'
       <> 'WORKSHOP_REVIEW'
     OR v_origins->>'50000000-0000-4000-8000-000000000012'
-      <> 'WAITING_MATERIAL' THEN
+      <> 'WAITING_MATERIAL'
+    OR v_origins->>'52000000-0000-4000-8000-000000000013'
+      <> 'PAUSED'
+    OR v_origins->>'52000000-0000-4000-8000-000000000014'
+      <> 'PAUSED'
+    OR NOT (v_origins ? '52000000-0000-4000-8000-000000000015')
+    OR v_origins->'52000000-0000-4000-8000-000000000015'
+      IS DISTINCT FROM 'null'::jsonb
+    OR v_origins->>'52000000-0000-4000-8000-000000000016'
+      <> 'UNRECOGNIZED_SOURCE'
+    OR v_origins->>'52000000-0000-4000-8000-000000000017'
+      <> ''
+    OR v_origins->>'52000000-0000-4000-8000-000000000018'
+      <> 'WORKSHOP_REVIEW'
+    OR v_origins_replay IS DISTINCT FROM v_origins THEN
     RAISE EXCEPTION 'ORIGIN_ANCHOR_WRONG';
   END IF;
 
@@ -532,7 +779,7 @@ BEGIN
   v_sales := public.wos_v1_production_order_workspace(
     'ALL', NULL, NULL, NULL, NULL, NULL, NULL, 100
   );
-  IF (v_sales->>'total')::integer <> 68 THEN
+  IF (v_sales->>'total')::integer <> 74 THEN
     RAISE EXCEPTION 'SALES_SCOPE_WRONG: %', v_sales->>'total';
   END IF;
   IF EXISTS (

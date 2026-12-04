@@ -98,6 +98,21 @@ const ALLOWED_EXCEPTION_ORIGINS = new Set([
   'READY_FOR_SHIPMENT',
 ]);
 
+const EXCEPTION_ORIGIN_STAGE_BY_STATUS: Readonly<
+  Record<string, WosProductionStageKey>
+> = {
+  ...NORMAL_STAGE_BY_STATUS,
+  PAUSED: 'PRODUCTION',
+};
+
+function exceptionOriginStage(
+  originStatus: string | null,
+): WosProductionStageKey | undefined {
+  return originStatus && ALLOWED_EXCEPTION_ORIGINS.has(originStatus)
+    ? EXCEPTION_ORIGIN_STAGE_BY_STATUS[originStatus]
+    : undefined;
+}
+
 function stageDefinition(
   key: WosProductionStageKey,
 ): WosProductionStageDefinition {
@@ -262,10 +277,7 @@ export function deriveWosProductionStage(input: {
   }
 
   if (status === 'NEEDS_INFORMATION') {
-    const originStage = originStatus
-      && ALLOWED_EXCEPTION_ORIGINS.has(originStatus)
-      ? NORMAL_STAGE_BY_STATUS[originStatus]
-      : undefined;
+    const originStage = exceptionOriginStage(originStatus);
     return presentation({
       workflowStatus: status,
       originStatus,
@@ -291,10 +303,7 @@ export function deriveWosProductionStage(input: {
   }
 
   if (status === 'BLOCKED') {
-    const originStage = originStatus
-      && ALLOWED_EXCEPTION_ORIGINS.has(originStatus)
-      ? NORMAL_STAGE_BY_STATUS[originStatus]
-      : undefined;
+    const originStage = exceptionOriginStage(originStatus);
     return presentation({
       workflowStatus: status,
       originStatus,
