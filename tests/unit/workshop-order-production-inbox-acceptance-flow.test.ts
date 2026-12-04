@@ -97,6 +97,13 @@ assert.deepEqual(validateWosOperatorActionNote('资料还没看完'), {
   valid: false,
   message: '已输入 6 字，还需至少 4 字。',
 });
+assert.deepEqual(validateWosOperatorActionNote('😀😀😀😀😀'), {
+  length: 5,
+  remaining: 5,
+  valid: false,
+  message: '已输入 5 字，还需至少 5 字。',
+});
+assert.equal(validateWosOperatorActionNote('😀'.repeat(500)).valid, true);
 assert.equal(
   validateWosOperatorActionNote('已核对订单资料并确认接单').valid,
   true,
@@ -123,6 +130,22 @@ assert.match(
   wosOperatorActionErrorMessage('WOS_V1_UNVERIFIED_TRANSACTION_RESULT'),
   /结果未通过验证/,
 );
+assert.match(
+  wosOperatorActionErrorMessage('CURRENT_VERSION_BASELINE_REQUIRED'),
+  /Baseline/,
+);
+assert.match(
+  wosOperatorActionErrorMessage('RESUBMISSION_NOT_VERIFIED'),
+  /来源回执验证/,
+);
+assert.match(
+  wosOperatorActionErrorMessage('ORIGINAL_RECEIPT_MISSING'),
+  /原始提交回执缺失/,
+);
+assert.match(
+  wosOperatorActionErrorMessage('DOCUMENT_BLOCKER_NOT_FOUND'),
+  /阻塞项不存在或已关闭/,
+);
 assert.doesNotMatch(
   wosOperatorActionErrorMessage('UNKNOWN_SAFE_CODE'),
   /^操作失败$/,
@@ -145,18 +168,23 @@ for (const marker of [
   'onClick={() => openOperation(option.action)}',
   'onClick={() => { void submit(); }}',
   'autoFocus',
+  'maxLength={1000}',
   'aria-live="polite"',
   '{validation.message}',
   'selected.confirmLabel',
   'pending.current?.fingerprint',
   'onRefreshRequired',
   '网络中断，执行结果未知',
+  'isWosV1RpcResult(body, row)',
+  'Array.from(event.target.value)',
 ]) {
   assert(operatorActions.includes(marker),
     'operator confirmation panel missing ' + marker);
 }
 assert(!operatorActions.includes("setReason('')"),
   'repeat or cancel must not silently clear the employee note');
+assert(!operatorActions.includes("['APPLIED', 'REPLAYED']"),
+  'do not duplicate the RPC result contract in the UI');
 assert(operatorActions.includes('reasonByAction[openAction]'),
   'each action must retain its own note draft');
 assert(inbox.includes('actionNotices'),
@@ -169,6 +197,10 @@ for (const marker of [
   'INVALID_TRANSITION',
   'DOCUMENT_BLOCKER_OPEN',
   'CURRENT_VERSION_IMAGE_SET_MISMATCH',
+  'CURRENT_VERSION_BASELINE_REQUIRED',
+  'RESUBMISSION_NOT_VERIFIED',
+  'ORIGINAL_RECEIPT_MISSING',
+  'DOCUMENT_BLOCKER_NOT_FOUND',
 ]) {
   assert(handler.includes(marker), 'handler must expose specific code ' + marker);
 }

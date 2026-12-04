@@ -231,7 +231,7 @@ export interface WosOperatorActionNoteValidation {
 export function validateWosOperatorActionNote(
   value: string,
 ): WosOperatorActionNoteValidation {
-  const length = value.trim().length;
+  const length = Array.from(value.trim()).length;
   if (length === 0) {
     return {
       length,
@@ -286,6 +286,14 @@ export function wosOperatorActionErrorMessage(code: string): string {
       return '当前仍有资料阻塞项，请先处理退回资料，再确认进入物料验收。';
     case 'CURRENT_VERSION_IMAGE_SET_MISMATCH':
       return '当前业务版本的四张必需图片不完整或已失效，不能进入物料验收。';
+    case 'CURRENT_VERSION_BASELINE_REQUIRED':
+      return '当前业务版本尚未建立有效 Baseline，不能完成修订复核。';
+    case 'RESUBMISSION_NOT_VERIFIED':
+      return '办公室重新提交的当前版本未通过来源回执验证，不能完成修订复核。';
+    case 'ORIGINAL_RECEIPT_MISSING':
+      return '原始提交回执缺失，不能证明当前修订来源，请办公室核对后重新提交。';
+    case 'DOCUMENT_BLOCKER_NOT_FOUND':
+      return '退回资料对应的阻塞项不存在或已关闭，当前修订复核不能继续。';
     case 'WOS_V1_TRANSACTION_UNAVAILABLE':
       return '数据库事务暂不可用，结果尚未确认。请先刷新核对，必要时保持原说明重试。';
     default:

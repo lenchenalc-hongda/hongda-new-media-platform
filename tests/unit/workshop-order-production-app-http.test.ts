@@ -945,6 +945,25 @@ try {
   });
   assert.equal(receiptMismatch.status, 409);
   assert.equal(receiptMismatch.json.code, 'SOURCE_RECEIPT_MISMATCH');
+  fake.operatorError = {
+    code: 'PT409',
+    message: 'CURRENT_VERSION_BASELINE_REQUIRED',
+  };
+  const baselineRequired = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: createdOrderId,
+      expectedVersion: 2,
+      requestId: '82345678-1234-4234-8234-123456789098',
+      action: 'ACCEPT',
+      reason: 'Synthetic current-version Baseline requirement must be precise.',
+    },
+  });
+  assert.equal(baselineRequired.status, 409);
+  assert.equal(baselineRequired.json.code, 'CURRENT_VERSION_BASELINE_REQUIRED');
   fake.operatorError = null;
 
   const acceptRequestId = '92345678-1234-4234-8234-123456789012';

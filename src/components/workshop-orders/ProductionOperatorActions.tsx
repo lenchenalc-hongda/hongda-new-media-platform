@@ -12,6 +12,7 @@ import {
   fetchWosV1,
   isWosV1VerifiedOperation,
 } from '@/lib/workshop-orders/production-app-client';
+import { isWosV1RpcResult } from '@/lib/workshop-orders/production-app-contract';
 import {
   formatDateOnly,
   type WosInboxDetail,
@@ -142,15 +143,7 @@ export default function ProductionOperatorActions({
 
       const data = object(result.data);
       const row = object(data?.result);
-      if (!row
-        || !['APPLIED', 'REPLAYED'].includes(String(row.status))
-        || row.orderId !== order.id
-        || row.requestId !== requestId
-        || row.expectedVersion !== order.version
-        || row.version !== order.version + 1
-        || typeof row.workflowStatus !== 'string'
-        || typeof row.versionLabel !== 'string'
-        || row.canStart !== false) {
+      if (!row || !isWosV1RpcResult(body, row)) {
         pending.current = null;
         onRefreshRequired({
           orderId: order.id,
@@ -269,13 +262,15 @@ export default function ProductionOperatorActions({
             <textarea
               autoFocus
               rows={4}
-              maxLength={500}
+              maxLength={1000}
               value={reason}
               disabled={busy}
               onChange={event => {
                 setReasonByAction(current => ({
                   ...current,
-                  [selected.action]: event.target.value,
+                  [selected.action]: Array.from(event.target.value)
+                    .slice(0, 500)
+                    .join(''),
                 }));
                 setMessage('');
               }}

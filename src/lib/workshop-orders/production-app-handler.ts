@@ -706,6 +706,18 @@ function rpcErrorResponse(error: unknown): Response {
     if (message === 'CURRENT_VERSION_IMAGE_SET_MISMATCH') {
       return json(409, 'CURRENT_VERSION_IMAGE_SET_MISMATCH');
     }
+    if (message === 'CURRENT_VERSION_BASELINE_REQUIRED') {
+      return json(409, 'CURRENT_VERSION_BASELINE_REQUIRED');
+    }
+    if (message === 'RESUBMISSION_NOT_VERIFIED') {
+      return json(409, 'RESUBMISSION_NOT_VERIFIED');
+    }
+    if (message === 'ORIGINAL_RECEIPT_MISSING') {
+      return json(409, 'ORIGINAL_RECEIPT_MISSING');
+    }
+    if (message === 'DOCUMENT_BLOCKER_NOT_FOUND') {
+      return json(409, 'DOCUMENT_BLOCKER_NOT_FOUND');
+    }
     return json(409, 'VERSION_OR_IDEMPOTENCY_CONFLICT');
   }
   if (code === '22023') return json(400, 'INVALID_INPUT');
