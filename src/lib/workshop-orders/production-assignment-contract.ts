@@ -153,7 +153,8 @@ export function wosWorkerRoleLabel(role: unknown): string {
 }
 
 export function isWosPrimaryWorkerRoleEligible(role: unknown): boolean {
-  return role === 'MACHINE_OPERATOR';
+  return typeof role === 'string'
+    && (WOS_WORKSHOP_WORKER_ROLES as readonly string[]).includes(role);
 }
 
 function object(value: unknown): Record<string, unknown> | null {
