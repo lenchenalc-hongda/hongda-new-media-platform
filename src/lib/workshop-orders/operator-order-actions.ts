@@ -6,6 +6,18 @@ import type {
   WosInboxDetail,
   WosInboxOrder,
 } from './production-order-presentation';
+import {
+  countWosOperatorNote,
+  normalizeWosOperatorNote,
+  WOS_OPERATOR_NOTE_MAX,
+  WOS_OPERATOR_NOTE_MIN,
+} from './operator-note';
+
+export {
+  normalizeWosOperatorNote as normalizeWosOperatorActionNote,
+  WOS_OPERATOR_NOTE_MAX as WOS_OPERATOR_ACTION_NOTE_MAX,
+  WOS_OPERATOR_NOTE_MIN as WOS_OPERATOR_ACTION_NOTE_MIN,
+} from './operator-note';
 
 export const WOS_OPERATOR_WORKFLOW_ACTIONS = [
   'ACCEPT',
@@ -34,24 +46,24 @@ const OPTIONS: Readonly<Record<WosOperatorWorkflowAction, WosOperatorWorkflowAct
   ACCEPT: {
     action: 'ACCEPT',
     label: '确认接单',
-    description: '接单后订单进入车间资料审阅，不代表物料已验收或允许开工。',
-    defaultNote: '已核对当前版本订单资料，确认接单并进入车间审阅。',
+    description: '接单表示车间已收到并开始审阅当前订单，不代表物料齐套、签样通过或允许开工。',
+    defaultNote: '',
     buttonLabel: '接单',
     confirmLabel: '确认接单',
-    noteLabel: '接单核对说明',
-    notePlaceholder: '请说明已核对的加工项目、产品、数量、交期及当前版本资料。',
+    noteLabel: '添加备注（选填）',
+    notePlaceholder: '可填写接单补充说明，也可以直接确认。',
     successTitle: '已成功接单',
     nextStep: '下一步：核对当前版本资料，确认后进入物料验收。',
   },
   REVIEW_DOCUMENTS: {
     action: 'REVIEW_DOCUMENTS',
     label: '资料核对通过，进入物料验收',
-    description: '只确认当前版本资料可以进入物料准备，不代表图片 Proof 有效或允许开工。',
-    defaultNote: '已核对当前版本订单资料，确认进入物料验收。',
+    description: '确认当前版本资料可以进入物料验收。该操作不代表物料已到齐、签样已经通过或允许开工。',
+    defaultNote: '',
     buttonLabel: '资料核对通过',
     confirmLabel: '确认资料核对通过',
-    noteLabel: '资料核对说明',
-    notePlaceholder: '请说明已核对的订单资料和当前版本证据，确认进入物料验收。',
+    noteLabel: '核对备注（选填）',
+    notePlaceholder: '可填写核对补充说明，也可以直接确认。',
     successTitle: '资料核对已通过',
     nextStep: '下一步：在物料验收工作台完成 M2 实物流转和签样确认。',
   },
@@ -71,18 +83,15 @@ const OPTIONS: Readonly<Record<WosOperatorWorkflowAction, WosOperatorWorkflowAct
     action: 'REVIEW_CORRECTION',
     label: '复核最新修订',
     description: '核对办公室重新提交的当前版本，并解除对应资料阻塞。',
-    defaultNote: '已核对办公室重新提交的当前版本及退回原因，确认进入物料准备。',
+    defaultNote: '',
     buttonLabel: '复核最新修订',
     confirmLabel: '确认复核修订',
-    noteLabel: '修订复核说明',
-    notePlaceholder: '请说明已核对的最新修订、退回原因及资料变化。',
+    noteLabel: '修订复核备注（选填）',
+    notePlaceholder: '可填写复核补充说明，也可以直接确认。',
     successTitle: '修订复核已通过',
     nextStep: '下一步：在物料验收工作台完成 M2 实物流转和签样确认。',
   },
 };
-
-export const WOS_OPERATOR_ACTION_NOTE_MIN = 10;
-export const WOS_OPERATOR_ACTION_NOTE_MAX = 500;
 
 export interface WosOperatorActionNotice {
   readonly orderId: string;
@@ -185,6 +194,19 @@ export function wosOperatorActionOption(
   return OPTIONS[action];
 }
 
+export function wosOperatorActionRequiresNote(
+  action: WosOperatorWorkflowAction,
+): boolean {
+  return action === 'RETURN_FOR_INFORMATION';
+}
+
+export function toggleWosOperatorAction(
+  current: WosOperatorWorkflowAction | null,
+  next: WosOperatorWorkflowAction,
+): WosOperatorWorkflowAction | null {
+  return current === next ? null : next;
+}
+
 function productionInboxCurrentResubmission(
   order: Pick<
     WosInboxOrder,
@@ -230,18 +252,38 @@ export interface WosOperatorActionNoteValidation {
 
 export function validateWosOperatorActionNote(
   value: string,
+  action: WosOperatorWorkflowAction,
 ): WosOperatorActionNoteValidation {
-  const length = Array.from(value.trim()).length;
+  const required = wosOperatorActionRequiresNote(action);
+  const length = countWosOperatorNote(value);
+  if (length > WOS_OPERATOR_NOTE_MAX) {
+    return {
+      length,
+      remaining: 0,
+      valid: false,
+      message: `最多填写 ${WOS_OPERATOR_NOTE_MAX} 字，请删减后再提交。`,
+    };
+  }
+  if (!required) {
+    return {
+      length,
+      remaining: 0,
+      valid: true,
+      message: length === 0
+        ? '备注选填，可直接确认。'
+        : `已输入 ${length} 字；确认后会写入审计记录。`,
+    };
+  }
   if (length === 0) {
     return {
       length,
-      remaining: WOS_OPERATOR_ACTION_NOTE_MIN,
+      remaining: WOS_OPERATOR_NOTE_MIN,
       valid: false,
-      message: `请填写至少 ${WOS_OPERATOR_ACTION_NOTE_MIN} 字的核对或退回说明。`,
+      message: `请填写至少 ${WOS_OPERATOR_NOTE_MIN} 字的退回资料原因。`,
     };
   }
-  if (length < WOS_OPERATOR_ACTION_NOTE_MIN) {
-    const remaining = WOS_OPERATOR_ACTION_NOTE_MIN - length;
+  if (length < WOS_OPERATOR_NOTE_MIN) {
+    const remaining = WOS_OPERATOR_NOTE_MIN - length;
     return {
       length,
       remaining,
@@ -252,12 +294,15 @@ export function validateWosOperatorActionNote(
   return {
     length,
     remaining: 0,
-    valid: length <= WOS_OPERATOR_ACTION_NOTE_MAX,
+    valid: true,
     message: `已输入 ${length} 字，可以确认。`,
   };
 }
 
-export function wosOperatorActionErrorMessage(code: string): string {
+export function wosOperatorActionErrorMessage(
+  code: string,
+  action?: WosOperatorWorkflowAction,
+): string {
   switch (code) {
     case 'UNAUTHENTICATED':
       return '登录已失效，请重新登录后再操作。';
@@ -266,7 +311,9 @@ export function wosOperatorActionErrorMessage(code: string): string {
     case 'WOS_V1_WRITES_DISABLED':
       return '系统当前禁止提交，请联系管理员开启正式写入 Gate。';
     case 'INVALID_INPUT':
-      return '提交内容未通过校验，请检查核对说明是否为 10 至 500 字。';
+      return action && !wosOperatorActionRequiresNote(action)
+        ? '提交内容未通过校验，请检查可选备注是否不超过 500 字。'
+        : '提交内容未通过校验，请检查退回资料原因是否为 10 至 500 字。';
     case 'VERSION_CONFLICT':
     case 'IDEMPOTENCY_CONFLICT':
     case 'VERSION_OR_IDEMPOTENCY_CONFLICT':

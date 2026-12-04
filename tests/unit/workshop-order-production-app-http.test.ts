@@ -121,6 +121,8 @@ class FakeClient implements WosV1DataClient {
   loseSubmitResponse = false;
   loseOperatorResponse = false;
   operatorError: { code: string; message?: string } | null = null;
+  readonly operatorActionArgs: Row[] = [];
+  readonly reviewCorrectionArgs: Row[] = [];
   readonly profiles: Row[] = [
     {
       id: officeProfileId,
@@ -398,6 +400,7 @@ class FakeClient implements WosV1DataClient {
       return { data: result, error: null };
     }
     if (name === 'wos_operator_order_action') {
+      this.operatorActionArgs.push({ ...args });
       const key = String(args.p_request_id);
       const prior = this.actions.get(key);
       if (prior) return { data: { ...prior, status: 'REPLAYED' }, error: null };
@@ -520,6 +523,7 @@ class FakeClient implements WosV1DataClient {
       return { data: result, error: null };
     }
     if (name === 'wos_operator_review_correction') {
+      this.reviewCorrectionArgs.push({ ...args });
       const key = String(args.p_request_id);
       const prior = this.reviews.get(key);
       if (prior) return { data: { ...prior, status: 'REPLAYED' }, error: null };
@@ -978,7 +982,6 @@ try {
       expectedVersion: 2,
       requestId: acceptRequestId,
       action: 'ACCEPT',
-      reason: 'Synthetic operator accepts the current submitted order.',
     },
   });
   assert.equal(lostAccept.status, 503);
@@ -992,7 +995,6 @@ try {
       expectedVersion: 2,
       requestId: acceptRequestId,
       action: 'ACCEPT',
-      reason: 'Synthetic operator accepts the current submitted order.',
     },
   });
   assert.equal(acceptedReplay.status, 200);
@@ -1000,6 +1002,13 @@ try {
   assert.equal(
     ((acceptedReplay.json.data as Row).result as Row).status,
     'REPLAYED',
+  );
+  assert(
+    fake.operatorActionArgs.some(args =>
+      args.p_request_id === acceptRequestId
+      && args.p_action === 'ACCEPT'
+      && args.p_reason === null),
+    'optional ACCEPT note must reach the RPC as null',
   );
   const staleAccept = await call({
     userId: operatorUserId,
@@ -1026,7 +1035,6 @@ try {
       expectedVersion: 3,
       requestId: 'b2345678-1234-4234-8234-123456789012',
       action: 'REVIEW_DOCUMENTS',
-      reason: 'Synthetic operator confirms the current documents and enters material review.',
     },
   });
   assert.equal(reviewedDocuments.status, 200);
@@ -1044,7 +1052,6 @@ try {
       expectedVersion: 3,
       requestId: 'b2345678-1234-4234-8234-123456789012',
       action: 'REVIEW_DOCUMENTS',
-      reason: 'Synthetic operator confirms the current documents and enters material review.',
     },
   });
   assert.equal(reviewedDocumentsReplay.status, 200);
@@ -1052,6 +1059,13 @@ try {
     (reviewedDocumentsReplay.json.data as Row).result &&
       ((reviewedDocumentsReplay.json.data as Row).result as Row).status,
     'REPLAYED',
+  );
+  assert(
+    fake.operatorActionArgs.some(args =>
+      args.p_request_id === 'b2345678-1234-4234-8234-123456789012'
+      && args.p_action === 'REVIEW_DOCUMENTS'
+      && args.p_reason === null),
+    'optional REVIEW_DOCUMENTS note must reach the RPC as null',
   );
   assert.equal(
     fake.orders.find(row => row.id === createdOrderId)?.workflow_status,
@@ -1066,6 +1080,29 @@ try {
     workflow_status: 'WORKSHOP_REVIEW',
     version: 3,
   });
+
+  for (const [suffix, reason] of [
+    ['0', ''],
+    ['1', '       '],
+    ['2', '资料不足'],
+    ['3', '😀'.repeat(501)],
+  ] as const) {
+    const invalidReturn = await call({
+      userId: operatorUserId,
+      path: '/api/workshop-orders/v1',
+      method: 'POST',
+      body: {
+        operation: 'OPERATOR_ACTION',
+        orderId: revisionOrderId,
+        expectedVersion: 3,
+        requestId: `c2345678-1234-4234-8234-12345678901${suffix}`,
+        action: 'RETURN_FOR_INFORMATION',
+        reason,
+      },
+    });
+    assert.equal(invalidReturn.status, 400);
+    assert.equal(invalidReturn.json.code, 'INVALID_INPUT');
+  }
 
   const returned = await call({
     userId: operatorUserId,
@@ -1120,13 +1157,18 @@ try {
       orderId: revisionOrderId,
       expectedVersion: 6,
       requestId: 'f2345678-1234-4234-8234-123456789012',
-      note: 'Synthetic operator reviews the current resubmitted revision.',
     },
   });
   assert.equal(reviewed.status, 200);
   assert.equal(
     ((reviewed.json.data as Row).result as Row).workflowStatus,
     'WAITING_MATERIAL',
+  );
+  assert(
+    fake.reviewCorrectionArgs.some(args =>
+      args.p_request_id === 'f2345678-1234-4234-8234-123456789012'
+      && args.p_note === null),
+    'optional REVIEW_CORRECTION note must reach the RPC as null',
   );
 
   const finalOrder = fake.orders.find(row => row.id === revisionOrderId);

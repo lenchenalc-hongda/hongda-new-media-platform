@@ -3,7 +3,11 @@
 import { useRef, useState } from 'react';
 import {
   getWosProductionInboxActions,
+  normalizeWosOperatorActionNote,
+  toggleWosOperatorAction,
   validateWosOperatorActionNote,
+  WOS_OPERATOR_ACTION_NOTE_MAX,
+  wosOperatorActionRequiresNote,
   wosOperatorActionErrorMessage,
   type WosOperatorActionNotice,
   type WosOperatorWorkflowAction,
@@ -63,12 +67,22 @@ export default function ProductionOperatorActions({
     ? actions.find(option => option.action === openAction) ?? null
     : null;
   const reason = openAction ? reasonByAction[openAction] ?? '' : '';
-  const validation = validateWosOperatorActionNote(reason);
+  const requiresNote = selected
+    ? wosOperatorActionRequiresNote(selected.action)
+    : false;
+  const validation = selected
+    ? validateWosOperatorActionNote(reason, selected.action)
+    : { length: 0, remaining: 0, valid: true, message: '' };
   const confirmationId = `operator-action-confirmation-${order.id}`;
   const confirmationTitleId = `${confirmationId}-title`;
+  const statusHint = order.workflow_status === 'WORKSHOP_REVIEW'
+    ? actions[0]?.action === 'REVIEW_CORRECTION'
+      ? '已接单 · 待复核修订'
+      : '已接单 · 待资料核对'
+    : null;
 
   function openOperation(action: WosOperatorWorkflowAction): void {
-    setOpenAction(action);
+    setOpenAction(current => toggleWosOperatorAction(current, action));
     setMessage('');
   }
 
@@ -77,12 +91,12 @@ export default function ProductionOperatorActions({
     const operation = selected.action === 'REVIEW_CORRECTION'
       ? 'REVIEW_CORRECTION'
       : 'OPERATOR_ACTION';
-    const cleanReason = reason.trim();
+    const cleanReason = normalizeWosOperatorActionNote(reason);
     const fingerprint = JSON.stringify({
       orderId: order.id,
       version: order.version,
       action: selected.action,
-      reason: cleanReason,
+      reason: cleanReason ?? '',
     });
     const requestId = pending.current?.fingerprint === fingerprint
       ? pending.current.requestId
@@ -97,7 +111,7 @@ export default function ProductionOperatorActions({
             orderId: order.id,
             expectedVersion: order.version,
             requestId,
-            note: cleanReason,
+            note: cleanReason ?? undefined,
           }
         : {
             operation: 'OPERATOR_ACTION' as const,
@@ -105,7 +119,7 @@ export default function ProductionOperatorActions({
             expectedVersion: order.version,
             requestId,
             action: selected.action as Exclude<WosOperatorWorkflowAction, 'REVIEW_CORRECTION'>,
-            reason: cleanReason,
+            reason: cleanReason ?? undefined,
           };
       const result = await fetchWosV1({
         method: 'POST',
@@ -114,7 +128,7 @@ export default function ProductionOperatorActions({
 
       if (!isWosV1VerifiedOperation(result, operation)) {
         const code = result.code || 'WOS_V1_UNVERIFIED_TRANSACTION_RESULT';
-        const failure = wosOperatorActionErrorMessage(code);
+        const failure = wosOperatorActionErrorMessage(code, selected.action);
         if ([
           'VERSION_CONFLICT',
           'IDEMPOTENCY_CONFLICT',
@@ -163,7 +177,9 @@ export default function ProductionOperatorActions({
         orderId: order.id,
         tone: 'success',
         title: selected.successTitle,
-        message: `${selected.successTitle}，操作说明已经写入正式审计记录。`,
+        message: cleanReason
+          ? `${selected.successTitle}，操作和补充备注已经写入正式审计记录。`
+          : `${selected.successTitle}，操作者、操作时间和事务回执已经写入正式审计记录。`,
         nextStep: selected.nextStep,
         action: selected.action,
         version: Number(row.version),
@@ -182,26 +198,30 @@ export default function ProductionOperatorActions({
 
   return (
     <section className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+      {statusHint && (
+        <p role="status" className="rounded-md border border-sky-200 bg-sky-50 p-3 text-xs font-semibold text-sky-950">
+          {statusHint}
+        </p>
+      )}
       <div className="grid gap-2 sm:grid-cols-2">
-        {actions.map((option, index) => {
+        {actions.map(option => {
           const active = openAction === option.action;
+          const panelId = `${confirmationId}-${option.action.toLowerCase()}`;
           return (
             <button
               key={option.action}
               type="button"
               aria-pressed={active}
               aria-expanded={active}
-              aria-controls={confirmationId}
+              aria-controls={panelId}
               disabled={busy}
               onClick={() => openOperation(option.action)}
-              className={index === 0
+              className={active
                 ? 'rounded-md bg-slate-900 px-4 py-3 text-left text-xs text-white disabled:opacity-50'
-                : (active
-                    ? 'rounded-md border border-slate-800 bg-slate-50 px-4 py-3 text-left text-xs text-slate-950 disabled:opacity-50'
-                    : 'rounded-md border border-slate-300 bg-white px-4 py-3 text-left text-xs text-slate-800 hover:bg-slate-50 disabled:opacity-50')}
+                : 'rounded-md border border-slate-300 bg-white px-4 py-3 text-left text-xs text-slate-800 hover:bg-slate-50 disabled:opacity-50'}
             >
               <span className="block font-semibold">{option.buttonLabel}</span>
-              <span className={index === 0
+              <span className={active
                 ? 'mt-1 block leading-5 text-slate-200'
                 : 'mt-1 block leading-5 text-slate-600'}>
                 {option.description}
@@ -213,7 +233,7 @@ export default function ProductionOperatorActions({
 
       {selected && (
         <section
-          id={confirmationId}
+          id={`${confirmationId}-${selected.action.toLowerCase()}`}
           role="dialog"
           aria-modal="false"
           aria-labelledby={confirmationTitleId}
@@ -258,18 +278,20 @@ export default function ProductionOperatorActions({
           )}
 
           <label className="mt-3 block text-xs font-medium text-slate-800">
-            {selected.noteLabel}（10 至 500 字）
+            {requiresNote
+              ? `${selected.noteLabel}（必填，10–500 字）`
+              : selected.noteLabel}
             <textarea
               autoFocus
               rows={4}
-              maxLength={1000}
+              maxLength={WOS_OPERATOR_ACTION_NOTE_MAX * 2}
               value={reason}
               disabled={busy}
               onChange={event => {
                 setReasonByAction(current => ({
                   ...current,
                   [selected.action]: Array.from(event.target.value)
-                    .slice(0, 500)
+                    .slice(0, WOS_OPERATOR_ACTION_NOTE_MAX)
                     .join(''),
                 }));
                 setMessage('');
