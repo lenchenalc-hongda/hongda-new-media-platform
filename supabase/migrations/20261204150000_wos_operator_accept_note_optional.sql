@@ -56,6 +56,17 @@ DECLARE
   v_image_categories text[];
   v_reason text;
 BEGIN
+  IF p_reason IS NULL THEN
+    v_reason := NULL;
+  ELSE
+    v_reason := NULLIF(regexp_replace(
+      p_reason,
+      U&'^[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+|[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+$',
+      '',
+      'g'
+    ), '');
+  END IF;
+
   IF auth.uid() IS NULL
     OR p_order_id IS NULL
     OR p_request_id IS NULL
@@ -68,21 +79,18 @@ BEGIN
     )
     OR (
       p_action = 'ACCEPT'
-      AND p_reason IS NOT NULL
-      AND length(btrim(p_reason, E' \t\n\r\f\v')) > 500
+      AND length(v_reason) > 500
     )
     OR (
       p_action <> 'ACCEPT'
       AND (
-        p_reason IS NULL
-        OR length(btrim(p_reason, E' \t\n\r\f\v')) NOT BETWEEN 10 AND 500
+        v_reason IS NULL
+        OR length(v_reason) NOT BETWEEN 10 AND 500
       )
     )
   THEN
     RAISE EXCEPTION 'INVALID_INPUT' USING ERRCODE = '22023';
   END IF;
-
-  v_reason := NULLIF(btrim(p_reason, E' \t\n\r\f\v'), '');
 
   SELECT count(*)::integer INTO v_profile_count
   FROM public.profiles profile

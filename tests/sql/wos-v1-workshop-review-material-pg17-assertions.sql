@@ -484,6 +484,18 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000049',
+      'RETURN_FOR_INFORMATION',
+      repeat(chr(160) || chr(8195), 5)
+    );
+    RAISE EXCEPTION 'RETURN_WITH_UNICODE_WHITESPACE_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   v_return := public.wos_operator_order_action(
     v_order_id,
     3,
