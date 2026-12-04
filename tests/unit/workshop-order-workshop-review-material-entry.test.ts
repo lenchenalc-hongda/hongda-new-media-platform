@@ -118,11 +118,17 @@ const m2 = readFileSync(
   'src/components/workshop-orders/ProductionM2Workbench.tsx',
   'utf8',
 );
+const operatorActions = readFileSync(
+  'src/components/workshop-orders/ProductionOperatorActions.tsx',
+  'utf8',
+);
 
-assert(inbox.includes("'REVIEW_DOCUMENTS'"));
-assert(inbox.includes('资料核对通过，进入物料验收'));
-assert(inbox.includes("['REVIEW_CORRECTION', 'RETURN_FOR_INFORMATION']"));
-assert(inbox.includes("['REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']"));
+assert(inbox.includes('<ProductionOperatorActions'));
+assert(operatorActions.includes('getWosProductionInboxActions'));
+assert(operatorActions.includes('selected.confirmLabel'));
+assert(operatorActions.includes('operator-action-confirmation'));
+assert(operatorActions.includes('fetchWosV1'));
+assert(operatorActions.includes('onRefreshRequired'));
 assert(inbox.includes("m2 && ['WAITING_MATERIAL', 'READINESS_CHECK'].includes("));
 assert(m2.includes("order.workflow_status === 'WAITING_MATERIAL'"));
 assert(m2.includes("'FINAL_READINESS_CONFIRM'"));

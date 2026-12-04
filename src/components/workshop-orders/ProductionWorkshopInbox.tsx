@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchWosV1,
-  isWosV1VerifiedOperation,
 } from '@/lib/workshop-orders/production-app-client';
 import {
   parseWosV1M2Capability,
@@ -12,6 +11,8 @@ import {
 } from '@/lib/workshop-orders/production-m2-client';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
+import ProductionOperatorActions from './ProductionOperatorActions';
+import type { WosOperatorActionNotice } from '@/lib/workshop-orders/operator-order-actions';
 import {
   deliveryDateSummary,
   filmMaterialLabel,
@@ -33,144 +34,6 @@ import {
   type WosInboxOrder,
 } from '@/lib/workshop-orders/production-order-presentation';
 
-type Action =
-  | { readonly action: 'ACCEPT'; readonly reason: string }
-  | { readonly action: 'REVIEW_DOCUMENTS'; readonly reason: string }
-  | { readonly action: 'RETURN_FOR_INFORMATION'; readonly reason: string }
-  | { readonly action: 'REVIEW_CORRECTION'; readonly reason: string };
-
-function hasCurrentResubmission(detail: WosInboxDetail): boolean {
-  return detail.history.filter(row =>
-    row.reason_code === 'P2_OFFICE_RESUBMIT_CORRECTION'
-    && row.metadata?.newVersion === detail.order.version
-    && row.metadata?.newVersionLabel === detail.order.version_label).length === 1;
-}
-
-function OperatorActions({
-  order,
-  detail,
-  writeEnabled,
-  onSuccess,
-}: {
-  readonly order: WosInboxOrder;
-  readonly detail: WosInboxDetail;
-  readonly writeEnabled: boolean;
-  readonly onSuccess: () => void;
-}) {
-  const legal = (order.workflow_status === 'SUBMITTED'
-    ? ['ACCEPT', 'RETURN_FOR_INFORMATION']
-    : order.workflow_status === 'WORKSHOP_REVIEW'
-      ? hasCurrentResubmission(detail)
-        ? ['REVIEW_CORRECTION', 'RETURN_FOR_INFORMATION']
-        : ['REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']
-      : []) as Action['action'][];
-  const [selected, setSelected] = useState<Action['action']>(
-    legal[0] ?? 'RETURN_FOR_INFORMATION',
-  );
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const pending = useRef<{ fingerprint: string; requestId: string } | null>(null);
-
-  if (legal.length === 0) {
-    return (
-      <p className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-        当前状态不提供接单或退回操作，请按物料、签样和安全检查要求继续处理。
-      </p>
-    );
-  }
-
-  async function submit(): Promise<void> {
-    if (busy || !legal.includes(selected)) return;
-    const fingerprint = JSON.stringify({
-      orderId: order.id,
-      version: order.version,
-      action: selected,
-      reason: reason.trim(),
-    });
-    const requestId = pending.current?.fingerprint === fingerprint
-      ? pending.current.requestId
-      : crypto.randomUUID();
-    pending.current = { fingerprint, requestId };
-    setBusy(true);
-    setMessage('等待数据库版本与操作者回执。');
-    try {
-      const result = await fetchWosV1({
-        method: 'POST',
-        body: selected === 'REVIEW_CORRECTION'
-          ? {
-              operation: 'REVIEW_CORRECTION',
-              orderId: order.id,
-              expectedVersion: order.version,
-              requestId,
-              note: reason.trim(),
-            }
-          : {
-              operation: 'OPERATOR_ACTION',
-              orderId: order.id,
-              expectedVersion: order.version,
-              requestId,
-              action: selected,
-              reason: reason.trim(),
-            },
-      });
-      if (!isWosV1VerifiedOperation(
-        result,
-        selected === 'REVIEW_CORRECTION'
-          ? 'REVIEW_CORRECTION'
-          : 'OPERATOR_ACTION',
-      )) {
-        setMessage('事务未通过：' + result.code
-          + '。保持内容不变重试会复用请求 ID。');
-        return;
-      }
-      pending.current = null;
-      setMessage('数据库已确认当前版本操作，正在刷新订单。');
-      onSuccess();
-    } catch {
-      setMessage('网络中断，结果未知。保持内容不变重试会复用请求 ID。');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="mt-3 space-y-3 border-t border-slate-200 pt-3">
-      <div className="flex flex-wrap gap-2">
-        {legal.map(action => (
-          <button key={action} type="button"
-            aria-pressed={selected === action}
-            onClick={() => { setSelected(action); setReason(''); setMessage(''); }}
-            className={selected === action
-              ? 'rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white'
-              : 'rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800'}>
-            {action === 'ACCEPT' ? '接单'
-              : action === 'REVIEW_DOCUMENTS'
-                ? '资料核对通过，进入物料验收'
-              : action === 'RETURN_FOR_INFORMATION' ? '退回资料'
-                : '复核当前修订'}
-          </button>
-        ))}
-      </div>
-      <label className="block text-xs font-medium text-gray-800">
-        操作原因 / 核对说明（10 至 500 字）
-        <textarea rows={3} maxLength={500} value={reason} disabled={busy || !writeEnabled}
-          onChange={event => { setReason(event.target.value); setMessage(''); }}
-          className="mt-1 w-full rounded-md border border-gray-300 p-2 text-sm disabled:bg-gray-100" />
-      </label>
-      <button type="button" disabled={busy || !writeEnabled || reason.trim().length < 10}
-        onClick={() => { void submit(); }}
-        className="min-h-11 rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
-        {busy ? '数据库事务处理中...' : '提交当前版本操作'}
-      </button>
-      {message && <p role="status" className="text-xs text-slate-800">{message}</p>}
-      <p className="text-xs text-red-800">
-        canStart=false。接单、资料核对、退回或复核不会直接进入生产。
-      </p>
-    </section>
-  );
-}
-
 export default function ProductionWorkshopInbox() {
   const [items, setItems] = useState<readonly WosInboxOrder[]>([]);
   const [details, setDetails] = useState<Record<string, WosInboxDetail>>({});
@@ -179,12 +42,58 @@ export default function ProductionWorkshopInbox() {
   const [loading, setLoading] = useState(true);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [actionNotices, setActionNotices] = useState<
+    Record<string, WosOperatorActionNotice>
+  >({});
   const generation = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const detailGeneration = useRef(new Map<string, number>());
   const detailAbort = useRef(new Map<string, AbortController>());
 
-  const refresh = useCallback(async () => {
+  const openDetail = useCallback(async (order: WosInboxOrder): Promise<void> => {
+    const key = order.id + ':' + order.version;
+    const nextGeneration = (detailGeneration.current.get(key) ?? 0) + 1;
+    detailGeneration.current.set(key, nextGeneration);
+    detailAbort.current.get(key)?.abort();
+    const controller = new AbortController();
+    detailAbort.current.set(key, controller);
+    setMessage('');
+    try {
+      const result = await fetchWosV1({
+        method: 'GET',
+        query: '?view=inbox&orderId=' + encodeURIComponent(order.id),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted
+        || detailGeneration.current.get(key) !== nextGeneration) return;
+      const data = result.data && typeof result.data === 'object'
+        ? result.data as Record<string, unknown>
+        : null;
+      const detail = data?.detail && typeof data.detail === 'object'
+        ? data.detail as WosInboxDetail
+        : null;
+      if (!result.ok || result.code !== 'OK' || !detail
+        || detail.order.version !== order.version
+        || detail.order.version_label !== order.version_label) {
+        setMessage('订单详情版本不一致，拒绝显示旧内容。');
+        return;
+      }
+      setDetails(current => ({ ...current, [key]: detail }));
+    } catch {
+      if (!controller.signal.aborted
+        && detailGeneration.current.get(key) === nextGeneration) {
+        setMessage('订单详情读取失败，未显示缓存。');
+      }
+    } finally {
+      if (detailAbort.current.get(key) === controller) {
+        detailAbort.current.delete(key);
+      }
+    }
+  }, []);
+
+  const refresh = useCallback(async (options?: {
+    readonly focusOrderId?: string;
+  }) => {
     const nextGeneration = ++generation.current;
     abort.current?.abort();
     for (const controller of detailAbort.current.values()) controller.abort();
@@ -217,10 +126,15 @@ export default function ProductionWorkshopInbox() {
         setMessage('正式 Inbox 读取失败或无权限，不能显示缓存。');
         return;
       }
-      setItems(data.items as WosInboxOrder[]);
+      const nextItems = data.items as WosInboxOrder[];
+      setItems(nextItems);
       setNextCursor(typeof data.nextCursor === 'string' ? data.nextCursor : null);
       setWriteEnabled(capabilities.writeEnabled);
       setM2(parseWosV1M2Capability(capabilities));
+      if (options?.focusOrderId) {
+        const target = nextItems.find(item => item.id === options.focusOrderId);
+        if (target) void openDetail(target);
+      }
     } catch {
       if (!controller.signal.aborted && nextGeneration === generation.current) {
         setItems([]);
@@ -231,7 +145,7 @@ export default function ProductionWorkshopInbox() {
     } finally {
       if (nextGeneration === generation.current) setLoading(false);
     }
-  }, []);
+  }, [openDetail]);
 
   async function loadMore(): Promise<void> {
     if (!nextCursor || loading) return;
@@ -272,47 +186,6 @@ export default function ProductionWorkshopInbox() {
     };
   }, [refresh]);
 
-  async function openDetail(order: WosInboxOrder): Promise<void> {
-    const key = order.id + ':' + order.version;
-    const nextGeneration = (detailGeneration.current.get(key) ?? 0) + 1;
-    detailGeneration.current.set(key, nextGeneration);
-    detailAbort.current.get(key)?.abort();
-    const controller = new AbortController();
-    detailAbort.current.set(key, controller);
-    setMessage('');
-    try {
-      const result = await fetchWosV1({
-        method: 'GET',
-        query: '?view=inbox&orderId=' + encodeURIComponent(order.id),
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted
-        || detailGeneration.current.get(key) !== nextGeneration) return;
-      const data = result.data && typeof result.data === 'object'
-        ? result.data as Record<string, unknown>
-        : null;
-      const detail = data?.detail && typeof data.detail === 'object'
-        ? data.detail as WosInboxDetail
-        : null;
-      if (!result.ok || result.code !== 'OK' || !detail
-        || detail.order.version !== order.version
-        || detail.order.version_label !== order.version_label) {
-        setMessage('订单详情版本不一致，拒绝显示旧内容。');
-        return;
-      }
-      setDetails(current => ({ ...current, [key]: detail }));
-    } catch {
-      if (!controller.signal.aborted
-        && detailGeneration.current.get(key) === nextGeneration) {
-        setMessage('订单详情读取失败，未显示缓存。');
-      }
-    } finally {
-      if (detailAbort.current.get(key) === controller) {
-        detailAbort.current.delete(key);
-      }
-    }
-  }
-
   return (
     <section className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-slate-300 bg-white p-4">
@@ -339,6 +212,7 @@ export default function ProductionWorkshopInbox() {
         {items.map(order => {
           const key = order.id + ':' + order.version;
           const detail = details[key];
+          const actionNotice = actionNotices[order.id];
           const quantity = productionQuantitySummary(order);
           const delivery = deliveryDateSummary(order);
           const resources = order.resource_summary ?? [];
@@ -385,6 +259,30 @@ export default function ProductionWorkshopInbox() {
                     {workflowStatusLabel(order.workflow_status)}
                   </span>
                 </div>
+                {actionNotice && (
+                  <section
+                    role="status"
+                    className={`mt-3 rounded-md border p-3 ${
+                      actionNotice.tone === 'success'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                        : 'border-amber-300 bg-amber-50 text-amber-950'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold">{actionNotice.title}</p>
+                    <p className="mt-1 text-xs leading-5">{actionNotice.message}</p>
+                    <p className="mt-2 text-xs font-medium">
+                      {actionNotice.versionLabel
+                        ? `${actionNotice.versionLabel} / 事务 v${actionNotice.version}`
+                        : `事务版本 v${order.version}`}
+                      {' · '}最近更新 {formatDateOnly(order.updated_at)}
+                    </p>
+                    {actionNotice.nextStep && (
+                      <p className="mt-2 rounded-md bg-white/70 px-3 py-2 text-xs font-semibold">
+                        {actionNotice.nextStep}
+                      </p>
+                    )}
+                  </section>
+                )}
                 <dl className="mt-4 grid gap-2 sm:grid-cols-3">
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
                     <dt className="text-[11px] font-medium text-slate-500">生产数量</dt>
@@ -551,11 +449,24 @@ export default function ProductionWorkshopInbox() {
 
                   <section className="rounded-md border border-slate-200 bg-white p-3">
                     <h4 className="text-sm font-semibold text-slate-950">当前业务操作</h4>
-                    <OperatorActions
+                    <ProductionOperatorActions
                       order={order}
                       detail={detail}
                       writeEnabled={writeEnabled}
-                      onSuccess={() => { void refresh(); }}
+                      onSuccess={notice => {
+                        setActionNotices(current => ({
+                          ...current,
+                          [order.id]: notice,
+                        }));
+                        void refresh({ focusOrderId: order.id });
+                      }}
+                      onRefreshRequired={notice => {
+                        setActionNotices(current => ({
+                          ...current,
+                          [order.id]: notice,
+                        }));
+                        void refresh({ focusOrderId: order.id });
+                      }}
                     />
                   </section>
 
