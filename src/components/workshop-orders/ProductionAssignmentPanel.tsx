@@ -79,7 +79,7 @@ function AssignmentSummary({
   }
   return (
     <div className="space-y-1 text-xs text-gray-700">
-      <p>主负责人：<WorkerName worker={assignment.primaryWorker} /></p>
+      <p>主生产人：<WorkerName worker={assignment.primaryWorker} /></p>
       <p>
         协助人员：{assignment.assistantWorkers.length > 0
           ? assignment.assistantWorkers.map(worker => worker.employeeName).join('、')
@@ -504,11 +504,11 @@ export default function ProductionAssignmentPanel({
           {editorOpen ? (
             <>
               <label className="block text-xs font-medium text-slate-800">
-                主负责人
+                主生产人
                 <select value={primaryId} onChange={event => setPrimaryId(event.target.value)}
                   disabled={busy}
                   className="mt-1 min-h-10 w-full rounded-md border border-slate-300 px-2 text-sm">
-                  <option value="">请选择主负责人</option>
+                  <option value="">请选择主生产人</option>
                   {activeWorkers.length === 0 && (
                     <option value="__no_workers" disabled>
                       请先在车间人员管理新增在职员工
@@ -516,7 +516,7 @@ export default function ProductionAssignmentPanel({
                   )}
                   {primaryCandidates.length === 0 && activeWorkers.length > 0 && (
                     <option value="__no_operators" disabled>
-                      当前没有具备机长资格的在职员工
+                      当前没有可用的在职车间人员
                     </option>
                   )}
                   {primaryCandidates.map(worker => (
@@ -527,7 +527,7 @@ export default function ProductionAssignmentPanel({
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  主负责人仅可选择机长；其他岗位可作为协助人员参与订单。
+                  主生产人可从当前组织全部在职车间人员中选择，包括临时工。
                 </p>
               </label>
               <div>
@@ -586,8 +586,8 @@ export default function ProductionAssignmentPanel({
                   {history.versionLabel}/v{history.orderVersion} · {history.newPrimaryWorker.employeeName}
                 </p>
                 <p className="mt-1">
-                  原主负责人：{history.previousPrimaryWorker?.employeeName ?? '无'}
-                  {' '}→ 新主负责人：{history.newPrimaryWorker.employeeName}
+                  原主生产人：{history.previousPrimaryWorker?.employeeName ?? '无'}
+                  {' '}→ 新主生产人：{history.newPrimaryWorker.employeeName}
                 </p>
                 <p className="mt-1">
                   协助：{history.newAssistantWorkers.map(worker => worker.employeeName).join('、') || '无'}

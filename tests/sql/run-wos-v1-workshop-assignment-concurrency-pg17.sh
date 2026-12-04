@@ -104,6 +104,11 @@ psql_db "$DB" -q -c "ALTER TABLE public.profiles ADD COLUMN full_name text;"
   cat "$ROOT/supabase/migrations/20261129133000_wos_worker_role_catalog.sql"
 } | psql_db "$DB" -q
 
+{
+  printf "SET wos_v1.primary_producer_all_roles_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261204160000_wos_primary_producer_all_roles.sql"
+} | psql_db "$DB" -q
+
 setup_order "$ORDER1" 'WOS-ASSIGN-RACE-1'
 setup_order "$ORDER2" 'WOS-ASSIGN-RACE-2'
 setup_order "$ORDER3" 'WOS-ASSIGN-IDEMPOTENT'
@@ -290,13 +295,13 @@ grep -q 'WOS_ASSIGNMENT_IDEMPOTENCY_CONFLICT' \
   "$LOG_DIR/idempotency-conflict-b.log" \
   || fail 'IDEMPOTENCY_CONFLICT_NOT_OBSERVED'
 
-# Assignment acquires the machine-operator row first. A concurrent role
-# demotion must wait and then be rejected by the active-primary guard.
+# Assignment acquires the worker row first. A concurrent legal role change
+# must wait, then succeed and leave the active assignment valid.
 operator_sql "
 BEGIN;
 SELECT public.wos_v1_workshop_assignment_save(
   '$ORDER6',1,'V1',0,'$WORKER_H',ARRAY[]::uuid[],
-  '分派先获得机长资格并发测试',
+  '分派先获得岗位并发测试',
   '82000000-0000-4000-8000-000000000009'
 );
 SELECT pg_sleep(2);
@@ -308,29 +313,35 @@ operator_sql "
 BEGIN;
 SELECT public.wos_v1_workshop_worker_save(
   '$WORKER_H','RACE-WORKER-H','RACE-WORKER-H','QC_SUPERVISOR',true,
-  '分派有效时不得降级机长资格',
+  '分派有效时仍可合法变更岗位',
   '82000000-0000-4000-8000-000000000010'
 );
 COMMIT;
-" >"$LOG_DIR/role-demotion-second.log" 2>&1 &
+" >"$LOG_DIR/role-change-second.log" 2>&1 &
 SECOND_PID=$!
 set +e
 wait "$FIRST_PID"; FIRST_STATUS=$?
 wait "$SECOND_PID"; SECOND_STATUS=$?
 set -e
-[[ "$FIRST_STATUS" -eq 0 && "$SECOND_STATUS" -ne 0 ]] \
+[[ "$FIRST_STATUS" -eq 0 && "$SECOND_STATUS" -eq 0 ]] \
   || fail 'ROLE_ASSIGNMENT_FIRST_LOCK_ORDER_FAILED'
-grep -q 'WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_STILL_ASSIGNED' \
-  "$LOG_DIR/role-demotion-second.log" \
-  || fail 'ROLE_ASSIGNMENT_FIRST_DID_NOT_REJECT_DEMOTION'
+grep -q '"status": "SAVED"' "$LOG_DIR/role-change-second.log" \
+  || fail 'ROLE_ASSIGNMENT_FIRST_DID_NOT_ALLOW_ROLE_CHANGE'
+[[ "$(psql_db "$DB" -qAt -c "
+  SELECT worker.worker_role
+  FROM public.wos_production_assignments assignment
+  JOIN public.wos_workshop_workers worker
+    ON worker.id=assignment.primary_worker_id
+  WHERE assignment.order_id='$ORDER6' AND assignment.status='ACTIVE'
+")" = 'QC_SUPERVISOR' ]] || fail 'PRIMARY_PRODUCER_ROLE_CHANGE_FIRST_FAILED'
 
-# Role demotion acquires the worker row first. A concurrent assignment must
-# wait and then reject the now-ineligible primary role.
+# A legal role change acquires the worker row first. A concurrent assignment
+# must wait, then accept the still-active worker under the new role rule.
 operator_sql "
 BEGIN;
 SELECT public.wos_v1_workshop_worker_save(
   '$WORKER_I','RACE-WORKER-I','RACE-WORKER-I','QC_SUPERVISOR',true,
-  '机长资格变更先获得锁',
+  '岗位变更先获得锁',
   '82000000-0000-4000-8000-000000000011'
 );
 SELECT pg_sleep(2);
@@ -342,21 +353,28 @@ operator_sql "
 BEGIN;
 SELECT public.wos_v1_workshop_assignment_save(
   '$ORDER7',1,'V1',0,'$WORKER_I',ARRAY[]::uuid[],
-  '非机长不能被并发分派为主负责人',
+  '岗位合法变更后可并发分派为主生产人',
   '82000000-0000-4000-8000-000000000012'
 );
 COMMIT;
-" >"$LOG_DIR/role-assignment-second.log" 2>&1 &
+" >"$LOG_DIR/role-change-first.log" 2>&1 &
 SECOND_PID=$!
 set +e
 wait "$FIRST_PID"; FIRST_STATUS=$?
 wait "$SECOND_PID"; SECOND_STATUS=$?
 set -e
-[[ "$FIRST_STATUS" -eq 0 && "$SECOND_STATUS" -ne 0 ]] \
+[[ "$FIRST_STATUS" -eq 0 && "$SECOND_STATUS" -eq 0 ]] \
   || fail 'ROLE_DEMOTION_FIRST_LOCK_ORDER_FAILED'
-grep -q 'WOS_ASSIGNMENT_PRIMARY_WORKER_ROLE_INVALID' \
-  "$LOG_DIR/role-assignment-second.log" \
-  || fail 'ROLE_DEMOTION_FIRST_DID_NOT_REJECT_ASSIGNMENT'
+grep -q '"status": "SAVED"' "$LOG_DIR/role-change-first.log" \
+  || fail 'PRIMARY_PRODUCER_ROLE_CHANGE_SECOND_FAILED'
+[[ "$(psql_db "$DB" -qAt -c "
+  SELECT worker.worker_role || ':' || assignment.status
+  FROM public.wos_production_assignments assignment
+  JOIN public.wos_workshop_workers worker
+    ON worker.id=assignment.primary_worker_id
+  WHERE assignment.order_id='$ORDER7' AND assignment.status='ACTIVE'
+")" = 'QC_SUPERVISOR:ACTIVE' ]] \
+  || fail 'PRIMARY_PRODUCER_CONCURRENT_ROLE_CHANGE_PASS'
 
 # No active assignment may point at an inactive worker.
 INVALID_COUNT="$(psql_db "$DB" -qAt -c "
@@ -387,4 +405,4 @@ echo 'WOS_V1_WORKSHOP_ASSIGNMENT_TWO_SESSION=PASS'
 echo 'WOS_V1_WORKSHOP_ASSIGNMENT_DEACTIVATION_RACE_PASS=YES'
 echo 'WOS_V1_WORKSHOP_ASSIGNMENT_CONCURRENT_IDEMPOTENCY=PASS'
 echo 'WOS_V1_WORKSHOP_ASSIGNMENT_CAS=PASS'
-echo 'WOS_V1_WORKSHOP_ASSIGNMENT_PRIMARY_ROLE_RACE=PASS'
+echo 'WOS_V1_WORKSHOP_ASSIGNMENT_PRIMARY_PRODUCER_ROLE_RACE=PASS'
