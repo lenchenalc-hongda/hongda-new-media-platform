@@ -185,6 +185,12 @@ export function wosOperatorActionOption(
   return OPTIONS[action];
 }
 
+export function wosOperatorActionRequiresNote(
+  action: WosOperatorWorkflowAction,
+): boolean {
+  return action !== 'ACCEPT';
+}
+
 function productionInboxCurrentResubmission(
   order: Pick<
     WosInboxOrder,

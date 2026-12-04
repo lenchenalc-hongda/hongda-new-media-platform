@@ -294,7 +294,7 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000001',
     'ACCEPT',
-    'Synthetic operator accepts the current submitted order.'
+    NULL
   );
   IF v_accept->>'status' <> 'APPLIED'
     OR (v_accept->>'version')::integer <> 3
@@ -454,11 +454,47 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000031',
     'ACCEPT',
-    'Synthetic operator accepts before exercising the preserved return path.'
+    NULL
   );
   IF v_accept->>'workflowStatus' <> 'WORKSHOP_REVIEW' THEN
     RAISE EXCEPTION 'RETURN_FLOW_ACCEPT_FAILED';
   END IF;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000039',
+      'RETURN_FOR_INFORMATION',
+      NULL
+    );
+    RAISE EXCEPTION 'RETURN_WITHOUT_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000040',
+      'RETURN_FOR_INFORMATION',
+      E'\n\n\n\n\n\n\n\n\n\n'
+    );
+    RAISE EXCEPTION 'RETURN_WITH_WHITESPACE_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000049',
+      'RETURN_FOR_INFORMATION',
+      repeat(chr(160) || chr(8195), 5)
+    );
+    RAISE EXCEPTION 'RETURN_WITH_UNICODE_WHITESPACE_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
 
   v_return := public.wos_operator_order_action(
     v_order_id,
@@ -562,6 +598,18 @@ BEGIN
   IF (SELECT count(*) FROM public.wos_v1_start_releases) <> 0 THEN
     RAISE EXCEPTION 'DOCUMENT_REVIEW_CREATED_START_RELEASE';
   END IF;
+
+  IF NOT has_function_privilege(
+    'authenticated',
+    'public.wos_operator_order_action(uuid,integer,uuid,text,text)',
+    'EXECUTE'
+  ) OR has_function_privilege(
+    'anon',
+    'public.wos_operator_order_action(uuid,integer,uuid,text,text)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'OPERATOR_ACTION_ACL_INVALID';
+  END IF;
 END;
 $final$;
 
@@ -570,3 +618,4 @@ SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_IDEMPOTENCY=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_RETURN_REVISION=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_ROLE_AND_TENANT_DENIAL=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_M2_BOUNDARY=PASS' AS check_name;
+SELECT 'WOS_OPERATOR_ACCEPT_NOTE_OPTIONAL=PASS' AS check_name;

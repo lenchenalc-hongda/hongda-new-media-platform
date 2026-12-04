@@ -100,6 +100,9 @@ BEFORE_PROTECTED_FUNCTIONS="$(psql_db "$DATABASE" -qAt -c "
 psql_db "$DATABASE" -q \
   -c "SET wos_v1.workshop_review_to_material_authorized = 'YES'" \
   -f /work/supabase/migrations/20261201090000_workshop_order_system_review_documents.sql
+psql_db "$DATABASE" -q \
+  -c "SET wos_v1.operator_accept_note_optional_authorized = 'YES'" \
+  -f /work/supabase/migrations/20261204150000_wos_operator_accept_note_optional.sql
 
 AFTER_PROTECTED_FUNCTIONS="$(psql_db "$DATABASE" -qAt -c "
   SELECT md5(string_agg(

@@ -41,12 +41,13 @@ export const WOS_V1_APP_OPERATOR_ROLES = ['admin', 'manager', 'operator'] as con
 const uuid = z.string().uuid();
 const version = z.number().int().positive().max(2147483646);
 const versionLabel = z.string().regex(/^V[1-9][0-9]{0,20}$/);
-const note = z.string().trim()
-  .refine(value => Array.from(value).length >= 10, {
-    message: 'NOTE_TOO_SHORT',
-  })
+const boundedNote = z.string().trim()
   .refine(value => Array.from(value).length <= 500, {
     message: 'NOTE_TOO_LONG',
+  });
+const note = boundedNote
+  .refine(value => Array.from(value).length >= 10, {
+    message: 'NOTE_TOO_SHORT',
   });
 const imageCategory = z.enum(WOS_V1_IMAGE_CATEGORIES);
 const arrivalStatus = z.enum(['EXPECTED', 'ARRIVED']);
@@ -273,7 +274,7 @@ const operation = z.discriminatedUnion('operation', [
     expectedVersion: version,
     requestId: uuid,
     action: z.enum(['ACCEPT', 'REVIEW_DOCUMENTS', 'RETURN_FOR_INFORMATION']),
-    reason: note,
+    reason: boundedNote.optional(),
   }).strict(),
   z.object({
     operation: z.literal('SAVE_CORRECTION'),
@@ -299,6 +300,15 @@ const operation = z.discriminatedUnion('operation', [
     note,
   }).strict(),
 ]).superRefine((value, ctx) => {
+  if (value.operation === 'OPERATOR_ACTION'
+    && value.action !== 'ACCEPT'
+    && Array.from(value.reason ?? '').length < 10) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['reason'],
+      message: 'NOTE_TOO_SHORT',
+    });
+  }
   if (value.operation === 'SAVE_CORRECTION'
     && Object.keys(value.patch).length === 0
     && value.imageChanged !== true) {
@@ -578,7 +588,7 @@ export function wosV1RpcInvocation(request: WosV1AppRequest): {
           p_expected_version: request.expectedVersion,
           p_request_id: request.requestId,
           p_action: request.action,
-          p_reason: request.reason,
+          p_reason: request.reason ?? null,
         },
       };
     case 'SAVE_CORRECTION':

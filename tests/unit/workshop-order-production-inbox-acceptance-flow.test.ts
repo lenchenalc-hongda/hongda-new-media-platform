@@ -10,8 +10,12 @@ import {
   validateWosOperatorActionNote,
   wosOperatorActionErrorMessage,
   wosOperatorActionOption,
+  wosOperatorActionRequiresNote,
 } from '../../src/lib/workshop-orders/operator-order-actions';
-import { parseWosV1AppRequest } from '../../src/lib/workshop-orders/production-app-contract';
+import {
+  parseWosV1AppRequest,
+  wosV1RpcInvocation,
+} from '../../src/lib/workshop-orders/production-app-contract';
 
 const order = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -105,6 +109,33 @@ assert.deepEqual(validateWosOperatorActionNote('😀😀😀😀😀'), {
   message: '已输入 5 字，还需至少 5 字。',
 });
 assert.equal(validateWosOperatorActionNote('😀'.repeat(500)).valid, true);
+const acceptWithoutReason = parseWosV1AppRequest({
+  operation: 'OPERATOR_ACTION',
+  orderId: '11111111-1111-4111-8111-111111111111',
+  expectedVersion: 2,
+  requestId: '55555555-5555-4555-8555-555555555555',
+  action: 'ACCEPT',
+});
+assert(acceptWithoutReason);
+assert.equal(
+  (wosV1RpcInvocation(acceptWithoutReason).args as Record<string, unknown>)
+    .p_reason,
+  null,
+);
+const returnRequest = (reason?: string) => parseWosV1AppRequest({
+  operation: 'OPERATOR_ACTION',
+  orderId: '11111111-1111-4111-8111-111111111111',
+  expectedVersion: 2,
+  requestId: '55555555-5555-4555-8555-555555555555',
+  action: 'RETURN_FOR_INFORMATION',
+  ...(reason === undefined ? {} : { reason }),
+});
+assert.equal(returnRequest(), null);
+assert.equal(returnRequest('资料不足'), null);
+assert(returnRequest('请补充客户确认样和完整印刷位置说明。'));
+assert.equal(returnRequest('😀'.repeat(5)), null);
+assert(returnRequest('😀'.repeat(10)));
+assert.equal(returnRequest('😀'.repeat(501)), null);
 const emojiRequest = (note: string) => parseWosV1AppRequest({
   operation: 'OPERATOR_ACTION',
   orderId: '11111111-1111-4111-8111-111111111111',
@@ -113,7 +144,7 @@ const emojiRequest = (note: string) => parseWosV1AppRequest({
   action: 'ACCEPT',
   reason: note,
 });
-assert.equal(emojiRequest('😀'.repeat(5)), null);
+assert(emojiRequest('😀'.repeat(5)));
 assert(emojiRequest('😀'.repeat(10)));
 assert(emojiRequest('😀'.repeat(300)));
 assert.equal(emojiRequest('😀'.repeat(501)), null);
@@ -121,6 +152,9 @@ assert.equal(
   validateWosOperatorActionNote('已核对订单资料并确认接单').valid,
   true,
 );
+assert.equal(wosOperatorActionRequiresNote('ACCEPT'), false);
+assert.equal(wosOperatorActionRequiresNote('RETURN_FOR_INFORMATION'), true);
+assert.equal(wosOperatorActionRequiresNote('REVIEW_DOCUMENTS'), true);
 
 assert.equal(wosOperatorActionOption('ACCEPT').confirmLabel, '确认接单');
 assert.equal(
@@ -176,6 +210,10 @@ const handler = readFileSync(
   'src/lib/workshop-orders/production-app-handler.ts',
   'utf8',
 );
+const acceptNoteMigration = readFileSync(
+  'supabase/migrations/20261204150000_wos_operator_accept_note_optional.sql',
+  'utf8',
+);
 
 for (const marker of [
   'onClick={() => openOperation(option.action)}',
@@ -190,6 +228,9 @@ for (const marker of [
   '网络中断，执行结果未知',
   'isWosV1RpcResult(body, row)',
   'Array.from(event.target.value)',
+  'wosOperatorActionRequiresNote',
+  'requiresNote ?',
+  '接单不需要填写说明',
 ]) {
   assert(operatorActions.includes(marker),
     'operator confirmation panel missing ' + marker);
@@ -217,8 +258,22 @@ for (const marker of [
 ]) {
   assert(handler.includes(marker), 'handler must expose specific code ' + marker);
 }
+for (const marker of [
+  "p_action = 'ACCEPT'",
+  "p_action <> 'ACCEPT'",
+  'regexp_replace(',
+  'v_reason IS NULL',
+  'length(v_reason) NOT BETWEEN 10 AND 500',
+  "'reason', v_reason",
+  'GRANT EXECUTE ON FUNCTION public.wos_operator_order_action',
+  'TO authenticated',
+]) {
+  assert(acceptNoteMigration.includes(marker),
+    'ACCEPT optional-note migration missing ' + marker);
+}
 
 console.log('workshop-order-production-inbox-acceptance-flow.test.ts: PASS');
 console.log('WOS_INBOX_ACCEPT_EXPLICIT_CONFIRMATION=PASS');
 console.log('WOS_INBOX_ACTION_NOTE_PRESERVED=PASS');
 console.log('WOS_INBOX_ACCEPT_SUCCESS_RECEIPT=PASS');
+console.log('WOS_OPERATOR_ACCEPT_NOTE_OPTIONAL=PASS');

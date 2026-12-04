@@ -917,7 +917,6 @@ try {
       expectedVersion: 2,
       requestId: '71345678-1234-4234-8234-123456789012',
       action: 'ACCEPT',
-      reason: 'Synthetic administrator accepts the current submitted order.',
     },
   });
   assert.equal(adminAccept.status, 200);
@@ -978,7 +977,6 @@ try {
       expectedVersion: 2,
       requestId: acceptRequestId,
       action: 'ACCEPT',
-      reason: 'Synthetic operator accepts the current submitted order.',
     },
   });
   assert.equal(lostAccept.status, 503);
@@ -992,7 +990,6 @@ try {
       expectedVersion: 2,
       requestId: acceptRequestId,
       action: 'ACCEPT',
-      reason: 'Synthetic operator accepts the current submitted order.',
     },
   });
   assert.equal(acceptedReplay.status, 200);
