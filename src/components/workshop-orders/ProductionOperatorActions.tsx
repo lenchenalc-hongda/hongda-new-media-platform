@@ -63,6 +63,8 @@ export default function ProductionOperatorActions({
     : null;
   const reason = openAction ? reasonByAction[openAction] ?? '' : '';
   const validation = validateWosOperatorActionNote(reason);
+  const confirmationId = `operator-action-confirmation-${order.id}`;
+  const confirmationTitleId = `${confirmationId}-title`;
 
   function openOperation(action: WosOperatorWorkflowAction): void {
     setOpenAction(action);
@@ -196,7 +198,7 @@ export default function ProductionOperatorActions({
               type="button"
               aria-pressed={active}
               aria-expanded={active}
-              aria-controls="operator-action-confirmation"
+              aria-controls={confirmationId}
               disabled={busy}
               onClick={() => openOperation(option.action)}
               className={index === 0
@@ -218,15 +220,15 @@ export default function ProductionOperatorActions({
 
       {selected && (
         <section
-          id="operator-action-confirmation"
+          id={confirmationId}
           role="dialog"
           aria-modal="false"
-          aria-labelledby="operator-action-title"
+          aria-labelledby={confirmationTitleId}
           className="rounded-lg border border-slate-300 bg-slate-50 p-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h5 id="operator-action-title" className="text-sm font-semibold text-slate-950">
+              <h5 id={confirmationTitleId} className="text-sm font-semibold text-slate-950">
                 {selected.confirmLabel}
               </h5>
               <p className="mt-1 text-xs leading-5 text-slate-600">{selected.description}</p>
