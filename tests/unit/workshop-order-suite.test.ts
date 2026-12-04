@@ -60,6 +60,7 @@ import './wos-v1-production-quantity-template-ux.test';
 import './workshop-order-inbox-order-detail.test';
 import './workshop-order-workshop-review-material-entry.test';
 import './workshop-order-production-inbox-acceptance-flow.test';
+import './workshop-order-production-stage-presentation.test';
 import './commercial-delivery-note-v1.test';
 
 // WOS project-owned test aggregator. Each new WOS test is imported here,

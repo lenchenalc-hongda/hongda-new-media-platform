@@ -6,7 +6,10 @@ import {
   manufacturingProjectOperationSchema,
   type WosManufacturingProjectOperation,
 } from '@/lib/workshop-orders/manufacturing-projects';
-import { resolveWosV1AppRuntime } from '@/lib/workshop-orders/production-app-contract';
+import {
+  resolveWosV1AppRuntime,
+  resolveWosV1QaAppRuntime,
+} from '@/lib/workshop-orders/production-app-contract';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,13 +40,24 @@ function respond(
 }
 
 function resolveRuntime() {
-  return resolveWosV1AppRuntime({
+  const production = resolveWosV1AppRuntime({
     vercelEnv: process.env.VERCEL_ENV,
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
     authMode: process.env.AUTH_MODE,
     appEnabled: process.env.WOS_V1_APP_ENABLED,
     writesEnabled: process.env.WOS_V1_APP_WRITES_ENABLED,
   });
+  const qa = resolveWosV1QaAppRuntime({
+    vercelEnv: process.env.VERCEL_ENV,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    authMode: process.env.AUTH_MODE,
+    qaEnabled: process.env.WOS_V1_QA_APP_ENABLED,
+    qaWritesEnabled: process.env.WOS_V1_QA_APP_WRITES_ENABLED,
+    qaUatM2Enabled: process.env.WOS_V1_QA_UAT_M2_ENABLED,
+    qaUatM2WritesEnabled: process.env.WOS_V1_QA_UAT_M2_WRITES_ENABLED,
+    qaUatAuthorizationId: process.env.WOS_V1_QA_UAT_AUTHORIZATION_ID,
+  });
+  return qa.readsEnabled ? qa : production;
 }
 
 async function authenticatedClient() {
@@ -255,7 +269,53 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       p_offset: offsetRaw,
     });
     if (result.error) return rpcFailure(result.error);
-    return respond(200, 'OK', result.data);
+    const orderList = result.data && typeof result.data === 'object'
+      ? result.data as Record<string, unknown>
+      : null;
+    const orderRows = Array.isArray(orderList?.orders)
+      ? orderList.orders
+      : null;
+    if (!orderList || !orderRows) {
+      return respond(503, 'MANUFACTURING_RESULT_UNVERIFIED');
+    }
+    const exceptionOrderIds = orderRows.flatMap(value => {
+      const row = value && typeof value === 'object'
+        ? value as Record<string, unknown>
+        : null;
+      return row
+        && typeof row.id === 'string'
+        && ['NEEDS_INFORMATION', 'BLOCKED'].includes(
+          String(row.workflowStatus),
+        )
+        ? [row.id]
+        : [];
+    });
+    let stageOrigins: Record<string, unknown> = {};
+    if (exceptionOrderIds.length > 0) {
+      const origins = await client.rpc(
+        'wos_v1_production_stage_origins',
+        { p_order_ids: exceptionOrderIds },
+      );
+      if (origins.error) return rpcFailure(origins.error);
+      const originData = origins.data && typeof origins.data === 'object'
+        ? origins.data as Record<string, unknown>
+        : null;
+      if (!originData) return respond(503, 'MANUFACTURING_RESULT_UNVERIFIED');
+      stageOrigins = originData;
+    }
+    orderList.orders = orderRows.map(value => {
+      const row = value && typeof value === 'object'
+        ? value as Record<string, unknown>
+        : {};
+      return {
+        ...row,
+        statusOrigin: typeof row.id === 'string'
+          && typeof stageOrigins[row.id] === 'string'
+          ? stageOrigins[row.id]
+          : null,
+      };
+    });
+    return respond(200, 'OK', orderList);
   }
   if (view !== 'list') return respond(400, 'INVALID_VIEW');
 

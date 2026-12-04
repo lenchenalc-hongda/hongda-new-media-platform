@@ -11,6 +11,7 @@ import {
   type WosV1AppRuntimeState,
   type WosV1ReadQuery,
 } from './production-app-contract';
+import { isWosProductionStageCounts } from './production-stage-presentation';
 
 const responseHeaders = {
   'Cache-Control': 'no-store, private',
@@ -19,13 +20,38 @@ const responseHeaders = {
 const MAX_POST_BYTES = 16384;
 const BODY_READ_TIMEOUT_MS = 10000;
 const LIST_PAGE_SIZE = 50;
+const PRODUCTION_WORKFLOW_STATUSES = [
+  'DRAFT',
+  'SUBMITTED',
+  'WORKSHOP_REVIEW',
+  'NEEDS_INFORMATION',
+  'WAITING_MATERIAL',
+  'READINESS_CHECK',
+  'READY_TO_SCHEDULE',
+  'SCHEDULED',
+  'READY_TO_START',
+  'IN_PRODUCTION',
+  'PAUSED',
+  'BLOCKED',
+  'PRODUCTION_COMPLETED',
+  'READY_FOR_SHIPMENT',
+  'CLOSED',
+  'CANCELLED',
+] as const;
 const ACTIVE_ORDER_STATUSES = [
   'SUBMITTED',
   'WORKSHOP_REVIEW',
   'NEEDS_INFORMATION',
   'WAITING_MATERIAL',
   'READINESS_CHECK',
+  'READY_TO_SCHEDULE',
+  'SCHEDULED',
   'READY_TO_START',
+  'IN_PRODUCTION',
+  'PAUSED',
+  'BLOCKED',
+  'PRODUCTION_COMPLETED',
+  'READY_FOR_SHIPMENT',
 ] as const;
 
 interface QueryResult {
@@ -110,6 +136,11 @@ interface OrderRow {
   readonly version: number;
   readonly version_label: string;
   readonly workflow_status: string;
+  readonly status_origin?: string | null;
+  readonly stage_key?: string | null;
+  readonly primary_worker_id?: string | null;
+  readonly primary_worker_name?: string | null;
+  readonly primary_worker_role?: string | null;
   readonly created_at: string | null;
   readonly submitted_at: string | null;
   readonly updated_at: string;
@@ -225,6 +256,10 @@ function orderRow(value: unknown): OrderRow | null {
     ...row,
     created_at: typeof row.created_at === 'string' ? row.created_at : null,
     incoming_material_quantity: incomingMaterialQuantity,
+    status_origin: typeof row.status_origin === 'string'
+      ? row.status_origin
+      : null,
+    stage_key: typeof row.stage_key === 'string' ? row.stage_key : null,
   } as unknown as OrderRow;
 }
 
@@ -320,10 +355,11 @@ async function enrichOrderRows(
   client: WosV1DataClient,
   actor: WosV1Actor,
   orders: readonly OrderRow[],
-): Promise<readonly OrderRow[]> {
+): Promise<readonly OrderRow[] | null> {
   if (orders.length === 0) return orders;
   const orderIds = [...new Set(orders.map(order => order.id))];
   const manufacturingRows = await Promise.all(orders.map(async order => {
+    if (order.manufacturing_project_name) return [order.id, null] as const;
     const result = await client.rpc('wos_v1_manufacturing_order_list', {
       p_customer_id: null,
       p_project_id: null,
@@ -362,12 +398,37 @@ async function enrichOrderRows(
       .in('entity_id', orderIds),
     2000,
   );
+  let statusOrigins: Record<string, string> = {};
+  const exceptionOrderIds = orders
+    .filter(order =>
+      (order.workflow_status === 'NEEDS_INFORMATION'
+        || order.workflow_status === 'BLOCKED')
+      && !order.status_origin)
+    .map(order => order.id);
+  if (exceptionOrderIds.length > 0) {
+    const originResult = await client.rpc(
+      'wos_v1_production_stage_origins',
+      { p_order_ids: exceptionOrderIds },
+    );
+    const originData = object(originResult.data);
+    if (originResult.error || !originData) return null;
+    statusOrigins = Object.fromEntries(
+      Object.entries(originData).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
+  }
+
   return orders.map(order => {
     const projectName = manufacturingByOrderId.get(order.id)?.projectName;
     return {
       ...order,
       manufacturing_project_name:
-        typeof projectName === 'string' ? projectName : null,
+        order.manufacturing_project_name
+        || (typeof projectName === 'string' ? projectName : null),
+      status_origin: order.status_origin
+        || statusOrigins[order.id]
+        || null,
       delivery_batches: (batches ?? [])
         .map(object)
         .filter((row): row is Record<string, unknown> =>
@@ -440,7 +501,7 @@ async function verifySharedSalesOrderRead(
 
 function orderScope(query: WosV1ReadQuery): readonly string[] {
   if (query.view === 'returned') return ['NEEDS_INFORMATION'];
-  if (query.view === 'office') return ['DRAFT', ...ACTIVE_ORDER_STATUSES];
+  if (query.view === 'office') return PRODUCTION_WORKFLOW_STATUSES;
   return ACTIVE_ORDER_STATUSES;
 }
 
@@ -595,6 +656,76 @@ async function handleGet(
     return json(403, 'FORBIDDEN');
   }
 
+  if (query.view === 'inbox' && !query.orderId && !query.orderNumber) {
+    const cursor = query.cursor ? parseWosV1Cursor(query.cursor) : null;
+    const workspace = await auth.client.rpc(
+      'wos_v1_production_order_workspace',
+      {
+        p_stage: query.stage,
+        p_query: query.query || null,
+        p_date_from: query.dateFrom || null,
+        p_date_to: query.dateTo || null,
+        p_owner_query: query.ownerQuery || null,
+        p_cursor_updated_at: cursor?.updatedAt ?? null,
+        p_cursor_id: cursor?.id ?? null,
+        p_limit: LIST_PAGE_SIZE,
+      },
+    );
+    const workspaceData = object(workspace.data);
+    const workspaceError = object(workspace.error);
+    if (workspace.error && workspaceError?.code === '42501') {
+      return json(403, 'FORBIDDEN');
+    }
+    if (workspace.error && workspaceError?.code === '22023') {
+      return json(400, 'INVALID_READ_QUERY');
+    }
+    if (workspace.error || !workspaceData
+      || !Array.isArray(workspaceData.items)
+      || !isWosProductionStageCounts(workspaceData.counts)
+      || !Number.isSafeInteger(workspaceData.total)
+      || Number(workspaceData.total) < 0
+      || !Number.isSafeInteger(workspaceData.unknownStageCount)
+      || Number(workspaceData.unknownStageCount) < 0) {
+      return json(503, 'WOS_V1_ORDER_READ_UNAVAILABLE');
+    }
+    const rows = workspaceData.items.map(orderRow);
+    if (rows.some(row => !row)) return json(409, 'WOS_V1_ORDER_ROW_INVALID');
+    const scopedOrders = (rows as OrderRow[]).filter(row =>
+      row.organization_id === auth.actor.organizationId
+      && salesOwnsOrder(auth.actor, row));
+    if (scopedOrders.length !== rows.length) {
+      return json(409, 'WOS_V1_ORDER_SCOPE_MISMATCH');
+    }
+    const orders = await enrichOrderRows(
+      auth.client,
+      auth.actor,
+      scopedOrders,
+    );
+    if (!orders) return json(503, 'WOS_V1_ORDER_READ_UNAVAILABLE');
+    const nextCursor = typeof workspaceData.nextCursor === 'string'
+      && parseWosV1Cursor(workspaceData.nextCursor)
+      ? workspaceData.nextCursor
+      : null;
+    return json(200, 'OK', {
+      mode: 'WOS_V1_PRODUCTION_LIST',
+      source: 'SUPABASE_RLS',
+      view: query.view,
+      stage: query.stage,
+      items: orders,
+      count: orders.length,
+      total: workspaceData.total,
+      counts: workspaceData.counts,
+      unknownStageCount: workspaceData.unknownStageCount,
+      nextCursor,
+      capabilities: {
+        writeEnabled: deps.runtime.writesEnabled,
+        m2Adapter: deps.runtime.m2Adapter ?? null,
+        m2WriteEnabled: deps.runtime.m2WritesEnabled === true,
+        canStart: false,
+      },
+    });
+  }
+
   const columns = 'id,organization_id,created_by_profile_id,sales_owner_profile_id,project_owner_profile_id,manufacturing_project_id,manufacturing_variant_id,manufacturing_spec_revision_id,order_number,customer_name_snapshot,project_name_snapshot,product_name,product_material,material_notes,film_spec_notes,fixture_notes,requested_quantity,incoming_material_quantity,incoming_material_arrival_date,incoming_material_arrival_status,film_quantity,film_quantity_unit,film_arrival_date,film_arrival_status,fixture_arrival_status,fixture_expected_date,roller_required,roller_arrival_status,roller_expected_date,current_batch_quantity,planned_ship_date,split_delivery,priority,is_urgent,surface_treatment,pattern_scope,seam_tolerance,position_reference,customer_acceptance_standard,packaging_method,carton_quantity,label_marking_rule,version,version_label,workflow_status,created_at,submitted_at,updated_at';
   const exactLookup = Boolean(query.orderId || query.orderNumber);
   let orderQuery = auth.client.from('wos_production_orders')
@@ -651,6 +782,7 @@ async function handleGet(
     scopedOrders.push(row);
   }
   const orders = await enrichOrderRows(auth.client, auth.actor, scopedOrders);
+  if (!orders) return json(503, 'WOS_V1_ORDER_READ_UNAVAILABLE');
   if (query.orderId || query.view === 'detail') {
     if (orders.length !== 1) return json(403, 'FORBIDDEN');
     return readOrderDetail(auth.client, auth.actor, orders[0], deps.runtime);

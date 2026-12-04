@@ -1,7 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   fetchWosV1,
 } from '@/lib/workshop-orders/production-app-client';
@@ -12,7 +18,17 @@ import {
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionM2Workbench from './ProductionM2Workbench';
 import ProductionOperatorActions from './ProductionOperatorActions';
+import ProductionStageProgress from './ProductionStageProgress';
 import type { WosOperatorActionNotice } from '@/lib/workshop-orders/operator-order-actions';
+import {
+  deriveWosProductionStage,
+  emptyWosProductionStageCounts,
+  isWosProductionStageCounts,
+  WOS_PRODUCTION_STAGE_FILTERS,
+  type WosProductionStageCounts,
+  type WosProductionStageFilterKey,
+} from '@/lib/workshop-orders/production-stage-presentation';
+import { useCurrentUserRole } from '@/components/layout/RoleProvider';
 import {
   deliveryDateSummary,
   filmMaterialLabel,
@@ -35,12 +51,26 @@ import {
 } from '@/lib/workshop-orders/production-order-presentation';
 
 export default function ProductionWorkshopInbox() {
+  const role = useCurrentUserRole();
+  const canFilterOwner = role === 'admin' || role === 'manager';
   const [items, setItems] = useState<readonly WosInboxOrder[]>([]);
   const [details, setDetails] = useState<Record<string, WosInboxDetail>>({});
   const [writeEnabled, setWriteEnabled] = useState(false);
   const [m2, setM2] = useState<WosV1M2Capability | null>(null);
   const [loading, setLoading] = useState(true);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [counts, setCounts] = useState<WosProductionStageCounts>(
+    emptyWosProductionStageCounts,
+  );
+  const [total, setTotal] = useState(0);
+  const [unknownStageCount, setUnknownStageCount] = useState(0);
+  const [selectedStage, setSelectedStage] =
+    useState<WosProductionStageFilterKey>('ALL');
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [ownerQuery, setOwnerQuery] = useState('');
   const [message, setMessage] = useState('');
   const [actionNotices, setActionNotices] = useState<
     Record<string, WosOperatorActionNotice>
@@ -49,6 +79,19 @@ export default function ProductionWorkshopInbox() {
   const abort = useRef<AbortController | null>(null);
   const detailGeneration = useRef(new Map<string, number>());
   const detailAbort = useRef(new Map<string, AbortController>());
+
+  const listQuery = useCallback((cursor?: string): string => {
+    const search = new URLSearchParams({
+      view: 'inbox',
+      stage: selectedStage,
+    });
+    if (deferredQuery.trim()) search.set('query', deferredQuery.trim());
+    if (dateFrom) search.set('dateFrom', dateFrom);
+    if (dateTo) search.set('dateTo', dateTo);
+    if (ownerQuery.trim()) search.set('ownerQuery', ownerQuery.trim());
+    if (cursor) search.set('cursor', cursor);
+    return '?' + search.toString();
+  }, [dateFrom, dateTo, deferredQuery, ownerQuery, selectedStage]);
 
   const openDetail = useCallback(async (order: WosInboxOrder): Promise<void> => {
     const key = order.id + ':' + order.version;
@@ -103,12 +146,16 @@ export default function ProductionWorkshopInbox() {
     abort.current = controller;
     setLoading(true);
     setDetails({});
+    setItems([]);
     setNextCursor(null);
+    setCounts(emptyWosProductionStageCounts());
+    setTotal(0);
+    setUnknownStageCount(0);
     setMessage('');
     try {
       const result = await fetchWosV1({
         method: 'GET',
-        query: '?view=inbox',
+        query: listQuery(),
         signal: controller.signal,
       });
       if (nextGeneration !== generation.current || controller.signal.aborted) return;
@@ -119,16 +166,25 @@ export default function ProductionWorkshopInbox() {
         ? data.capabilities as Record<string, unknown>
         : null;
       if (!result.ok || result.code !== 'OK' || !Array.isArray(data?.items)
+        || !isWosProductionStageCounts(data?.counts)
+        || !Number.isSafeInteger(data?.total)
+        || !Number.isSafeInteger(data?.unknownStageCount)
         || typeof capabilities?.writeEnabled !== 'boolean') {
         setItems([]);
         setWriteEnabled(false);
         setM2(null);
+        setCounts(emptyWosProductionStageCounts());
+        setTotal(0);
+        setUnknownStageCount(0);
         setMessage('正式 Inbox 读取失败或无权限，不能显示缓存。');
         return;
       }
       const nextItems = data.items as WosInboxOrder[];
       setItems(nextItems);
       setNextCursor(typeof data.nextCursor === 'string' ? data.nextCursor : null);
+      setCounts(data.counts as WosProductionStageCounts);
+      setTotal(Number(data.total));
+      setUnknownStageCount(Number(data.unknownStageCount));
       setWriteEnabled(capabilities.writeEnabled);
       setM2(parseWosV1M2Capability(capabilities));
       if (options?.focusOrderId) {
@@ -140,12 +196,15 @@ export default function ProductionWorkshopInbox() {
         setItems([]);
         setWriteEnabled(false);
         setM2(null);
+        setCounts(emptyWosProductionStageCounts());
+        setTotal(0);
+        setUnknownStageCount(0);
         setMessage('正式 Inbox 网络读取失败。');
       }
     } finally {
       if (nextGeneration === generation.current) setLoading(false);
     }
-  }, [openDetail]);
+  }, [listQuery, openDetail]);
 
   async function loadMore(): Promise<void> {
     if (!nextCursor || loading) return;
@@ -154,7 +213,7 @@ export default function ProductionWorkshopInbox() {
     try {
       const result = await fetchWosV1({
         method: 'GET',
-        query: '?view=inbox&cursor=' + encodeURIComponent(nextCursor),
+        query: listQuery(nextCursor),
       });
       if (requestGeneration !== generation.current) return;
       const data = result.data && typeof result.data === 'object'
@@ -202,10 +261,94 @@ export default function ProductionWorkshopInbox() {
           {loading ? '读取中...' : '刷新正式 Inbox'}
         </button>
       </header>
+      <section className="rounded-lg border border-slate-300 bg-white p-3">
+        <div
+          role="group"
+          aria-label="生产订单业务阶段筛选"
+          className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1"
+        >
+          {WOS_PRODUCTION_STAGE_FILTERS.map(filter => {
+            const selected = selectedStage === filter.key;
+            return (
+              <button
+                key={filter.key}
+                type="button"
+                aria-pressed={selected}
+                data-stage-filter={filter.key}
+                onClick={() => {
+                  setSelectedStage(filter.key);
+                  setActionNotices({});
+                }}
+                className={`min-h-11 shrink-0 rounded-md border px-3 py-2 text-xs font-semibold ${
+                  selected
+                    ? 'border-blue-700 bg-blue-800 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {filter.label}（{counts[filter.key]}）
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+          <label className="text-[11px] font-medium text-slate-700 xl:col-span-2">
+            订单、客户、项目或产品
+            <input
+              type="search"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              placeholder="输入关键字"
+              className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 text-sm"
+            />
+          </label>
+          <label className="text-[11px] font-medium text-slate-700">
+            计划交期从
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={event => setDateFrom(event.target.value)}
+              className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 text-sm"
+            />
+          </label>
+          <label className="text-[11px] font-medium text-slate-700">
+            计划交期至
+            <input
+              type="date"
+              value={dateTo}
+              onChange={event => setDateTo(event.target.value)}
+              className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 text-sm"
+            />
+          </label>
+          {canFilterOwner && (
+            <label className="text-[11px] font-medium text-slate-700">
+              业务员
+              <input
+                type="search"
+                value={ownerQuery}
+                onChange={event => setOwnerQuery(event.target.value)}
+                placeholder="姓名"
+                className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-3 text-sm"
+              />
+            </label>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <p>
+            当前筛选匹配 <span className="font-semibold text-slate-900">{total}</span> 张订单
+          </p>
+          <p>统计与分页均由服务端受权限查询返回。</p>
+        </div>
+        {unknownStageCount > 0 && (
+          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-950">
+            有 {unknownStageCount} 张异常订单因历史来源不足显示「阶段待确认」。
+            它们仍计入「全部」，但不计入八个阶段中的任一步。
+          </p>
+        )}
+      </section>
       {message && <p role="alert" className="rounded-md bg-red-50 p-3 text-xs text-red-800">{message}</p>}
       {!loading && !message && items.length === 0 && (
         <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-xs text-slate-600">
-          当前组织没有活动正式订单。
+          当前筛选没有符合条件的正式订单。
         </p>
       )}
       <div className="space-y-3">
@@ -231,8 +374,18 @@ export default function ProductionWorkshopInbox() {
             baseline.version_label === order.version_label) ?? [];
           const currentBaseline = currentBaselines.find(baseline =>
             baseline.status === 'CURRENT') ?? null;
+          const stagePresentation = deriveWosProductionStage({
+            workflowStatus: order.workflow_status,
+            originStatus: order.status_origin,
+          });
           return (
-            <article key={key} className="overflow-hidden rounded-lg border border-slate-200 bg-white text-xs shadow-sm">
+            <article
+              key={key}
+              data-order-id={order.id}
+              data-workflow-status={order.workflow_status}
+              data-stage-key={stagePresentation.stage?.key ?? 'UNKNOWN'}
+              className="overflow-hidden rounded-lg border border-slate-200 bg-white text-xs shadow-sm"
+            >
               <div className="p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -259,6 +412,10 @@ export default function ProductionWorkshopInbox() {
                     {workflowStatusLabel(order.workflow_status)}
                   </span>
                 </div>
+                <ProductionStageProgress
+                  workflowStatus={order.workflow_status}
+                  originStatus={order.status_origin}
+                />
                 {actionNotice && (
                   <section
                     role="status"
@@ -305,6 +462,20 @@ export default function ProductionWorkshopInbox() {
                   <p><span className="font-medium text-slate-800">花膜：</span>{filmMaterialLabel(order)}</p>
                   <p><span className="font-medium text-slate-800">夹具：</span>{fixtureMaterialLabel(order)}</p>
                   <p><span className="font-medium text-slate-800">胶轮：</span>{rollerMaterialLabel(order)}</p>
+                </div>
+                <div className="mt-3 grid gap-2 rounded-md bg-slate-50 p-3 sm:grid-cols-3">
+                  <p>
+                    <span className="font-medium text-slate-800">主生产人：</span>
+                    {order.primary_worker_name || '展开订单查看人员安排'}
+                  </p>
+                  <p>
+                    <span className="font-medium text-slate-800">最近更新：</span>
+                    {formatDateOnly(order.updated_at)}
+                  </p>
+                  <p>
+                    <span className="font-medium text-slate-800">下一步：</span>
+                    {stagePresentation.nextActionLabel}
+                  </p>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Link

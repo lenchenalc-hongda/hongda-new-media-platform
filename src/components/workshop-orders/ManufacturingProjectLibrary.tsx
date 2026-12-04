@@ -12,6 +12,7 @@ import {
   type WosManufacturingProjectList,
 } from '@/lib/workshop-orders/manufacturing-projects';
 import { workflowStatusLabel } from '@/lib/workshop-orders/production-order-presentation';
+import ProductionStageProgress from './ProductionStageProgress';
 
 const PAGE_SIZE = 20;
 type LibraryTab = 'PROJECTS' | 'ORDERS';
@@ -400,7 +401,15 @@ export default function ManufacturingProjectLibrary() {
                   <option value="NEEDS_INFORMATION">需补充资料</option>
                   <option value="WAITING_MATERIAL">等待物料</option>
                   <option value="READINESS_CHECK">齐套检查</option>
+                  <option value="READY_TO_SCHEDULE">待排产</option>
+                  <option value="SCHEDULED">已排产</option>
                   <option value="READY_TO_START">已放行未开工</option>
+                  <option value="IN_PRODUCTION">生产中</option>
+                  <option value="PAUSED">生产暂停</option>
+                  <option value="BLOCKED">已阻断</option>
+                  <option value="PRODUCTION_COMPLETED">生产已完成</option>
+                  <option value="READY_FOR_SHIPMENT">待出货</option>
+                  <option value="CLOSED">已完成</option>
                   <option value="CANCELLED">已取消</option>
                 </select>
               </label>
@@ -483,6 +492,7 @@ export default function ManufacturingProjectLibrary() {
                         <th className="px-3 py-3">数量</th>
                         <th className="px-3 py-3">交期</th>
                         <th className="px-3 py-3">状态</th>
+                        <th className="px-3 py-3">流程进度</th>
                         <th className="px-3 py-3">下单 / 提交</th>
                         <th className="px-3 py-3">业务员</th>
                       </tr>
@@ -512,6 +522,13 @@ export default function ManufacturingProjectLibrary() {
                               {statusLabel(order.workflowStatus)}
                             </span>
                           </td>
+                          <td className="min-w-[22rem] px-3 py-3">
+                            <ProductionStageProgress
+                              workflowStatus={order.workflowStatus}
+                              originStatus={order.statusOrigin}
+                              compact
+                            />
+                          </td>
                           <td className="px-3 py-3">
                             <p>{dateTime(order.createdAt)}</p>
                             <p className="mt-1 text-gray-500">{dateTime(order.submittedAt)}</p>
@@ -538,6 +555,11 @@ export default function ManufacturingProjectLibrary() {
                       </div>
                       <p className="mt-2 text-gray-900">{order.customerName}</p>
                       <p className="mt-1 font-medium text-gray-800">{order.projectName} · {order.productName}</p>
+                      <ProductionStageProgress
+                        workflowStatus={order.workflowStatus}
+                        originStatus={order.statusOrigin}
+                        compact
+                      />
                       <dl className="mt-2 grid grid-cols-2 gap-2 text-gray-600">
                         <div>
                           <dt className="text-gray-500">订单 / 来料</dt>

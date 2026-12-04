@@ -210,6 +210,24 @@ assert.equal(parseWosV1ReadQuery(
 assert.equal(parseWosV1ReadQuery(
   'https://example.test/api?view=inbox&view=office',
 ), null);
+const stagedInboxQuery = parseWosV1ReadQuery(
+  'https://example.test/api?view=inbox&stage=MATERIAL_PREPARATION'
+  + '&query=AG&dateFrom=2026-12-01&dateTo=2026-12-31&ownerQuery=Jake',
+);
+assert.equal(stagedInboxQuery?.stage, 'MATERIAL_PREPARATION');
+assert.equal(stagedInboxQuery?.query, 'AG');
+assert.equal(stagedInboxQuery?.dateFrom, '2026-12-01');
+assert.equal(stagedInboxQuery?.dateTo, '2026-12-31');
+assert.equal(stagedInboxQuery?.ownerQuery, 'Jake');
+assert.equal(parseWosV1ReadQuery(
+  'https://example.test/api?view=inbox&stage=UNKNOWN_STAGE',
+), null);
+assert.equal(parseWosV1ReadQuery(
+  'https://example.test/api?view=inbox&dateFrom=2026-12-31&dateTo=2026-12-01',
+), null);
+assert.equal(parseWosV1ReadQuery(
+  'https://example.test/api?view=inbox&orderBy=drop_table',
+), null);
 const cursor = encodeWosV1Cursor({
   updatedAt: '2026-11-23T00:00:00.000Z',
   id: orderId,
@@ -655,7 +673,7 @@ for (const marker of [
   "from('profiles')",
   'WOS_V1_UNVERIFIED_TRANSACTION_RESULT',
   'WOS_V1_DETAIL_VERSION_CHANGED',
-  "return ['DRAFT', ...ACTIVE_ORDER_STATUSES]",
+  'if (query.view === \'office\') return PRODUCTION_WORKFLOW_STATUSES',
   'salesOwnerProfileId: auth.actor.profileId',
   'PRODUCTION_PROJECT_LINK_DENIED',
   'MANUFACTURING_PROJECT_LINK_DENIED',
@@ -737,7 +755,7 @@ for (const page of [officePage, workshopPage]) {
   assert(page.includes('WOS_V1_QA_APP_ENABLED'));
 }
 for (const marker of [
-  "query: '?view=inbox'",
+  "stage: selectedStage",
   'currentPrivateProofState',
   'canStart=false',
 ]) assert(workshopInbox.includes(marker), 'Workshop production UI missing ' + marker);
@@ -753,10 +771,12 @@ for (const marker of ['detailGeneration', 'detailAbort', 'signal: controller.sig
   assert(workshopInbox.includes(marker), 'Workshop stale-detail guard missing ' + marker);
   assert(officeOrders.includes(marker), 'Office stale-detail guard missing ' + marker);
 }
-for (const marker of ['nextCursor', 'loadMore', 'cursor=']) {
+for (const marker of ['nextCursor', 'loadMore']) {
   assert(workshopInbox.includes(marker), 'Workshop pagination missing ' + marker);
   assert(officeOrders.includes(marker), 'Office pagination missing ' + marker);
 }
+assert(workshopInbox.includes("search.set('cursor', cursor)"));
+assert(officeOrders.includes('cursor='));
 assert(!workshopInbox.includes('IN_PRODUCTION'));
 assert(!officeWorkflow.includes('service_role'));
 

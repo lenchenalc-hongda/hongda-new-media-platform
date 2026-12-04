@@ -10,6 +10,7 @@ import {
   WOS_OPERATOR_NOTE_MAX,
   WOS_OPERATOR_NOTE_MIN,
 } from './operator-note';
+import { WOS_PRODUCTION_STAGE_FILTER_KEYS } from './production-stage-presentation';
 
 export const WOS_V1_PRODUCTION_M2_QA_UAT_AUTHORIZATION_ID =
   'WOS-V1-PRODUCTION-M2-QA-UAT-017' as const;
@@ -356,10 +357,23 @@ export const wosV1ReadQuerySchema = z.object({
   view: z.enum(['inbox', 'office', 'returned', 'detail']).default('inbox'),
   orderId: uuid.optional(),
   orderNumber: z.string().trim().min(1).max(80).optional(),
+  stage: z.enum(WOS_PRODUCTION_STAGE_FILTER_KEYS).default('ALL'),
+  query: z.string().trim().max(80).optional(),
+  dateFrom: z.string().date().optional(),
+  dateTo: z.string().date().optional(),
+  ownerQuery: z.string().trim().max(80).optional(),
   cursor: z.string().max(200).optional().refine(value =>
     value === undefined || parseWosV1Cursor(value) !== null,
     'INVALID_PAGE_CURSOR'),
-}).strict();
+}).strict().superRefine((query, context) => {
+  if (query.dateFrom && query.dateTo && query.dateFrom > query.dateTo) {
+    context.addIssue({
+      code: 'custom',
+      path: ['dateTo'],
+      message: 'INVALID_DATE_RANGE',
+    });
+  }
+});
 
 export type WosV1ReadQuery = z.infer<typeof wosV1ReadQuerySchema>;
 
@@ -387,12 +401,27 @@ export function parseWosV1ReadQuery(requestUrl: string): WosV1ReadQuery | null {
   try {
     const search = new URL(requestUrl).searchParams;
     const keys = Array.from(search.keys());
-    if (keys.some(key => !['view', 'orderId', 'orderNumber', 'cursor'].includes(key))
+    if (keys.some(key => ![
+      'view',
+      'orderId',
+      'orderNumber',
+      'stage',
+      'query',
+      'dateFrom',
+      'dateTo',
+      'ownerQuery',
+      'cursor',
+    ].includes(key))
       || keys.length !== new Set(keys).size) return null;
     const parsed = wosV1ReadQuerySchema.safeParse({
       view: search.get('view') ?? undefined,
       orderId: search.get('orderId') ?? undefined,
       orderNumber: search.get('orderNumber') ?? undefined,
+      stage: search.get('stage') ?? undefined,
+      query: search.get('query') ?? undefined,
+      dateFrom: search.get('dateFrom') ?? undefined,
+      dateTo: search.get('dateTo') ?? undefined,
+      ownerQuery: search.get('ownerQuery') ?? undefined,
       cursor: search.get('cursor') ?? undefined,
     });
     return parsed.success ? parsed.data : null;

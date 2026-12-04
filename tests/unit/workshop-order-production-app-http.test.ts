@@ -8,6 +8,11 @@ import {
 } from '../../src/lib/workshop-orders/production-app-handler';
 import { canonicalWosV1ImagePath }
   from '../../src/lib/workshop-orders/production-app-contract';
+import {
+  deriveWosProductionStage,
+  emptyWosProductionStageCounts,
+  type WosProductionStageCounts,
+} from '../../src/lib/workshop-orders/production-stage-presentation';
 
 type Row = Record<string, unknown>;
 interface RpcResult { data: unknown; error: unknown }
@@ -313,6 +318,163 @@ class FakeClient implements WosV1DataClient {
           total: rows.length,
           limit,
           offset,
+        },
+        error: null,
+      };
+    }
+    if (name === 'wos_v1_production_stage_origins') {
+      const ids = Array.isArray(args.p_order_ids)
+        ? args.p_order_ids.map(String)
+        : [];
+      const result: Row = {};
+      for (const id of ids) {
+        const order = this.orders.find(row => row.id === id);
+        if (!order
+          || !['NEEDS_INFORMATION', 'BLOCKED'].includes(
+            String(order.workflow_status),
+          )) continue;
+        const latest = [...this.history]
+          .filter(event =>
+            event.entity_id === id
+            && event.next_status === order.workflow_status)
+          .sort((left, right) =>
+            Date.parse(String(right.created_at))
+              - Date.parse(String(left.created_at)))[0];
+        if (typeof latest?.previous_status === 'string') {
+          result[id] = latest.previous_status;
+        }
+      }
+      return { data: result, error: null };
+    }
+    if (name === 'wos_v1_production_order_workspace') {
+      const profile = this.profiles.find(row =>
+        row.user_id === this.identityUserId && row.is_active === true);
+      if (!profile) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'FORBIDDEN' },
+        };
+      }
+      const stage = String(args.p_stage ?? 'ALL');
+      if (args.p_owner_query
+        && !['admin', 'manager'].includes(String(profile.role))) {
+        return {
+          data: null,
+          error: { code: '42501', message: 'OWNER_FILTER_FORBIDDEN' },
+        };
+      }
+      const query = String(args.p_query ?? '').toLowerCase();
+      const dateFrom = typeof args.p_date_from === 'string'
+        ? args.p_date_from
+        : null;
+      const dateTo = typeof args.p_date_to === 'string'
+        ? args.p_date_to
+        : null;
+      const limit = Number(args.p_limit ?? 50);
+      const cursorUpdatedAt = typeof args.p_cursor_updated_at === 'string'
+        ? args.p_cursor_updated_at
+        : null;
+      const cursorId = typeof args.p_cursor_id === 'string'
+        ? args.p_cursor_id
+        : null;
+      const classified = this.orders
+        .filter(order => order.organization_id === profile.org_id)
+        .filter(order => profile.role !== 'sales'
+          || order.created_by_profile_id === profile.id
+          || order.sales_owner_profile_id === profile.id)
+        .filter(order => !query
+          || [
+            order.order_number,
+            order.customer_name_snapshot,
+            order.project_name_snapshot,
+            order.product_name,
+          ].some(value => String(value ?? '').toLowerCase().includes(query)))
+        .filter(order => !dateFrom
+          || String(order.planned_ship_date ?? '') >= dateFrom)
+        .filter(order => !dateTo
+          || String(order.planned_ship_date ?? '') <= dateTo)
+        .map(order => {
+          const latest = [...this.history]
+            .filter(event =>
+              event.entity_id === order.id
+              && event.next_status === order.workflow_status)
+            .sort((left, right) =>
+              Date.parse(String(right.created_at))
+                - Date.parse(String(left.created_at)))[0];
+          const originStatus =
+            ['NEEDS_INFORMATION', 'BLOCKED'].includes(
+              String(order.workflow_status),
+            )
+            && typeof latest?.previous_status === 'string'
+              ? latest.previous_status
+              : null;
+          const presentation = deriveWosProductionStage({
+            workflowStatus: String(order.workflow_status),
+            originStatus,
+          });
+          return {
+            ...order,
+            id: String(order.id),
+            workflow_status: String(order.workflow_status),
+            updated_at: String(order.updated_at),
+            origin_status: originStatus,
+            stage_key: presentation.stage?.key ?? 'UNKNOWN',
+            manufacturing_project_name:
+              typeof order.manufacturing_project_id === 'string'
+                ? 'Synthetic WOS Project'
+                : null,
+          };
+        });
+      const counted = {
+        ...emptyWosProductionStageCounts(),
+      } as {
+        -readonly [Key in keyof WosProductionStageCounts]: number;
+      };
+      for (const order of classified) {
+        const active = !['DRAFT', 'CLOSED', 'CANCELLED'].includes(
+          String(order.workflow_status),
+        );
+        if (active) counted.ALL += 1;
+        if (order.workflow_status === 'CLOSED') counted.COMPLETED += 1;
+        if (order.workflow_status === 'CANCELLED') counted.CANCELLED += 1;
+        if (active && typeof order.stage_key === 'string'
+          && order.stage_key in counted) {
+          counted[order.stage_key as keyof WosProductionStageCounts] += 1;
+        } else if (active) {
+          counted.UNKNOWN += 1;
+        }
+      }
+      const eligible = classified.filter(order => {
+        const active = !['DRAFT', 'CLOSED', 'CANCELLED'].includes(
+          String(order.workflow_status),
+        );
+        if (stage === 'ALL') return active;
+        if (stage === 'COMPLETED') return order.workflow_status === 'CLOSED';
+        if (stage === 'CANCELLED') return order.workflow_status === 'CANCELLED';
+        return active && order.stage_key === stage;
+      }).sort((left, right) =>
+        String(right.updated_at).localeCompare(String(left.updated_at))
+        || String(right.id).localeCompare(String(left.id)));
+      const cursorIndex = cursorUpdatedAt && cursorId
+        ? eligible.findIndex(order =>
+            order.updated_at === cursorUpdatedAt && order.id === cursorId)
+        : -1;
+      const afterCursor = cursorIndex >= 0
+        ? eligible.slice(cursorIndex + 1)
+        : eligible;
+      const items = afterCursor.slice(0, limit);
+      const hasMore = afterCursor.length > limit;
+      const last = items[items.length - 1];
+      return {
+        data: {
+          stage,
+          items,
+          nextCursor: hasMore && last
+            ? String(last.updated_at) + '|' + String(last.id)
+            : null,
+          total: eligible.length,
+          counts: counted,
+          unknownStageCount: counted.UNKNOWN,
         },
         error: null,
       };
@@ -1321,10 +1483,161 @@ try {
   assert.equal(salesItems[0].order_number, 'WOS-SALES-OWNED');
   assert.equal((salesList.json.data as Row).nextCursor, null);
 
+  fake.orders.splice(0, fake.orders.length);
+  fake.history.splice(0, fake.history.length);
+  const activeStatuses = [
+    'SUBMITTED',
+    'WORKSHOP_REVIEW',
+    'WAITING_MATERIAL',
+    'READINESS_CHECK',
+    'READY_TO_SCHEDULE',
+    'SCHEDULED',
+    'READY_TO_START',
+    'IN_PRODUCTION',
+    'PAUSED',
+    'PRODUCTION_COMPLETED',
+    'READY_FOR_SHIPMENT',
+    'NEEDS_INFORMATION',
+    'BLOCKED',
+  ] as const;
+  for (let index = 0; index < 70; index++) {
+    const workflowStatus = activeStatuses[index % activeStatuses.length];
+    const id = `d${String(index).padStart(7, '0')}-1234-4234-8234-123456789012`;
+    fake.orders.push({
+      ...finalOrder!,
+      id,
+      order_number: `WOS-STAGE-${String(index).padStart(3, '0')}`,
+      workflow_status: workflowStatus,
+      version: 10 + index,
+      updated_at: `2026-12-01T00:${String(index % 60).padStart(2, '0')}:00.000Z`,
+      created_by_profile_id: officeProfileId,
+      sales_owner_profile_id: officeProfileId,
+    });
+    if (workflowStatus === 'NEEDS_INFORMATION') {
+      fake.history.push({
+        organization_id: organizationId,
+        entity_type: 'PRODUCTION_ORDER',
+        entity_id: id,
+        previous_status: 'WORKSHOP_REVIEW',
+        next_status: 'NEEDS_INFORMATION',
+        reason_code: 'DOCUMENTS_INCOMPLETE',
+        created_at: '2026-12-01T01:00:00.000Z',
+      });
+    }
+    if (workflowStatus === 'BLOCKED') {
+      fake.history.push({
+        organization_id: organizationId,
+        entity_type: 'PRODUCTION_ORDER',
+        entity_id: id,
+        previous_status: 'WAITING_MATERIAL',
+        next_status: 'BLOCKED',
+        reason_code: 'MATERIAL_BLOCKED',
+        created_at: '2026-12-01T01:00:00.000Z',
+      });
+    }
+  }
+  fake.orders.push({
+    ...finalOrder!,
+    id: 'e0000000-1234-4234-8234-123456789012',
+    order_number: 'WOS-STAGE-CLOSED',
+    workflow_status: 'CLOSED',
+  });
+  fake.orders.push({
+    ...finalOrder!,
+    id: 'f0000000-1234-4234-8234-123456789012',
+    order_number: 'WOS-STAGE-CANCELLED',
+    workflow_status: 'CANCELLED',
+  });
+
+  const allStagesFirst = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=ALL',
+  });
+  assert.equal(allStagesFirst.status, 200);
+  const allData = allStagesFirst.json.data as Row;
+  const allCounts = allData.counts as Row;
+  assert.equal(allData.total, 70);
+  assert.equal(allCounts.ALL, 70);
+  assert.equal(allCounts.COMPLETED, 1);
+  assert.equal(allCounts.CANCELLED, 1);
+  assert.equal((allData.items as Row[]).length, 50);
+  assert.equal(typeof allData.nextCursor, 'string');
+
+  const allStagesSecond = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=ALL&cursor='
+      + encodeURIComponent(String(allData.nextCursor)),
+  });
+  assert.equal(allStagesSecond.status, 200);
+  const secondItems = (allStagesSecond.json.data as Row).items as Row[];
+  assert.equal(secondItems.length, 20);
+  const firstIds = new Set((allData.items as Row[]).map(row => row.id));
+  assert(secondItems.every(row => !firstIds.has(row.id)));
+
+  const materialStage = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=MATERIAL_PREPARATION',
+  });
+  assert.equal(materialStage.status, 200);
+  assert.equal(
+    (materialStage.json.data as Row).total,
+    Number(
+      ((materialStage.json.data as Row).counts as Row).MATERIAL_PREPARATION,
+    ),
+  );
+  for (const item of (materialStage.json.data as Row).items as Row[]) {
+    assert(['WAITING_MATERIAL', 'READINESS_CHECK', 'BLOCKED'].includes(
+      String(item.workflow_status),
+    ));
+    if (item.workflow_status === 'BLOCKED') {
+      assert.equal(item.status_origin, 'WAITING_MATERIAL');
+    }
+  }
+
+  const productionStage = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=PRODUCTION',
+  });
+  assert.equal(productionStage.status, 200);
+  for (const item of (productionStage.json.data as Row).items as Row[]) {
+    assert(['IN_PRODUCTION', 'PAUSED'].includes(String(item.workflow_status)));
+  }
+
+  const completedStage = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=COMPLETED',
+  });
+  assert.equal(completedStage.status, 200);
+  assert.equal((completedStage.json.data as Row).total, 1);
+  assert.equal(
+    ((completedStage.json.data as Row).items as Row[])[0].workflow_status,
+    'CLOSED',
+  );
+
+  const searchedStages = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=ALL&query=WOS-STAGE-004',
+  });
+  assert.equal(searchedStages.status, 200);
+  assert.equal((searchedStages.json.data as Row).total, 1);
+
+  const viewerInbox = await call({
+    userId: viewerUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=ALL',
+  });
+  assert.equal(viewerInbox.status, 403);
+
+  const operatorOwnerFilter = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1?view=inbox&stage=ALL&ownerQuery=Sales',
+  });
+  assert.equal(operatorOwnerFilter.status, 403);
+
   console.log('workshop-order-production-app-http.test.ts: PASS');
   console.log('WOS_V1_HTTP_END_TO_END=PASS');
   console.log('WOS_V1_HTTP_IDEMPOTENCY_AND_LOST_RESPONSE=PASS');
   console.log('WOS_V1_HTTP_VERSION_CAS_AND_ROLE_DENIAL=PASS');
+  console.log('WOS_PRODUCTION_STAGE_HTTP_COUNTS_PAGINATION=PASS');
 } finally {
   await new Promise<void>((resolve, reject) =>
     server.close(error => error ? reject(error) : resolve()));
