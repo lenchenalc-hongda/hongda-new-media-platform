@@ -628,6 +628,10 @@ const workshopInbox = readFileSync(
   'src/components/workshop-orders/ProductionWorkshopInbox.tsx',
   'utf8',
 );
+const productionOperatorActions = readFileSync(
+  'src/components/workshop-orders/ProductionOperatorActions.tsx',
+  'utf8',
+);
 const officeOrders = readFileSync(
   'src/components/workshop-orders/ProductionOfficeOrders.tsx',
   'utf8',
@@ -734,11 +738,17 @@ for (const page of [officePage, workshopPage]) {
 }
 for (const marker of [
   "query: '?view=inbox'",
-  "'OPERATOR_ACTION'",
-  "'REVIEW_CORRECTION'",
   'currentPrivateProofState',
   'canStart=false',
 ]) assert(workshopInbox.includes(marker), 'Workshop production UI missing ' + marker);
+for (const marker of [
+  "'OPERATOR_ACTION'",
+  "'REVIEW_CORRECTION'",
+  'getWosProductionInboxActions',
+  'onRefreshRequired',
+  'WOS_V1_UNVERIFIED_TRANSACTION_RESULT',
+]) assert(productionOperatorActions.includes(marker),
+  'Workshop operator confirmation UI missing ' + marker);
 for (const marker of ['detailGeneration', 'detailAbort', 'signal: controller.signal']) {
   assert(workshopInbox.includes(marker), 'Workshop stale-detail guard missing ' + marker);
   assert(officeOrders.includes(marker), 'Office stale-detail guard missing ' + marker);

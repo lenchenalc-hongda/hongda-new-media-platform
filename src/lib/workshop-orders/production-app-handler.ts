@@ -694,6 +694,18 @@ function rpcErrorResponse(error: unknown): Response {
   }
   if (code === '42501') return json(403, 'FORBIDDEN');
   if (code === 'PT409' || code === '23505') {
+    if (message === 'SOURCE_RECEIPT_MISMATCH') {
+      return json(409, 'SOURCE_RECEIPT_MISMATCH');
+    }
+    if (message === 'INVALID_TRANSITION') {
+      return json(409, 'INVALID_TRANSITION');
+    }
+    if (message === 'DOCUMENT_BLOCKER_OPEN') {
+      return json(409, 'DOCUMENT_BLOCKER_OPEN');
+    }
+    if (message === 'CURRENT_VERSION_IMAGE_SET_MISMATCH') {
+      return json(409, 'CURRENT_VERSION_IMAGE_SET_MISMATCH');
+    }
     return json(409, 'VERSION_OR_IDEMPOTENCY_CONFLICT');
   }
   if (code === '22023') return json(400, 'INVALID_INPUT');

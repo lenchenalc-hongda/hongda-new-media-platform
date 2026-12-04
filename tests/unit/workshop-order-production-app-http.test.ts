@@ -119,6 +119,8 @@ class QueryBuilder {
 class FakeClient implements WosV1DataClient {
   identityUserId: string | null = officeUserId;
   loseSubmitResponse = false;
+  loseOperatorResponse = false;
+  operatorError: { code: string; message?: string } | null = null;
   readonly profiles: Row[] = [
     {
       id: officeProfileId,
@@ -399,6 +401,9 @@ class FakeClient implements WosV1DataClient {
       const key = String(args.p_request_id);
       const prior = this.actions.get(key);
       if (prior) return { data: { ...prior, status: 'REPLAYED' }, error: null };
+      if (this.operatorError) {
+        return { data: null, error: this.operatorError };
+      }
       if (order.version !== args.p_expected_version) {
         return { data: null, error: { code: 'PT409' } };
       }
@@ -448,6 +453,10 @@ class FakeClient implements WosV1DataClient {
         canStart: false,
       };
       this.actions.set(key, result);
+      if (this.loseOperatorResponse) {
+        this.loseOperatorResponse = false;
+        return { data: null, error: { code: 'XX000' } };
+      }
       return { data: result, error: null };
     }
     if (name === 'wos_office_save_correction') {
@@ -890,7 +899,38 @@ try {
   assert.equal(submitReplay.status, 200);
   assert.equal(submitReplay.json.code, 'SUBMIT_ORDER_VERIFIED');
 
-  const accept = await call({
+  const adminAcceptOrderId = '72345678-1234-4234-8234-123456789012';
+  fake.orders.push({
+    ...fake.orders.find(row => row.id === createdOrderId)!,
+    id: adminAcceptOrderId,
+    order_number: 'WOS-SYNTHETIC-ADMIN-ACCEPT',
+    workflow_status: 'SUBMITTED',
+    version: 2,
+  });
+  const adminAccept = await call({
+    userId: projectOwnerUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: adminAcceptOrderId,
+      expectedVersion: 2,
+      requestId: '71345678-1234-4234-8234-123456789012',
+      action: 'ACCEPT',
+      reason: 'Synthetic administrator accepts the current submitted order.',
+    },
+  });
+  assert.equal(adminAccept.status, 200);
+  assert.equal(
+    ((adminAccept.json.data as Row).result as Row).workflowStatus,
+    'WORKSHOP_REVIEW',
+  );
+
+  fake.operatorError = {
+    code: 'PT409',
+    message: 'SOURCE_RECEIPT_MISMATCH',
+  };
+  const receiptMismatch = await call({
     userId: operatorUserId,
     path: '/api/workshop-orders/v1',
     method: 'POST',
@@ -898,12 +938,50 @@ try {
       operation: 'OPERATOR_ACTION',
       orderId: createdOrderId,
       expectedVersion: 2,
-      requestId: '92345678-1234-4234-8234-123456789012',
+      requestId: '82345678-1234-4234-8234-123456789099',
+      action: 'ACCEPT',
+      reason: 'Synthetic source receipt mismatch must be reported precisely.',
+    },
+  });
+  assert.equal(receiptMismatch.status, 409);
+  assert.equal(receiptMismatch.json.code, 'SOURCE_RECEIPT_MISMATCH');
+  fake.operatorError = null;
+
+  const acceptRequestId = '92345678-1234-4234-8234-123456789012';
+  fake.loseOperatorResponse = true;
+  const lostAccept = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: createdOrderId,
+      expectedVersion: 2,
+      requestId: acceptRequestId,
       action: 'ACCEPT',
       reason: 'Synthetic operator accepts the current submitted order.',
     },
   });
-  assert.equal(accept.status, 200);
+  assert.equal(lostAccept.status, 503);
+  const acceptedReplay = await call({
+    userId: operatorUserId,
+    path: '/api/workshop-orders/v1',
+    method: 'POST',
+    body: {
+      operation: 'OPERATOR_ACTION',
+      orderId: createdOrderId,
+      expectedVersion: 2,
+      requestId: acceptRequestId,
+      action: 'ACCEPT',
+      reason: 'Synthetic operator accepts the current submitted order.',
+    },
+  });
+  assert.equal(acceptedReplay.status, 200);
+  assert.equal(acceptedReplay.json.code, 'OPERATOR_ACTION_VERIFIED');
+  assert.equal(
+    ((acceptedReplay.json.data as Row).result as Row).status,
+    'REPLAYED',
+  );
   const staleAccept = await call({
     userId: operatorUserId,
     path: '/api/workshop-orders/v1',
