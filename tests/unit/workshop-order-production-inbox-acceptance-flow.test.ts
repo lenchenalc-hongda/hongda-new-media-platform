@@ -261,8 +261,8 @@ for (const marker of [
 for (const marker of [
   "p_action = 'ACCEPT'",
   "p_action <> 'ACCEPT'",
-  "length(btrim(p_reason)) NOT BETWEEN 10 AND 500",
-  'v_reason := NULLIF(btrim(p_reason), \'\')',
+  "length(btrim(p_reason, E' \\t\\n\\r\\f\\v')) NOT BETWEEN 10 AND 500",
+  'v_reason := NULLIF(btrim(p_reason, E\' \\t\\n\\r\\f\\v\'), \'\')',
   "'reason', v_reason",
   'GRANT EXECUTE ON FUNCTION public.wos_operator_order_action',
   'TO authenticated',

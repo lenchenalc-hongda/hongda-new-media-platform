@@ -472,6 +472,18 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000040',
+      'RETURN_FOR_INFORMATION',
+      E'\n\n\n\n\n\n\n\n\n\n'
+    );
+    RAISE EXCEPTION 'RETURN_WITH_WHITESPACE_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   v_return := public.wos_operator_order_action(
     v_order_id,
     3,
@@ -573,6 +585,18 @@ BEGIN
 
   IF (SELECT count(*) FROM public.wos_v1_start_releases) <> 0 THEN
     RAISE EXCEPTION 'DOCUMENT_REVIEW_CREATED_START_RELEASE';
+  END IF;
+
+  IF NOT has_function_privilege(
+    'authenticated',
+    'public.wos_operator_order_action(uuid,integer,uuid,text,text)',
+    'EXECUTE'
+  ) OR has_function_privilege(
+    'anon',
+    'public.wos_operator_order_action(uuid,integer,uuid,text,text)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'OPERATOR_ACTION_ACL_INVALID';
   END IF;
 END;
 $final$;

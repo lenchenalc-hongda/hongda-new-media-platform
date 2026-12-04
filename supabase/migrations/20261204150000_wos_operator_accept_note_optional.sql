@@ -69,20 +69,20 @@ BEGIN
     OR (
       p_action = 'ACCEPT'
       AND p_reason IS NOT NULL
-      AND length(btrim(p_reason)) > 500
+      AND length(btrim(p_reason, E' \t\n\r\f\v')) > 500
     )
     OR (
       p_action <> 'ACCEPT'
       AND (
         p_reason IS NULL
-        OR length(btrim(p_reason)) NOT BETWEEN 10 AND 500
+        OR length(btrim(p_reason, E' \t\n\r\f\v')) NOT BETWEEN 10 AND 500
       )
     )
   THEN
     RAISE EXCEPTION 'INVALID_INPUT' USING ERRCODE = '22023';
   END IF;
 
-  v_reason := NULLIF(btrim(p_reason), '');
+  v_reason := NULLIF(btrim(p_reason, E' \t\n\r\f\v'), '');
 
   SELECT count(*)::integer INTO v_profile_count
   FROM public.profiles profile
