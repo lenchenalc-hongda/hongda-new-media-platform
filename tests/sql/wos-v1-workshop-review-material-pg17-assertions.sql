@@ -294,7 +294,7 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000001',
     'ACCEPT',
-    'Synthetic operator accepts the current submitted order.'
+    NULL
   );
   IF v_accept->>'status' <> 'APPLIED'
     OR (v_accept->>'version')::integer <> 3
@@ -454,11 +454,23 @@ BEGIN
     2,
     '82000000-0000-4000-8000-000000000031',
     'ACCEPT',
-    'Synthetic operator accepts before exercising the preserved return path.'
+    NULL
   );
   IF v_accept->>'workflowStatus' <> 'WORKSHOP_REVIEW' THEN
     RAISE EXCEPTION 'RETURN_FLOW_ACCEPT_FAILED';
   END IF;
+
+  BEGIN
+    PERFORM public.wos_operator_order_action(
+      v_order_id,
+      3,
+      '82000000-0000-4000-8000-000000000039',
+      'RETURN_FOR_INFORMATION',
+      NULL
+    );
+    RAISE EXCEPTION 'RETURN_WITHOUT_REASON_ALLOWED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
 
   v_return := public.wos_operator_order_action(
     v_order_id,
@@ -570,3 +582,4 @@ SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_IDEMPOTENCY=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_RETURN_REVISION=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_ROLE_AND_TENANT_DENIAL=PASS' AS check_name;
 SELECT 'WOS_WORKSHOP_REVIEW_DOCUMENTS_M2_BOUNDARY=PASS' AS check_name;
+SELECT 'WOS_OPERATOR_ACCEPT_NOTE_OPTIONAL=PASS' AS check_name;

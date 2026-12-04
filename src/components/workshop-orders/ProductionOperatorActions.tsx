@@ -5,6 +5,7 @@ import {
   getWosProductionInboxActions,
   validateWosOperatorActionNote,
   wosOperatorActionErrorMessage,
+  wosOperatorActionRequiresNote,
   type WosOperatorActionNotice,
   type WosOperatorWorkflowAction,
 } from '@/lib/workshop-orders/operator-order-actions';
@@ -63,7 +64,15 @@ export default function ProductionOperatorActions({
     ? actions.find(option => option.action === openAction) ?? null
     : null;
   const reason = openAction ? reasonByAction[openAction] ?? '' : '';
-  const validation = validateWosOperatorActionNote(reason);
+  const requiresNote = selected ? wosOperatorActionRequiresNote(selected.action) : true;
+  const validation = requiresNote
+    ? validateWosOperatorActionNote(reason)
+    : {
+        length: 0,
+        remaining: 0,
+        valid: true,
+        message: '接单不需要填写说明，确认后将记录操作者和操作时间。',
+      };
   const confirmationId = `operator-action-confirmation-${order.id}`;
   const confirmationTitleId = `${confirmationId}-title`;
 
@@ -77,12 +86,12 @@ export default function ProductionOperatorActions({
     const operation = selected.action === 'REVIEW_CORRECTION'
       ? 'REVIEW_CORRECTION'
       : 'OPERATOR_ACTION';
-    const cleanReason = reason.trim();
+    const cleanReason = selected.action === 'ACCEPT' ? undefined : reason.trim();
     const fingerprint = JSON.stringify({
       orderId: order.id,
       version: order.version,
       action: selected.action,
-      reason: cleanReason,
+      reason: cleanReason ?? '',
     });
     const requestId = pending.current?.fingerprint === fingerprint
       ? pending.current.requestId
@@ -97,7 +106,7 @@ export default function ProductionOperatorActions({
             orderId: order.id,
             expectedVersion: order.version,
             requestId,
-            note: cleanReason,
+            note: reason.trim(),
           }
         : {
             operation: 'OPERATOR_ACTION' as const,
@@ -163,7 +172,9 @@ export default function ProductionOperatorActions({
         orderId: order.id,
         tone: 'success',
         title: selected.successTitle,
-        message: `${selected.successTitle}，操作说明已经写入正式审计记录。`,
+        message: selected.action === 'ACCEPT'
+          ? `${selected.successTitle}，操作者和操作时间已经写入正式审计记录。`
+          : `${selected.successTitle}，操作说明已经写入正式审计记录。`,
         nextStep: selected.nextStep,
         action: selected.action,
         version: Number(row.version),
@@ -257,27 +268,33 @@ export default function ProductionOperatorActions({
             </p>
           )}
 
-          <label className="mt-3 block text-xs font-medium text-slate-800">
-            {selected.noteLabel}（10 至 500 字）
-            <textarea
-              autoFocus
-              rows={4}
-              maxLength={1000}
-              value={reason}
-              disabled={busy}
-              onChange={event => {
-                setReasonByAction(current => ({
-                  ...current,
-                  [selected.action]: Array.from(event.target.value)
-                    .slice(0, 500)
-                    .join(''),
-                }));
-                setMessage('');
-              }}
-              placeholder={selected.notePlaceholder}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white p-3 text-sm text-slate-900 disabled:bg-slate-100"
-            />
-          </label>
+          {requiresNote ? (
+            <label className="mt-3 block text-xs font-medium text-slate-800">
+              {selected.noteLabel}（10 至 500 字）
+              <textarea
+                autoFocus
+                rows={4}
+                maxLength={1000}
+                value={reason}
+                disabled={busy}
+                onChange={event => {
+                  setReasonByAction(current => ({
+                    ...current,
+                    [selected.action]: Array.from(event.target.value)
+                      .slice(0, 500)
+                      .join(''),
+                  }));
+                  setMessage('');
+                }}
+                placeholder={selected.notePlaceholder}
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white p-3 text-sm text-slate-900 disabled:bg-slate-100"
+              />
+            </label>
+          ) : (
+            <p className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-700">
+              接单不需要填写说明。确认后系统会记录操作者、操作时间和目标事务版本。
+            </p>
+          )}
           <p
             aria-live="polite"
             className={`mt-1 text-xs ${
