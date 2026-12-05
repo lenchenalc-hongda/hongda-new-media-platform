@@ -83,11 +83,17 @@ GRANT EXECUTE ON FUNCTION public.wos_v1_task_finish(
   uuid, uuid, uuid, text, text, timestamptz
 ) TO authenticated;
 
+ALTER TABLE public.wos_task_runs
+  DISABLE TRIGGER wos_batch_terminal_child_guard;
+
 UPDATE public.wos_task_runs
 SET actual_workers_held = false,
     updated_at = clock_timestamp()
 WHERE ended_at IS NOT NULL
   AND actual_workers_held = true;
+
+ALTER TABLE public.wos_task_runs
+  ENABLE TRIGGER wos_batch_terminal_child_guard;
 
 COMMIT;
 

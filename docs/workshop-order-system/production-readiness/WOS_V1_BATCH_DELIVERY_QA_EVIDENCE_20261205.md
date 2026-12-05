@@ -25,13 +25,17 @@ CORRECTIVE_R2_MIGRATION=supabase/migrations/20261205180000_wos_v1_batch_delivery
 CORRECTIVE_R2_MIGRATION_SHA256=49bd6a9338cbc49e237022958e60013d6384bb3efaecfad433c8a657d30398fd
 CORRECTIVE_R3_MIGRATION=supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql
 CORRECTIVE_R3_MIGRATION_SHA256=5c2ee619d8a0e6e0795fe58a39243351d35678119ccef4b025e15c2f3f242f4e
+CORRECTIVE_R4_MIGRATION=supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql
+CORRECTIVE_R4_MIGRATION_SHA256=83d0abd6d55727c60ff172b819568c7149c8546c543716445e8803d24a563036
+CORRECTIVE_R5_MIGRATION=supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql
+CORRECTIVE_R5_MIGRATION_SHA256=46e7bbf808b0a439da651f423296c135b32b4ed8fc4ff2133971eb2896e8205e
 QA_ORIGINAL_MIGRATION_COUNT=1
-QA_CORRECTIVE_MIGRATION_COUNT=3
+QA_CORRECTIVE_MIGRATION_COUNT=5
 ```
 
 The original migration and installed corrective `170000` bytes were not
-changed. R2 and R3 are separate forward migrations installed atomically after
-`170000`; all corrective versions occur once in
+changed. R2 through R5 are separate forward migrations installed atomically
+after `170000`; all corrective versions occur once in
 `supabase_migrations.schema_migrations`.
 
 ## Original P0/P1 Closure
@@ -70,6 +74,17 @@ Related same-source corrections are covered by the same suites:
   parent-order advisory lock.
 - late completion releases every remaining active reservation for the finished
   task.
+- R4 clears `actual_workers_held` after a normal finish and backfills already
+  ended runs with the terminal-child guard scoped down inside the migration
+  transaction. R5 preserves R4 as installed and replaces only the finish
+  wrapper so a historical `FINISH_TASK` replay returns its stored receipt
+  without attempting a terminal-child update.
+- a Manager-prepared insertion is restored from the read model into the
+  Operator UI after refresh or a separate login; the insertion ID is not kept
+  only in the preparing browser's local state.
+- when a parent order has multiple legitimate active insertions, the UI offers
+  every insertion explicitly and prefers a `SCHEDULED` relationship for the
+  next action.
 
 ## Isolation PG17
 
@@ -92,6 +107,10 @@ WOS_V1_BATCH_DELIVERY_CORRECTIVE_WORKER_SET_CONCURRENCY=PASS
 WOS_V1_BATCH_DELIVERY_CORRECTIVE_ACTUAL_WORKER_CONCURRENCY=PASS
 WOS_V1_BATCH_DELIVERY_CORRECTIVE_R2=PASS
 WOS_V1_BATCH_DELIVERY_CORRECTIVE_R3=PASS
+WOS_V1_BATCH_DELIVERY_CORRECTIVE_R4_FINISH_RELEASES_ACTUAL_WORKERS=PASS
+WOS_V1_R4_UPGRADE_BACKFILL=PASS
+WOS_V1_R4_FINISH_REPLAY_AFTER_TERMINAL=PASS
+WOS_V1_BATCH_DELIVERY_CORRECTIVE_R5_TERMINAL_REPLAY=PASS
 ```
 
 The earlier formal-scheduling PG17 suite also passed on a PR #322/#323-shaped
@@ -167,6 +186,52 @@ FINAL_STATE=PAUSED_WITH_MACHINE_HELD
 EVIDENCE=output/uat/WOS_V1_BATCH_DELIVERY_CORRECTIVE_QA_RECOVERY_20261205.json
 ```
 
+## Hosted Cross-Role Insertion Replay
+
+The final runtime candidate was also exercised through the Hosted QA UI with
+separate Manager and Operator sessions. No Production identity or record was
+used.
+
+```ini
+HOSTED_QA_RUNTIME_HEAD=c209c60d284a68f109216e95bca928155353cb1b
+HOSTED_QA_DEPLOYMENT=dpl_8pNgGNqdsmTp2XVbzw2Zr8eFvJ9J
+HOSTED_QA_ALIAS=hongda-wos-p00202-qa-preview-git-2ee69f-lens-projects-3fc386bd.vercel.app
+HEALTH_BUILD_SHA=c209c60d284a68f109216e95bca928155353cb1b
+MANAGER_SESSION=PASS
+OPERATOR_SESSION=PASS
+MANAGER_ACTOR=WOS QA Independent Manager
+OPERATOR_ACTOR=2R5D Temp Owner
+PREPARED_INSERTION_ID=dc18fb1b-1b28-40fc-9ca6-fa3fc4d4541f
+INSERTED_TASK=T2
+INSERTED_RUN_ID=c2ea050a-475d-4c9f-b732-10d7d2a50c40
+CROSS_SESSION_ID_AUTOFILL=PASS
+START_INSERTION=INSERTION_STARTED
+REPORT_PRODUCTION_GOOD=10
+FINISH_TASK=COMPLETED
+ROOT_RUN_STILL_PAUSED=PASS
+ROOT_RUN_MACHINE_HELD=PASS
+ROOT_RUN_ID_AND_STARTED_AT_PRESERVED=PASS
+FINISHED_RUN_ACTUAL_WORKERS_HELD=false
+QA_DATABASE_SCHEMA_AFTER_R4_R5=PASS
+VIEWPORT_1280_HORIZONTAL_OVERFLOW=0
+VIEWPORT_390_HORIZONTAL_OVERFLOW=0
+VIEWPORT_360_HORIZONTAL_OVERFLOW=0
+```
+
+An earlier Manager prepared insertion, the Operator cancelled it, the Manager
+rescheduled/released T2 and prepared a second insertion, and the Operator then
+started, reported and completed that second insertion. The cancelled prepared
+run and its run number were retained. The original paused T1 run remained the
+same run after the inserted task finished.
+
+The first independent review blocked release because the initial handoff fix
+opened only one active insertion per parent order. The final implementation now
+lists all active insertions and selects the relationship explicitly. A second
+independent review reported no remaining P0/P1 after the R4/R5 terminal-backfill
+and replay fixes. The review notes that the two ended-run backfills take an
+exclusive maintenance lock in proportion to the run table; this is a release
+window sizing advisory and not a correctness blocker.
+
 ## Automated Gates
 
 ```ini
@@ -176,8 +241,12 @@ BUILD=PASS
 PG17_FRESH=PASS
 PG17_UPGRADE_WITH_RELEASED_DATA=PASS
 PG17_FULL_BUSINESS_FLOW=PASS
-HOSTED_QA_FINAL_HEAD=PENDING_FINAL_COMMIT
-CI=PENDING_FINAL_COMMIT
+HOSTED_QA_FINAL_HEAD=c209c60d284a68f109216e95bca928155353cb1b
+QA_BROWSER_E2E=PASS
+CI_RUN=47525889283 / SUCCESS
+INDEPENDENT_REVIEW=PASS
+P0_OPEN=0
+P1_OPEN=0
 PDF_VISUAL_QA=NOT_EXECUTED
 ```
 

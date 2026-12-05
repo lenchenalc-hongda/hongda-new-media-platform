@@ -1,10 +1,12 @@
 -- Emergency stop-write plan only.
 -- NOT AUTHORIZED and NOT EXECUTED by PR #324.
--- Covers the public RPC surface after all four:
+-- Covers the public RPC surface after all six:
 --   20261205160000_wos_v1_batch_delivery_production.sql
 --   20261205170000_wos_v1_batch_delivery_corrective.sql
 --   20261205180000_wos_v1_batch_delivery_corrective_r2.sql
 --   20261205190000_wos_v1_batch_delivery_corrective_r3.sql
+--   20261205200000_wos_v1_batch_delivery_finish_workers.sql
+--   20261205210000_wos_v1_batch_delivery_finish_replay.sql
 -- This revokes mutating task RPC execution while preserving all stored facts
 -- and all read RPCs. Run only under a separately approved incident procedure.
 

@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTAINER="${WOS_PG_DOCKER_CONTAINER:-}"
 DB="${WOS_PG_BATCH_DELIVERY_CORRECTIVE_DATABASE:-wos_v1_batch_delivery_corrective_ci}"
+UPGRADE_DB="${DB}_upgrade"
 
 fail() {
   printf 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_PG17_FAILED=%s\n' "$1" >&2
@@ -45,6 +46,8 @@ cleanup() {
   rm -f "${SESSION_A_LOG:-}" "${SESSION_B_LOG:-}"
   psql_db postgres -q -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" \
     >/dev/null 2>&1 || true
+  psql_db postgres -q -c "DROP DATABASE IF EXISTS \"$UPGRADE_DB\" WITH (FORCE)" \
+    >/dev/null 2>&1 || true
   exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -64,12 +67,41 @@ psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-fixtur
   cat "$ROOT/supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql"
   printf "SET wos_v1.batch_delivery_actual_workers_finish_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql"
+  printf "SET wos_v1.batch_delivery_finish_replay_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql"
 } | psql_db "$DB" -q
 
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-assertions.sql"
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-corrective-pg17-assertions.sql"
+
+psql_db postgres -q -c "DROP DATABASE IF EXISTS \"$UPGRADE_DB\" WITH (FORCE)"
+psql_db postgres -q -c "CREATE DATABASE \"$UPGRADE_DB\""
+psql_db "$UPGRADE_DB" -q \
+  < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-fixture.sql"
+{
+  printf "SET wos_v1.batch_delivery_production_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205160000_wos_v1_batch_delivery_production.sql"
+  printf "SET wos_v1.batch_delivery_corrective_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205170000_wos_v1_batch_delivery_corrective.sql"
+  printf "SET wos_v1.batch_delivery_corrective_r2_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205180000_wos_v1_batch_delivery_corrective_r2.sql"
+  printf "SET wos_v1.batch_delivery_corrective_r3_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql"
+} | psql_db "$UPGRADE_DB" -q
+psql_db "$UPGRADE_DB" -q \
+  < "$ROOT/tests/sql/wos-v1-batch-delivery-r4-upgrade-fixture.sql"
+{
+  printf "SET wos_v1.batch_delivery_actual_workers_finish_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql"
+  printf "SET wos_v1.batch_delivery_finish_replay_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql"
+} | psql_db "$UPGRADE_DB" -q
+psql_db "$UPGRADE_DB" -q \
+  < "$ROOT/tests/sql/wos-v1-batch-delivery-r4-upgrade-assertions.sql"
+echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R4_UPGRADE=PASS'
+
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-corrective-concurrency-fixture.sql"
 
@@ -380,3 +412,4 @@ echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_ACTUAL_WORKER_CONCURRENCY=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R2=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R3=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R4_FINISH_RELEASES_ACTUAL_WORKERS=PASS'
+echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R5_TERMINAL_REPLAY=PASS'

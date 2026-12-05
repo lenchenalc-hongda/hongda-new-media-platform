@@ -123,6 +123,13 @@ identity binding, Sales execution capabilities, recovery resource identity and
 late-completion reservation cleanup after independent review. A final read-only
 increment, `20261205190000_wos_v1_batch_delivery_corrective_r3.sql`, aligns the
 paused-run release capability with that resource guard.
+The final correction,
+`20261205200000_wos_v1_batch_delivery_finish_workers.sql`, releases actual
+worker occupancy when the existing finish transaction reaches a terminal run
+state and backfills the derived occupancy flag on already ended runs.
+Its forward follow-up,
+`20261205210000_wos_v1_batch_delivery_finish_replay.sql`, preserves R4 in the
+QA ledger and makes terminal-order FINISH replay a pure historical read.
 
 The corrective layer establishes these shared rules:
 
@@ -157,6 +164,9 @@ The corrective layer establishes these shared rules:
 - A cancelled prepared insertion ends its prepared run, keeps its run number,
   cancels only its bound release/revision/resources, and leaves the inserted
   task available for a normal reschedule or a new insertion preparation.
+- A successful finish ends the run, releases its active schedule reservations,
+  clears actual worker occupancy and preserves the original receipt and parent
+  history.
 
 ## Parent And Capability Rules
 
@@ -184,8 +194,8 @@ The corrected role matrix is:
 
 ## Compatibility
 
-All four migrations are forward-only in the release runbook. The corrective layers
-does not replace the released formal scheduler, rewrite published schedule
+All six migrations are forward-only in the release runbook. The corrective
+layers do not replace the released formal scheduler, rewrite published schedule
 revisions or delete existing task facts. It adds compatibility triggers,
 wrappers, metadata columns, advisory resource locks and two audit tables.
 Existing single- and multi-window schedule revisions remain readable.

@@ -14,14 +14,18 @@ CORRECTIVE_R2_MIGRATION=supabase/migrations/20261205180000_wos_v1_batch_delivery
 CORRECTIVE_R2_MIGRATION_SHA256=49bd6a9338cbc49e237022958e60013d6384bb3efaecfad433c8a657d30398fd
 CORRECTIVE_R3_MIGRATION=supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql
 CORRECTIVE_R3_MIGRATION_SHA256=5c2ee619d8a0e6e0795fe58a39243351d35678119ccef4b025e15c2f3f242f4e
+CORRECTIVE_R4_MIGRATION=supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql
+CORRECTIVE_R4_MIGRATION_SHA256=83d0abd6d55727c60ff172b819568c7149c8546c543716445e8803d24a563036
+CORRECTIVE_R5_MIGRATION=supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql
+CORRECTIVE_R5_MIGRATION_SHA256=46e7bbf808b0a439da651f423296c135b32b4ed8fc4ff2133971eb2896e8205e
 STOP_WRITE_SQL=docs/workshop-order-system/production-readiness/sql/WOS_V1_BATCH_DELIVERY_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql
-STOP_WRITE_SHA256=92db73afbe3ee606baacf496d6857317fed6e47104e083b5f9a0a4744b9a29c5
+STOP_WRITE_SHA256=59f559352041125e4cf46d10efe00f9b9109eea00b763c402b36b8045d1a7bb0
 PRODUCTION_SUPABASE=amqpvxrurenevniilhtl
 PRODUCTION_VERCEL_PROJECT=prj_y1JAqsnwxlIAJANknRQ0JHWsn8tG
 ```
 
-The Owner must authorize the final source head and both migration hashes. A
-later commit does not inherit this approval.
+The Owner must authorize the final source head and every listed migration hash.
+A later commit does not inherit this approval.
 
 ## Write Containment During Installation
 
@@ -31,7 +35,7 @@ installation boundary. Before the first Production migration:
 1. record migration history and business fingerprints;
 2. preserve the current Vercel Production deployment as the rollback point;
 3. put the batch-delivery API behind the approved maintenance write stop so no
-   new task mutation can enter between the four migrations;
+   new task mutation can enter between the six migrations;
 4. verify a fresh database restore point covering the transition;
 5. keep all read-only WOS surfaces available.
 
@@ -54,7 +58,7 @@ proves no mutation can enter.
 
 1. Verify PR #324 head, Ready state, mergeability, CI and zero unresolved review
    threads.
-2. Recompute both migration hashes from checked-out bytes.
+2. Recompute every listed migration hash from checked-out bytes.
 3. Verify neither unapproved SQL nor the corrective migration is already in
    Production history.
 4. Verify Production has the PR #321/#322/#323 scheduling schema and required
@@ -77,6 +81,8 @@ Production order is fixed:
 2. 20261205170000_wos_v1_batch_delivery_corrective.sql
 3. 20261205180000_wos_v1_batch_delivery_corrective_r2.sql
 4. 20261205190000_wos_v1_batch_delivery_corrective_r3.sql
+5. 20261205200000_wos_v1_batch_delivery_finish_workers.sql
+6. 20261205210000_wos_v1_batch_delivery_finish_replay.sql
 ```
 
 Do not install a QA-only script, an earlier abandoned machine-lock migration or
@@ -105,6 +111,18 @@ The R3 file requires:
 
 ```sql
 SET wos_v1.batch_delivery_corrective_r3_authorized = 'YES';
+```
+
+The R4 file requires:
+
+```sql
+SET wos_v1.batch_delivery_actual_workers_finish_authorized = 'YES';
+```
+
+The R5 file requires:
+
+```sql
+SET wos_v1.batch_delivery_finish_replay_authorized = 'YES';
 ```
 
 These settings are release guards, not business gates. They must be scoped to
