@@ -11,6 +11,12 @@ fail() {
   exit 1
 }
 
+if ! command -v rg >/dev/null 2>&1; then
+  rg() {
+    grep -E "$@"
+  }
+fi
+
 [[ -n "$CONTAINER" ]] || fail 'CONTAINER_REQUIRED'
 [[ "$CONTAINER" =~ ^codex-wos-prod-readiness-pg17-[A-Za-z0-9_.-]+$ ]] \
   || fail 'CONTAINER_NAME_NOT_OWNED'
@@ -69,12 +75,15 @@ psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-fixtur
   cat "$ROOT/supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql"
   printf "SET wos_v1.batch_delivery_finish_replay_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql"
+  cat "$ROOT/supabase/migrations/20261205220000_wos_v1_trigger_execute_lockdown.sql"
 } | psql_db "$DB" -q
 
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-assertions.sql"
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-corrective-pg17-assertions.sql"
+psql_db "$DB" -q \
+  < "$ROOT/tests/sql/wos-trigger-execute-lockdown-pg17-assertions.sql"
 
 psql_db postgres -q -c "DROP DATABASE IF EXISTS \"$UPGRADE_DB\" WITH (FORCE)"
 psql_db postgres -q -c "CREATE DATABASE \"$UPGRADE_DB\""
@@ -97,9 +106,12 @@ psql_db "$UPGRADE_DB" -q \
   cat "$ROOT/supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql"
   printf "SET wos_v1.batch_delivery_finish_replay_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql"
+  cat "$ROOT/supabase/migrations/20261205220000_wos_v1_trigger_execute_lockdown.sql"
 } | psql_db "$UPGRADE_DB" -q
 psql_db "$UPGRADE_DB" -q \
   < "$ROOT/tests/sql/wos-v1-batch-delivery-r4-upgrade-assertions.sql"
+psql_db "$UPGRADE_DB" -q \
+  < "$ROOT/tests/sql/wos-trigger-execute-lockdown-pg17-assertions.sql"
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R4_UPGRADE=PASS'
 
 psql_db "$DB" -q \

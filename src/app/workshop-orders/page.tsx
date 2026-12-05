@@ -63,12 +63,12 @@ export default function WorkshopOrdersHomePage() {
 
       <section className="mb-5 grid gap-3 rounded-lg border border-gray-200 bg-white p-4 text-xs sm:grid-cols-3">
         <div>
-          <p className="font-semibold text-gray-900">业务代码</p>
-          <p className="mt-1 text-emerald-700">WOS V1 本地集成</p>
+          <p className="font-semibold text-gray-900">运行环境</p>
+          <p className="mt-1 text-emerald-700">WOS V1 已上线</p>
         </div>
         <div>
-          <p className="font-semibold text-gray-900">数据库写入</p>
-          <p className="mt-1 text-amber-800">受独立 QA Gate 限制</p>
+          <p className="font-semibold text-gray-900">数据写入</p>
+          <p className="mt-1 text-amber-800">按角色与任务状态受控</p>
         </div>
         <div>
           <p className="font-semibold text-gray-900">自动开工</p>

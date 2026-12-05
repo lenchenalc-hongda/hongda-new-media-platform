@@ -18,10 +18,14 @@ CORRECTIVE_R4_MIGRATION=supabase/migrations/20261205200000_wos_v1_batch_delivery
 CORRECTIVE_R4_MIGRATION_SHA256=83d0abd6d55727c60ff172b819568c7149c8546c543716445e8803d24a563036
 CORRECTIVE_R5_MIGRATION=supabase/migrations/20261205210000_wos_v1_batch_delivery_finish_replay.sql
 CORRECTIVE_R5_MIGRATION_SHA256=46e7bbf808b0a439da651f423296c135b32b4ed8fc4ff2133971eb2896e8205e
+SECURITY_HARDENING_PR=325
+TRIGGER_EXECUTE_LOCKDOWN_MIGRATION=supabase/migrations/20261205220000_wos_v1_trigger_execute_lockdown.sql
+TRIGGER_EXECUTE_LOCKDOWN_MIGRATION_SHA256=36b3b75cacc7c6277e867232c937678709286321c687ef0fc74e13948f826a9d
 STOP_WRITE_SQL=docs/workshop-order-system/production-readiness/sql/WOS_V1_BATCH_DELIVERY_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql
 STOP_WRITE_SHA256=59f559352041125e4cf46d10efe00f9b9109eea00b763c402b36b8045d1a7bb0
 PRODUCTION_SUPABASE=amqpvxrurenevniilhtl
 PRODUCTION_VERCEL_PROJECT=prj_y1JAqsnwxlIAJANknRQ0JHWsn8tG
+CURRENT_RELEASE_PR=325
 ```
 
 The Owner must authorize the final source head and every listed migration hash.
@@ -35,7 +39,8 @@ installation boundary. Before the first Production migration:
 1. record migration history and business fingerprints;
 2. preserve the current Vercel Production deployment as the rollback point;
 3. put the batch-delivery API behind the approved maintenance write stop so no
-   new task mutation can enter between the six migrations;
+   new task mutation can enter between the migrations still pending at the
+   release point;
 4. verify a fresh database restore point covering the transition;
 5. keep all read-only WOS surfaces available.
 
@@ -49,6 +54,15 @@ app write stop
   -> app deployment and reopen
 ```
 
+Pending security hardening runs after the first six released migrations:
+
+```text
+app write stop
+  -> trigger EXECUTE lockdown
+  -> ACL / trigger-path verification
+  -> app deployment and reopen
+```
+
 If the original migration is already installed and new facts exist, do not
 reinstall it or edit its migration row. Install only the corrective migration
 while writes are stopped or while the runtime gate plus database verification
@@ -56,11 +70,14 @@ proves no mutation can enter.
 
 ## Required Preflight
 
-1. Verify PR #324 head, Ready state, mergeability, CI and zero unresolved review
-   threads.
+The following preflight applies to the current post-release Trigger EXECUTE
+hardening:
+
+1. Verify PR #325 head, Ready state, mergeability, CI and zero unresolved
+   review threads.
 2. Recompute every listed migration hash from checked-out bytes.
-3. Verify neither unapproved SQL nor the corrective migration is already in
-   Production history.
+3. Verify migrations 1 through 6 are present exactly once in Production
+   history and migration 7 is absent.
 4. Verify Production has the PR #321/#322/#323 scheduling schema and required
    dependencies.
 5. Confirm a tested recoverable backup or PITR restore point.
@@ -68,6 +85,10 @@ proves no mutation can enter.
    schedules, releases, reports, shipments, insertions, closures and audit rows.
 7. Confirm the retained Vercel deployment and current Production build SHA.
 8. Confirm `P0=0`, `P1=0`.
+
+The earlier PR #324 preflight remains historical evidence only. Do not apply
+its "corrective migration absent" condition to the already installed corrective
+layers.
 
 Stop on any exact-head, schema, backup, permission, drift or data-integrity
 failure.
@@ -83,11 +104,21 @@ Production order is fixed:
 4. 20261205190000_wos_v1_batch_delivery_corrective_r3.sql
 5. 20261205200000_wos_v1_batch_delivery_finish_workers.sql
 6. 20261205210000_wos_v1_batch_delivery_finish_replay.sql
+7. 20261205220000_wos_v1_trigger_execute_lockdown.sql
 ```
 
 Do not install a QA-only script, an earlier abandoned machine-lock migration or
 any unrelated historical migration. Each file must execute once in one database
 transaction and be recorded exactly once.
+
+The first six entries are already installed in Production. The current
+post-release hardening action is only:
+
+```text
+ONLY step 7: 20261205220000_wos_v1_trigger_execute_lockdown.sql
+```
+
+Do not reinstall steps 1 through 6.
 
 The first file requires the reviewed session authorization:
 
@@ -125,6 +156,10 @@ The R5 file requires:
 SET wos_v1.batch_delivery_finish_replay_authorized = 'YES';
 ```
 
+The Trigger EXECUTE lockdown has no transaction authorization setting. It
+validates the five named functions, verifies that each returns `trigger` and is
+attached, and then revokes direct client execution.
+
 These settings are release guards, not business gates. They must be scoped to
 the approved migration transaction and must not remain set on application
 sessions.
@@ -132,6 +167,8 @@ sessions.
 ## Post-Install Verification
 
 - migration ledger contains exactly one row for each authorized version;
+- direct `anon` and `authenticated` EXECUTE is false for the five trigger
+  functions, while their table triggers remain attached and functional;
 - all 23 task-related tables have RLS enabled;
 - direct select/insert/update/delete remains unavailable to `anon` and
   `authenticated`;
