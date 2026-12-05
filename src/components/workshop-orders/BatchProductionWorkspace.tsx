@@ -914,10 +914,13 @@ export default function BatchProductionWorkspace({
     }
     setDetail(result.data);
     setMergeTaskIds([]);
-    const activeInsertion = result.data.tasks
-      .find(task => task.activeInsertion)
-      ?.activeInsertion;
-    setInsertionId(activeInsertion?.id ?? '');
+    const activeInsertions = result.data.tasks.flatMap(task =>
+      task.activeInsertion ? [task.activeInsertion] : []);
+    setInsertionId(current => activeInsertions.some(row => row.id === current)
+      ? current
+      : activeInsertions.find(row => row.status === 'SCHEDULED')?.id
+        ?? activeInsertions[0]?.id
+        ?? '');
     setInsertionRootRunId(
       result.data.tasks.find(task => task.openRun?.status === 'PAUSED')
         ?.openRun?.id ?? '',
@@ -961,9 +964,17 @@ export default function BatchProductionWorkspace({
     task.openRun?.status === 'PAUSED') ?? [], [detail]);
   const releasedTasks = useMemo(() => detail?.tasks.filter(task =>
     task.status === 'RELEASED') ?? [], [detail]);
-  const activeInsertion = useMemo(
-    () => detail?.tasks.find(task => task.activeInsertion)?.activeInsertion ?? null,
+  const activeInsertions = useMemo(
+    () => detail?.tasks.flatMap(task =>
+      task.activeInsertion ? [task.activeInsertion] : []) ?? [],
     [detail],
+  );
+  const activeInsertion = useMemo(
+    () => activeInsertions.find(row => row.id === insertionId)
+      ?? activeInsertions.find(row => row.status === 'SCHEDULED')
+      ?? activeInsertions[0]
+      ?? null,
+    [activeInsertions, insertionId],
   );
 
   async function runOperation(
@@ -1258,7 +1269,20 @@ export default function BatchProductionWorkspace({
                   </select>
                 </div>
                 ) : null}
-                {activeInsertion ? (
+                {activeInsertions.length > 1 ? (
+                  <select
+                    className="mt-2 min-h-9 w-full border border-blue-200 bg-blue-50 px-2 text-xs text-blue-950"
+                    value={activeInsertion?.id ?? ''}
+                    onChange={event => setInsertionId(event.target.value)}
+                  >
+                    {activeInsertions.map(insertion => (
+                      <option key={insertion.id} value={insertion.id}>
+                        {insertion.status} · 根 {insertion.rootTaskId.slice(0, 8)}
+                        {' '}→ 插单 {insertion.insertedTaskId.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                ) : activeInsertion ? (
                   <div className="mt-2 border border-blue-200 bg-blue-50 p-2 text-xs text-blue-950">
                     插单 {activeInsertion.id.slice(0, 8)} · {activeInsertion.status}
                     {' '}· 根 task {activeInsertion.rootTaskId.slice(0, 8)}
@@ -1287,18 +1311,18 @@ export default function BatchProductionWorkspace({
                   <input
                     className="min-h-9 min-w-0 flex-1 border border-slate-300 px-2 text-xs"
                     placeholder="插单关系 ID（准备后自动填充）"
-                    value={insertionId}
+                    value={activeInsertion?.id ?? ''}
                     readOnly
                   />
                   <button
                     type="button"
-                    disabled={busy || !insertionId
+                    disabled={busy || !activeInsertion
                       || activeInsertion?.status !== 'SCHEDULED'}
                     className="min-h-9 bg-blue-700 px-3 text-xs font-semibold text-white disabled:opacity-40"
                     onClick={() => void runOperation({
                       operation: 'START_INSERTION',
                       requestId: uuid(),
-                      insertionId,
+                      insertionId: activeInsertion?.id ?? '',
                       startedAt: nowIso(),
                     })}
                   >
@@ -1306,14 +1330,14 @@ export default function BatchProductionWorkspace({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || !insertionId
+                    disabled={busy || !activeInsertion
                       || activeInsertion?.status !== 'SCHEDULED'
                       || reason.trim().length < 5}
                     className="min-h-9 border border-amber-300 px-3 text-xs font-semibold text-amber-900 disabled:opacity-40"
                     onClick={() => void runOperation({
                       operation: 'CANCEL_INSERTION',
                       requestId: uuid(),
-                      insertionId,
+                      insertionId: activeInsertion?.id ?? '',
                       reason,
                     })}
                   >

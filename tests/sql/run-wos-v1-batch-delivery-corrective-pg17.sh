@@ -62,6 +62,8 @@ psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-batch-delivery-production-pg17-fixtur
   cat "$ROOT/supabase/migrations/20261205180000_wos_v1_batch_delivery_corrective_r2.sql"
   printf "SET wos_v1.batch_delivery_corrective_r3_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql"
+  printf "SET wos_v1.batch_delivery_actual_workers_finish_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205200000_wos_v1_batch_delivery_finish_workers.sql"
 } | psql_db "$DB" -q
 
 psql_db "$DB" -q \
@@ -377,3 +379,4 @@ echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_WORKER_SET_CONCURRENCY=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_ACTUAL_WORKER_CONCURRENCY=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R2=PASS'
 echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R3=PASS'
+echo 'WOS_V1_BATCH_DELIVERY_CORRECTIVE_R4_FINISH_RELEASES_ACTUAL_WORKERS=PASS'

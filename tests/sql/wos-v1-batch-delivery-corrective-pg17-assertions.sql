@@ -687,6 +687,14 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'CORRECTIVE_LATE_FINISH_LEFT_ACTIVE_RESERVATIONS';
   END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM public.wos_task_runs
+    WHERE id = v_run_id
+      AND actual_workers_held IS DISTINCT FROM false
+  ) THEN
+    RAISE EXCEPTION 'CORRECTIVE_FINISH_LEFT_ACTUAL_WORKERS_HELD';
+  END IF;
 END;
 $main_flow$;
 

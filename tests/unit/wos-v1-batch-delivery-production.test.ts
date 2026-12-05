@@ -270,11 +270,15 @@ assert.match(
 );
 assert.match(
   workspaceSource,
-  /result\.data\.tasks[\s\S]*find\(task => task\.activeInsertion\)[\s\S]*setInsertionId\(activeInsertion\?\.id \?\? ''\)/,
+  /result\.data\.tasks\.flatMap\(task =>[\s\S]*task\.activeInsertion \? \[task\.activeInsertion\] : \[\]\)[\s\S]*setInsertionId\(current => activeInsertions\.some/,
 );
 assert.match(
   workspaceSource,
   /activeInsertion\?\.status !== 'SCHEDULED'/,
+);
+assert.match(
+  workspaceSource,
+  /activeInsertions\.length > 1[\s\S]*onChange=\{event => setInsertionId\(event\.target\.value\)\}/,
 );
 assert.match(
   workspaceSource,
