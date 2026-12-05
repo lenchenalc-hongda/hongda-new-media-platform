@@ -19,6 +19,7 @@ export interface WosSchedulingHttpResult {
 }
 
 export interface WosMachineWindow {
+  readonly id?: string;
   readonly weekday: number;
   readonly localStartTime: string;
   readonly localEndTime: string;
@@ -34,7 +35,21 @@ export interface WosProductionMachine {
   readonly capacitySource: 'MANUAL_ESTIMATE';
   readonly capacityEnteredByProfileId: string;
   readonly capacityEnteredAt: string;
+  readonly configurationRevision: number;
   readonly windows: readonly WosMachineWindow[];
+}
+
+export interface WosScheduleSegment {
+  readonly id?: string;
+  readonly sequence: number;
+  readonly workDate: string;
+  readonly weekday: number;
+  readonly windowLocalStartTime: string;
+  readonly windowLocalEndTime: string;
+  readonly scheduledStart: string;
+  readonly scheduledEnd: string;
+  readonly effectiveMinutes: number;
+  readonly capacityPerHour: number;
 }
 
 export interface WosSchedulingWorker {
@@ -59,10 +74,16 @@ export interface WosScheduleRevision {
     readonly machineName: string;
     readonly machineCode: string | null;
   };
+  readonly requestedStart: string;
   readonly scheduledStart: string;
   readonly scheduledEnd: string;
+  readonly startAdjusted: boolean;
+  readonly startAdjustmentReason: string | null;
   readonly timezone: 'Asia/Shanghai';
   readonly shiftCode: string;
+  readonly effectiveMinutes: number;
+  readonly workingDayCount: number;
+  readonly segmentCount: number;
   readonly primaryWorker: WosSchedulingWorker;
   readonly assistantWorkers: readonly WosSchedulingWorker[];
   readonly plannedQuantity: number;
@@ -81,6 +102,8 @@ export interface WosScheduleRevision {
   readonly supersededAt: string | null;
   readonly cancelledAt: string | null;
   readonly cancelReason: string | null;
+  readonly configurationSnapshot: Record<string, unknown>;
+  readonly segments: readonly WosScheduleSegment[];
 }
 
 export interface WosScheduleBoardItem {
@@ -104,6 +127,10 @@ export interface WosScheduleBoardItem {
     readonly scheduledStart: string;
     readonly scheduledEnd: string;
     readonly shiftCode: string;
+    readonly effectiveMinutes: number;
+    readonly estimatedHours: number;
+    readonly workingDayCount: number;
+    readonly segmentCount: number;
     readonly primaryWorkerName: string;
     readonly primaryWorkerRole: string;
     readonly assistantWorkerIds: readonly string[];
@@ -177,6 +204,55 @@ export interface WosScheduleOrderResult {
     readonly canStart: false;
     readonly productionStarted: false;
   };
+}
+
+export interface WosSchedulePreviewConflict {
+  readonly sequence: number;
+  readonly scheduledStart: string;
+  readonly scheduledEnd: string;
+  readonly resourceType: 'MACHINE' | 'WORKER';
+  readonly resourceId: string;
+  readonly resourceLabel: string;
+  readonly conflictingOrderNumber: string;
+  readonly conflictingRevision: number;
+}
+
+export interface WosSchedulePreviewPlan {
+  readonly requestedStart: string;
+  readonly scheduledStart: string;
+  readonly scheduledEnd: string;
+  readonly startAdjusted: boolean;
+  readonly startAdjustmentReason: string | null;
+  readonly requiredMinutes: number;
+  readonly effectiveMinutes: number;
+  readonly effectiveHours: number;
+  readonly workingDayCount: number;
+  readonly segmentCount: number;
+  readonly capacityPerHour: number;
+  readonly capacityQuantity: number;
+  readonly shiftCode: string;
+  readonly segments: readonly WosScheduleSegment[];
+}
+
+export interface WosSchedulePreviewResult {
+  readonly status: 'OK';
+  readonly schedulable: boolean;
+  readonly orderId: string;
+  readonly expectedVersion: number;
+  readonly workflowStatus: string;
+  readonly machine: {
+    readonly id: string;
+    readonly machineName: string;
+    readonly machineCode: string | null;
+    readonly configurationRevision: number;
+  };
+  readonly primaryWorkerId: string;
+  readonly assistantWorkerIds: readonly string[];
+  readonly plannedQuantity: number;
+  readonly plan: WosSchedulePreviewPlan;
+  readonly conflicts: readonly WosSchedulePreviewConflict[];
+  readonly productionStarted: false;
+  readonly canStart: false;
 }
 
 async function requestJson(
@@ -257,6 +333,12 @@ export function submitWosSaveMachine(
 
 export function submitWosAcceptForScheduling(
   body: WosAcceptForSchedulingOperation,
+): Promise<WosSchedulingHttpResult> {
+  return requestJson({ method: 'POST', body });
+}
+
+export function submitWosPreviewSchedule(
+  body: import('./scheduling-contract').WosPreviewScheduleOperation,
 ): Promise<WosSchedulingHttpResult> {
   return requestJson({ method: 'POST', body });
 }

@@ -5,12 +5,14 @@ import {
   isWosMachineSaveResult,
   isWosScheduleBoardResult,
   isWosScheduleOrderResult,
+  isWosSchedulePreviewResult,
   isWosSchedulingMutationResult,
   parseWosSchedulingOperation,
   parseWosSchedulingReadQuery,
   shanghaiLocalToIso,
   wosSchedulingOperationRoleAllowed,
   type WosAcceptForSchedulingOperation,
+  type WosPreviewScheduleOperation,
   type WosPublishScheduleOperation,
   type WosSaveMachineOperation,
 } from '../../src/lib/workshop-orders/scheduling-contract';
@@ -24,9 +26,12 @@ const machineRequest: WosSaveMachineOperation = {
   machineCode: 'QA-PRESS',
   isActive: true,
   capacityPerHour: 1000,
-  weekdays: [1, 2, 3, 4, 5],
-  localStartTime: '09:00',
-  localEndTime: '18:00',
+  windows: [1, 2, 3, 4, 5].map(weekday => ({
+    weekday,
+    localStartTime: '09:00',
+    localEndTime: '18:00',
+  })),
+  expectedConfigurationRevision: null,
 };
 assert.deepEqual(
   parseWosSchedulingOperation(machineRequest),
@@ -34,12 +39,22 @@ assert.deepEqual(
 );
 assert.equal(parseWosSchedulingOperation({
   ...machineRequest,
-  weekdays: [1, 1],
+  windows: [
+    machineRequest.windows[0],
+    machineRequest.windows[0],
+  ],
 }), null);
 assert.equal(parseWosSchedulingOperation({
   ...machineRequest,
-  localStartTime: '18:00',
-  localEndTime: '09:00',
+  windows: [{
+    weekday: 1,
+    localStartTime: '13:00',
+    localEndTime: '18:00',
+  }, {
+    weekday: 1,
+    localStartTime: '09:00',
+    localEndTime: '14:00',
+  }],
 }), null);
 
 const acceptRequest: WosAcceptForSchedulingOperation = {
@@ -60,12 +75,17 @@ const publishRequest: WosPublishScheduleOperation = {
   machineId: '40000000-0000-4000-8000-000000000001',
   scheduleDate: '2026-12-08',
   startTime: '09:00',
-  endTime: '10:00',
   primaryWorkerId: '50000000-0000-4000-8000-000000000001',
   assistantWorkerIds: [],
   plannedQuantity: 100,
 };
 assert.deepEqual(parseWosSchedulingOperation(publishRequest), publishRequest);
+
+const previewRequest: WosPreviewScheduleOperation = {
+  ...publishRequest,
+  operation: 'PREVIEW_SCHEDULE',
+};
+assert.deepEqual(parseWosSchedulingOperation(previewRequest), previewRequest);
 assert.equal(parseWosSchedulingOperation({
   ...publishRequest,
   assistantWorkerIds: [publishRequest.primaryWorkerId],
@@ -80,6 +100,7 @@ assert.equal(shanghaiLocalToIso('2026-02-29', '09:00'), null);
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'manager'), true);
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'operator'), false);
 assert.equal(wosSchedulingOperationRoleAllowed(publishRequest, 'operator'), true);
+assert.equal(wosSchedulingOperationRoleAllowed(previewRequest, 'operator'), true);
 assert.equal(wosSchedulingOperationRoleAllowed(publishRequest, 'sales'), false);
 assert.equal(wosSchedulingOperationRoleAllowed(machineRequest, 'admin'), true);
 assert.equal(wosSchedulingOperationRoleAllowed(machineRequest, 'operator'), false);
@@ -148,6 +169,42 @@ assert.equal(isWosSchedulingMutationResult({
   productionStarted: false,
   canStart: false,
 }, publishRequest), false);
+
+assert.equal(isWosSchedulePreviewResult({
+  status: 'OK',
+  schedulable: true,
+  orderId: publishRequest.orderId,
+  expectedVersion: publishRequest.expectedVersion,
+  workflowStatus: 'READY_TO_SCHEDULE',
+  machine: {
+    id: publishRequest.machineId,
+    machineName: '19号机',
+    machineCode: '19',
+    configurationRevision: 1,
+  },
+  primaryWorkerId: publishRequest.primaryWorkerId,
+  assistantWorkerIds: [],
+  plannedQuantity: publishRequest.plannedQuantity,
+  plan: {
+    requestedStart: '2026-12-08T01:00:00.000Z',
+    scheduledStart: '2026-12-08T01:00:00.000Z',
+    scheduledEnd: '2026-12-08T10:00:00.000Z',
+    startAdjusted: false,
+    startAdjustmentReason: null,
+    requiredMinutes: 540,
+    effectiveMinutes: 540,
+    effectiveHours: 9,
+    workingDayCount: 1,
+    segmentCount: 1,
+    capacityPerHour: 1000,
+    capacityQuantity: 9000,
+    shiftCode: '2026-12-08 09:00 -> 2026-12-08 18:00',
+    segments: [],
+  },
+  conflicts: [],
+  productionStarted: false,
+  canStart: false,
+}, previewRequest), false);
 
 assert.equal(isWosScheduleBoardResult({
   status: 'OK',

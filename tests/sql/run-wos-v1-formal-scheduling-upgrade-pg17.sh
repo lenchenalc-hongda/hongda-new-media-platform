@@ -103,4 +103,75 @@ AFTER_FINGERPRINT="$(psql_db "$DB" -qAt -c "
 psql_db "$DB" -q \
   < "$ROOT/tests/sql/wos-v1-formal-scheduling-upgrade-from-pr321-assertions.sql"
 
+# Create a released single-window schedule before the multi-window upgrade.
+psql_db "$DB" -q \
+  < "$ROOT/tests/sql/wos-v1-multi-window-upgrade-legacy-setup.sql"
+
+LEGACY_SCHEDULING_FINGERPRINT="$(psql_db "$DB" -qAt -c "
+  SELECT md5(jsonb_build_object(
+    'orders', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+               FROM public.wos_production_orders row),
+    'acceptances', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                    FROM public.wos_v1_scheduling_acceptances row),
+    'revisions', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                  FROM public.wos_production_schedule_revisions row),
+    'resources', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                  FROM public.wos_production_schedule_resources row)
+  )::text)
+")"
+[[ "$LEGACY_SCHEDULING_FINGERPRINT" =~ ^[a-f0-9]{32}$ ]] \
+  || fail 'LEGACY_SCHEDULING_FINGERPRINT_INVALID'
+
+{
+  printf "SET wos_v1.multi_window_crossday_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205140000_wos_v1_multi_window_crossday_scheduling.sql"
+} | psql_db "$DB" -q
+
+UPGRADED_SCHEDULING_FINGERPRINT="$(psql_db "$DB" -qAt -c "
+  SELECT md5(jsonb_build_object(
+    'orders', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+               FROM public.wos_production_orders row),
+    'acceptances', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                    FROM public.wos_v1_scheduling_acceptances row),
+    'revisions', (
+      SELECT jsonb_agg(
+        to_jsonb(row) - ARRAY[
+          'requested_start',
+          'start_adjusted',
+          'start_adjustment_reason',
+          'effective_minutes',
+          'working_day_count',
+          'segment_count',
+          'configuration_snapshot'
+        ]
+        ORDER BY row.id
+      )
+      FROM public.wos_production_schedule_revisions row
+    ),
+    'resources', (
+      SELECT jsonb_agg(
+        to_jsonb(row) - 'segment_id'
+        ORDER BY row.id
+      )
+      FROM public.wos_production_schedule_resources row
+    )
+  )::text)
+")"
+[[ "$UPGRADED_SCHEDULING_FINGERPRINT" = "$LEGACY_SCHEDULING_FINGERPRINT" ]] \
+  || fail 'MULTI_WINDOW_UPGRADE_CHANGED_LEGACY_SCHEDULING_SEMANTICS'
+
+[[ "$(psql_db "$DB" -qAt -c "
+  SELECT count(*)
+  FROM public.wos_production_schedule_segments segment
+  JOIN public.wos_production_schedule_revisions revision
+    ON revision.id = segment.schedule_revision_id
+  WHERE revision.status = 'CURRENT'
+    AND revision.segment_count = 1
+    AND segment.sequence_no = 1
+")" -ge '1' ]] || fail 'LEGACY_SINGLE_WINDOW_BACKFILL_MISSING'
+
+psql_db "$DB" -q \
+  < "$ROOT/tests/sql/wos-v1-multi-window-crossday-pg17-assertions.sql"
+
 echo 'WOS_V1_FORMAL_SCHEDULING_UPGRADE_FROM_PR321_WITH_DATA=PASS'
+echo 'WOS_V1_MULTI_WINDOW_UPGRADE_FROM_RELEASED_BASELINE=PASS'

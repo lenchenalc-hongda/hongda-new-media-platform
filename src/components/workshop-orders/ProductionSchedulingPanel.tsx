@@ -35,12 +35,12 @@ function ScheduleSummary({
     <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
       <p><span className="text-slate-500">排程修订：</span>V{schedule.revision}</p>
       <p><span className="text-slate-500">机台：</span>{schedule.machine.machineName}</p>
-      <p><span className="text-slate-500">开始：</span>{when(schedule.scheduledStart)}</p>
-      <p><span className="text-slate-500">结束：</span>{when(schedule.scheduledEnd)}</p>
+      <p><span className="text-slate-500">跨期：</span>{when(schedule.scheduledStart)} 至 {when(schedule.scheduledEnd)}</p>
       <p><span className="text-slate-500">主生产人：</span>{schedule.primaryWorker.employeeName}</p>
       <p><span className="text-slate-500">协助人员：</span>{schedule.assistantWorkers.map(worker => worker.employeeName).join('、') || '无'}</p>
       <p><span className="text-slate-500">整单数量：</span>{schedule.plannedQuantity} 件</p>
-      <p><span className="text-slate-500">预计工时：</span>{schedule.estimatedHours} 小时</p>
+      <p><span className="text-slate-500">有效工时：</span>{schedule.estimatedHours} 小时（{schedule.effectiveMinutes} 分钟）</p>
+      <p><span className="text-slate-500">工作日：</span>{schedule.workingDayCount} 天 · {schedule.segmentCount} 个片段</p>
     </div>
   );
 }
@@ -189,9 +189,10 @@ export default function ProductionSchedulingPanel({
                   V{revision.revision} · {revision.status}
                 </p>
                 <p className="mt-1">
-                  {when(revision.scheduledStart)} 至 {when(revision.scheduledEnd)}
+                  跨期 {when(revision.scheduledStart)} 至 {when(revision.scheduledEnd)}
                   {' '}· {revision.machine.machineName}
                   {' '}· {revision.primaryWorker.employeeName}
+                  {' '}· {revision.workingDayCount} 天 / {revision.segmentCount} 段
                 </p>
                 {revision.note && <p className="mt-1">{revision.note}</p>}
               </li>

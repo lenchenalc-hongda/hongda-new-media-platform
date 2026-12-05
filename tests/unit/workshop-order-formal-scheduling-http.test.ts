@@ -160,7 +160,56 @@ class FakeClient implements WosSchedulingDataClient {
         error: null,
       };
     }
-    if (name === 'wos_v1_publish_schedule_revision') {
+    if (name === 'wos_v1_preview_schedule_revision') {
+      return {
+        data: {
+          status: 'OK',
+          schedulable: true,
+          orderId,
+          expectedVersion: args.p_expected_version,
+          workflowStatus: 'READY_TO_SCHEDULE',
+          machine: {
+            id: machineId,
+            machineName: '19号机',
+            machineCode: '19',
+            configurationRevision: 1,
+          },
+          primaryWorkerId: workerId,
+          assistantWorkerIds: [],
+          plannedQuantity: args.p_planned_quantity,
+          plan: {
+            requestedStart: args.p_requested_start,
+            scheduledStart: args.p_requested_start,
+            scheduledEnd: '2026-12-08T02:00:00.000Z',
+            startAdjusted: false,
+            startAdjustmentReason: null,
+            requiredMinutes: 60,
+            effectiveMinutes: 60,
+            effectiveHours: 1,
+            workingDayCount: 1,
+            segmentCount: 1,
+            capacityPerHour: 100,
+            capacityQuantity: 100,
+            shiftCode: '2026-12-08 09:00 -> 2026-12-08 10:00',
+            segments: [{
+              sequence: 1,
+              workDate: '2026-12-08',
+              weekday: 2,
+              scheduledStart: args.p_requested_start,
+              scheduledEnd: '2026-12-08T02:00:00.000Z',
+              effectiveMinutes: 60,
+              capacityPerHour: 100,
+            }],
+          },
+          conflicts: [],
+          productionStarted: false,
+          canStart: false,
+        },
+        error: null,
+      };
+    }
+    if (name === 'wos_v1_publish_schedule_revision_v2'
+      || name === 'wos_v1_reschedule_schedule_revision_v2') {
       return {
         data: this.invalidMutationResult ? {} : {
           status: 'APPLIED',
@@ -323,7 +372,6 @@ const publish = await handleWosSchedulingRequest(
       machineId,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
-      endTime: '10:00',
       primaryWorkerId: workerId,
       assistantWorkerIds: [],
       plannedQuantity: 100,
@@ -334,6 +382,30 @@ const publish = await handleWosSchedulingRequest(
 );
 assert.equal(publish.status, 200);
 assert.equal((await body(publish)).code, 'PUBLISH_SCHEDULE_VERIFIED');
+assert.equal(client.calls[0].name, 'wos_v1_publish_schedule_revision_v2');
+
+client.calls.length = 0;
+const preview = await handleWosSchedulingRequest(
+  request('POST', {
+    body: {
+      operation: 'PREVIEW_SCHEDULE',
+      requestId: '80000000-0000-4000-8000-000000000007',
+      orderId,
+      expectedVersion: 16,
+      machineId,
+      scheduleDate: '2026-12-08',
+      startTime: '09:00',
+      primaryWorkerId: workerId,
+      assistantWorkerIds: [],
+      plannedQuantity: 100,
+    },
+  }),
+  config,
+  dependencies(client),
+);
+assert.equal(preview.status, 200);
+assert.equal((await body(preview)).code, 'PREVIEW_SCHEDULE_VERIFIED');
+assert.equal(client.calls[0].name, 'wos_v1_preview_schedule_revision');
 
 client.identityUser = managerUser;
 client.calls.length = 0;
@@ -368,7 +440,6 @@ const conflict = await handleWosSchedulingRequest(
       machineId,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
-      endTime: '10:00',
       primaryWorkerId: workerId,
       assistantWorkerIds: [],
       plannedQuantity: 100,
@@ -395,7 +466,6 @@ const invalidResult = await handleWosSchedulingRequest(
       machineId,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
-      endTime: '10:00',
       primaryWorkerId: workerId,
       assistantWorkerIds: [],
       plannedQuantity: 100,

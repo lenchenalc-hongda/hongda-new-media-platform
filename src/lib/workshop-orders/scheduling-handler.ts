@@ -7,6 +7,7 @@ import {
   isWosMachineSaveResult,
   isWosScheduleBoardResult,
   isWosScheduleOrderResult,
+  isWosSchedulePreviewResult,
   isWosScheduleWorkerListResult,
   isWosSchedulingMutationResult,
   parseWosSchedulingOperation,
@@ -80,12 +81,18 @@ function rpcFailure(
   const value = object(error);
   const code = typeof value?.code === 'string' ? value.code : '';
   const message = typeof value?.message === 'string' ? value.message : '';
-  if (code === '42501') return answer(403, message || 'FORBIDDEN');
+  const detail = typeof value?.details === 'string'
+    ? value.details
+    : typeof value?.detail === 'string'
+      ? value.detail
+      : '';
+  const labelledMessage = detail ? `${message}: ${detail}` : message;
+  if (code === '42501') return answer(403, labelledMessage || 'FORBIDDEN');
   if (code === 'PT409' || code === '23505') {
-    return answer(409, message || 'SCHEDULING_CONFLICT');
+    return answer(409, labelledMessage || 'SCHEDULING_CONFLICT');
   }
   if (code === '22023' || code === '22P02' || code === '23514') {
-    return answer(400, message || 'INVALID_INPUT');
+    return answer(400, labelledMessage || 'INVALID_INPUT');
   }
   if (code === 'PGRST202' || code === '42883') {
     return answer(
@@ -206,6 +213,9 @@ function validateMutationResult(
   operation: WosSchedulingOperation,
   value: unknown,
 ): boolean {
+  if (operation.operation === 'PREVIEW_SCHEDULE') {
+    return isWosSchedulePreviewResult(value, operation);
+  }
   return operation.operation === 'SAVE_MACHINE'
     ? isWosMachineSaveResult(value, operation)
     : isWosSchedulingMutationResult(value, operation);
@@ -216,15 +226,19 @@ async function invokeOperation(
   operation: WosSchedulingOperation,
 ): Promise<{ readonly data: unknown; readonly error: unknown }> {
   if (operation.operation === 'SAVE_MACHINE') {
-    return client.rpc('wos_v1_schedule_save_machine', {
+    return client.rpc('wos_v1_schedule_save_machine_v2', {
       p_machine_id: operation.machineId,
       p_machine_name: operation.machineName,
       p_machine_code: operation.machineCode,
       p_is_active: operation.isActive,
       p_capacity_per_hour: operation.capacityPerHour,
-      p_weekdays: operation.weekdays,
-      p_local_start_time: operation.localStartTime + ':00',
-      p_local_end_time: operation.localEndTime + ':00',
+      p_windows: operation.windows.map(window => ({
+        weekday: window.weekday,
+        localStartTime: window.localStartTime + ':00',
+        localEndTime: window.localEndTime + ':00',
+      })),
+      p_expected_configuration_revision:
+        operation.expectedConfigurationRevision,
       p_request_id: operation.requestId,
     });
   }
@@ -243,22 +257,29 @@ async function invokeOperation(
     operation.scheduleDate,
     operation.startTime,
   );
-  const scheduledEnd = shanghaiLocalToIso(
-    operation.scheduleDate,
-    operation.endTime,
-  );
-  if (!scheduledStart || !scheduledEnd) {
+  if (!scheduledStart) {
     return { data: null, error: { code: '22023', message: 'INVALID_INPUT' } };
   }
 
+  if (operation.operation === 'PREVIEW_SCHEDULE') {
+    return client.rpc('wos_v1_preview_schedule_revision', {
+      p_order_id: operation.orderId,
+      p_expected_version: operation.expectedVersion,
+      p_machine_id: operation.machineId,
+      p_requested_start: scheduledStart,
+      p_primary_worker_id: operation.primaryWorkerId,
+      p_assistant_worker_ids: operation.assistantWorkerIds,
+      p_planned_quantity: operation.plannedQuantity,
+    });
+  }
+
   if (operation.operation === 'PUBLISH_SCHEDULE') {
-    return client.rpc('wos_v1_publish_schedule_revision', {
+    return client.rpc('wos_v1_publish_schedule_revision_v2', {
       p_order_id: operation.orderId,
       p_expected_version: operation.expectedVersion,
       p_request_id: operation.requestId,
       p_machine_id: operation.machineId,
-      p_scheduled_start: scheduledStart,
-      p_scheduled_end: scheduledEnd,
+      p_requested_start: scheduledStart,
       p_primary_worker_id: operation.primaryWorkerId,
       p_assistant_worker_ids: operation.assistantWorkerIds,
       p_planned_quantity: operation.plannedQuantity,
@@ -266,14 +287,13 @@ async function invokeOperation(
     });
   }
 
-  return client.rpc('wos_v1_reschedule_schedule_revision', {
+  return client.rpc('wos_v1_reschedule_schedule_revision_v2', {
     p_order_id: operation.orderId,
     p_expected_version: operation.expectedVersion,
     p_expected_schedule_revision: operation.expectedScheduleRevision,
     p_request_id: operation.requestId,
     p_machine_id: operation.machineId,
-    p_scheduled_start: scheduledStart,
-    p_scheduled_end: scheduledEnd,
+    p_requested_start: scheduledStart,
     p_primary_worker_id: operation.primaryWorkerId,
     p_assistant_worker_ids: operation.assistantWorkerIds,
     p_planned_quantity: operation.plannedQuantity,
@@ -286,8 +306,8 @@ async function handlePost(
   config: WosSchedulingHandlerConfig,
   dependencies?: WosSchedulingHandlerDependencies,
 ): Promise<Response> {
-  if (!config.writesEnabled) {
-    return answer(503, 'WOS_V1_SCHEDULING_WRITES_DISABLED');
+  if (!config.readsEnabled) {
+    return answer(503, 'WOS_V1_SCHEDULING_READS_DISABLED');
   }
   if (!isSameOriginWosMutation(
     request.url,
@@ -314,6 +334,10 @@ async function handlePost(
   }
   const operation = parseWosSchedulingOperation(raw);
   if (!operation) return answer(400, 'INVALID_INPUT');
+  if (operation.operation !== 'PREVIEW_SCHEDULE'
+    && !config.writesEnabled) {
+    return answer(503, 'WOS_V1_SCHEDULING_WRITES_DISABLED');
+  }
   const auth = await authenticatedClient(dependencies);
   if (!auth.ok) return auth.response;
   if (!wosSchedulingOperationRoleAllowed(operation, auth.role)) {

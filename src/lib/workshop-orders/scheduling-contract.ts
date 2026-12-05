@@ -13,10 +13,16 @@ const localDate = z.string()
   }, 'INVALID_CALENDAR_DATE');
 const note = z.string().trim().max(500);
 const isoDateTime = z.string().datetime({ offset: true });
+const machineWindow = z.object({
+  weekday: z.number().int().min(1).max(7),
+  localStartTime: localTime,
+  localEndTime: localTime,
+}).strict();
 
 export const WOS_SCHEDULING_OPERATIONS = [
   'SAVE_MACHINE',
   'ACCEPT_FOR_SCHEDULING',
+  'PREVIEW_SCHEDULE',
   'PUBLISH_SCHEDULE',
   'RESCHEDULE_SCHEDULE',
 ] as const;
@@ -32,9 +38,8 @@ const saveMachine = z.object({
   machineCode: z.string().trim().max(60).nullable(),
   isActive: z.boolean(),
   capacityPerHour: z.number().int().positive().max(1000000),
-  weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
-  localStartTime: localTime,
-  localEndTime: localTime,
+  windows: z.array(machineWindow).min(1).max(70),
+  expectedConfigurationRevision: version.nullable(),
 }).strict();
 
 const acceptForScheduling = z.object({
@@ -46,57 +51,75 @@ const acceptForScheduling = z.object({
   note: note.optional(),
 }).strict();
 
-const publishSchedule = z.object({
-  operation: z.literal('PUBLISH_SCHEDULE'),
+const previewSchedule = z.object({
+  operation: z.literal('PREVIEW_SCHEDULE'),
   requestId: uuid,
   orderId: uuid,
   expectedVersion: version,
   machineId: uuid,
   scheduleDate: localDate,
   startTime: localTime,
-  endTime: localTime,
   primaryWorkerId: uuid,
   assistantWorkerIds: z.array(uuid).max(20),
   plannedQuantity: z.number().int().positive().max(2147483647),
   note: note.optional(),
 }).strict();
 
-const reschedule = z.object({
+const publishSchedule = previewSchedule.extend({
+  operation: z.literal('PUBLISH_SCHEDULE'),
+}).strict();
+
+const reschedule = previewSchedule.extend({
   operation: z.literal('RESCHEDULE_SCHEDULE'),
   requestId: uuid,
-  orderId: uuid,
-  expectedVersion: version,
   expectedScheduleRevision: scheduleRevision,
-  machineId: uuid,
-  scheduleDate: localDate,
-  startTime: localTime,
-  endTime: localTime,
-  primaryWorkerId: uuid,
-  assistantWorkerIds: z.array(uuid).max(20),
-  plannedQuantity: z.number().int().positive().max(2147483647),
   note: note.min(5),
 }).strict();
 
 const operation = z.discriminatedUnion('operation', [
   saveMachine,
   acceptForScheduling,
+  previewSchedule,
   publishSchedule,
   reschedule,
 ]).superRefine((value, context) => {
   if (value.operation === 'SAVE_MACHINE') {
-    if (new Set(value.weekdays).size !== value.weekdays.length) {
-      context.addIssue({
-        code: 'custom',
-        path: ['weekdays'],
-        message: 'DUPLICATE_WEEKDAY',
-      });
+    for (const [index, window] of value.windows.entries()) {
+      if (window.localStartTime >= window.localEndTime) {
+        context.addIssue({
+          code: 'custom',
+          path: ['windows', index, 'localEndTime'],
+          message: 'WORK_WINDOW_ORDER_INVALID',
+        });
+      }
     }
-    if (value.localStartTime >= value.localEndTime) {
-      context.addIssue({
-        code: 'custom',
-        path: ['localEndTime'],
-        message: 'WORK_WINDOW_ORDER_INVALID',
-      });
+    const keys = new Set<string>();
+    for (const window of value.windows) {
+      const key = `${window.weekday}:${window.localStartTime}:${window.localEndTime}`;
+      if (keys.has(key)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['windows'],
+          message: 'DUPLICATE_WORK_WINDOW',
+        });
+      }
+      keys.add(key);
+    }
+    const sorted = [...value.windows].sort((left, right) =>
+      left.weekday - right.weekday
+      || left.localStartTime.localeCompare(right.localStartTime)
+      || left.localEndTime.localeCompare(right.localEndTime));
+    for (let index = 1; index < sorted.length; index += 1) {
+      const previous = sorted[index - 1];
+      const current = sorted[index];
+      if (previous.weekday === current.weekday
+        && previous.localEndTime > current.localStartTime) {
+        context.addIssue({
+          code: 'custom',
+          path: ['windows'],
+          message: 'WORK_WINDOWS_OVERLAP',
+        });
+      }
     }
     return;
   }
@@ -117,18 +140,12 @@ const operation = z.discriminatedUnion('operation', [
       message: 'PRIMARY_WORKER_CANNOT_BE_ASSISTANT',
     });
   }
-  if (value.startTime >= value.endTime) {
-    context.addIssue({
-      code: 'custom',
-      path: ['endTime'],
-      message: 'SCHEDULE_INTERVAL_INVALID',
-    });
-  }
 });
 
 export type WosSaveMachineOperation = z.infer<typeof saveMachine>;
 export type WosAcceptForSchedulingOperation =
   z.infer<typeof acceptForScheduling>;
+export type WosPreviewScheduleOperation = z.infer<typeof previewSchedule>;
 export type WosPublishScheduleOperation = z.infer<typeof publishSchedule>;
 export type WosRescheduleOperation = z.infer<typeof reschedule>;
 export type WosSchedulingOperation = z.infer<typeof operation>;
@@ -280,6 +297,35 @@ export function isWosSchedulingMutationResult(
         ? Number(row.scheduleRevision) >= 1
         : row.scheduleRevision === request.expectedScheduleRevision + 1
     );
+}
+
+export function isWosSchedulePreviewResult(
+  value: unknown,
+  request: WosPreviewScheduleOperation,
+): boolean {
+  const row = object(value);
+  const plan = object(row?.plan);
+  const machine = object(row?.machine);
+  return Boolean(row
+    && row.status === 'OK'
+    && row.orderId === request.orderId
+    && row.expectedVersion === request.expectedVersion
+    && row.plannedQuantity === request.plannedQuantity
+    && typeof row.schedulable === 'boolean'
+    && Array.isArray(row.conflicts)
+    && machine
+    && machine.id === request.machineId
+    && plan
+    && typeof plan.scheduledStart === 'string'
+    && typeof plan.scheduledEnd === 'string'
+    && Number.isSafeInteger(plan.requiredMinutes)
+    && Number.isSafeInteger(plan.effectiveMinutes)
+    && Number.isSafeInteger(plan.workingDayCount)
+    && Number.isSafeInteger(plan.segmentCount)
+    && Array.isArray(plan.segments)
+    && plan.segmentCount === plan.segments.length
+    && row.canStart === false
+    && row.productionStarted === false);
 }
 
 export function wosSchedulingOperationRoleAllowed(
