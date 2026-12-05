@@ -45,6 +45,12 @@ const entries = [
     description: '安排整单机台、生产人员和中国时间加工时段。',
     label: '车间',
   },
+  {
+    href: '/workshop-orders/execution',
+    title: '分批生产执行',
+    description: '任务物料、排程、放行、开工、报数、短数、插单、分批出货与结案。',
+    label: '车间执行',
+  },
 ] as const;
 
 export default function WorkshopOrdersHomePage() {
