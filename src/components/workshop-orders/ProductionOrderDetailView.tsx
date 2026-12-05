@@ -35,6 +35,7 @@ import {
   type WosInboxImage,
 } from '@/lib/workshop-orders/production-order-presentation';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
+import ProductionSchedulingPanel from './ProductionSchedulingPanel';
 import ProductionSpareRateNotice from './ProductionSpareRateNotice';
 import ProductionStageProgress from './ProductionStageProgress';
 
@@ -173,9 +174,11 @@ function ImageCard({
 export default function ProductionOrderDetailView({
   orderId,
   from,
+  writeEnabled,
 }: {
   readonly orderId: string;
   readonly from: 'inbox' | 'projects';
+  readonly writeEnabled: boolean;
 }) {
   const [operational, setOperational] = useState<WosInboxDetail | null>(null);
   const [manufacturing, setManufacturing] =
@@ -550,6 +553,15 @@ export default function ProductionOrderDetailView({
           </div>
         )}
       </Section>
+
+      <ProductionSchedulingPanel
+        orderId={order.id}
+        orderVersion={order.version}
+        workflowStatus={order.workflow_status}
+        baselineId={currentBaseline?.id ?? null}
+        writeEnabled={writeEnabled}
+        onChanged={() => window.location.reload()}
+      />
 
       <Section
         title="08 车间执行与核验"

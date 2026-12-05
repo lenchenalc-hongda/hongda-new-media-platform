@@ -724,13 +724,11 @@ const modelSource = fs.readFileSync(
   'utf8',
 );
 
-assert(pageSource.includes('SCHEDULING_PREVIEW_FIXTURE'));
-assert(pageSource.includes('WorkshopSchedulePreview'));
-assert(!pageSource.includes('supabase'));
-assert(!pageSource.includes('/api/'));
+assert(pageSource.includes('ProductionSchedulingWorkspace'));
+assert(!pageSource.includes('SCHEDULING_PREVIEW_FIXTURE'));
+assert(!pageSource.includes('WorkshopSchedulePreview'));
 
 for (const [label, source] of [
-  ['schedule page', pageSource],
   ['schedule component', componentSource],
   ['scheduling model', modelSource],
 ] as const) {

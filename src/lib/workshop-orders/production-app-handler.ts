@@ -161,6 +161,19 @@ interface OrderRow {
     readonly arrived_at: string | null;
     readonly confirmed_at: string | null;
   }[];
+  readonly schedule_summary?: {
+    readonly scheduleId: string;
+    readonly revision: number;
+    readonly machineName: string;
+    readonly scheduledStart: string;
+    readonly scheduledEnd: string;
+    readonly shiftCode: string;
+    readonly primaryWorkerId: string;
+    readonly primaryWorkerName: string;
+    readonly primaryWorkerRole: string;
+    readonly plannedQuantity: number;
+    readonly current: boolean;
+  } | null;
 }
 
 function json(status: number, code: string, data: unknown = null): Response {
@@ -424,9 +437,24 @@ async function enrichOrderRows(
       ),
     );
   }
+  let scheduleSummaries: Record<string, Record<string, unknown>> | null = null;
+  try {
+    const scheduleSummaryResult = await client.rpc(
+      'wos_v1_schedule_summaries',
+      { p_order_ids: orderIds },
+    );
+    if (!scheduleSummaryResult.error && object(scheduleSummaryResult.data)) {
+      scheduleSummaries =
+        scheduleSummaryResult.data as Record<string, Record<string, unknown>>;
+    }
+  } catch {
+    // The schedule summary is supplementary during rolling deployment.
+    scheduleSummaries = null;
+  }
 
   return orders.map(order => {
     const projectName = manufacturingByOrderId.get(order.id)?.projectName;
+    const schedule = object(scheduleSummaries?.[order.id]);
     return {
       ...order,
       manufacturing_project_name:
@@ -473,6 +501,32 @@ async function enrichOrderRows(
           arrived_at: row.arrived_at as string | null,
           confirmed_at: row.confirmed_at as string | null,
         })),
+      schedule_summary: schedule
+        && typeof schedule.scheduleId === 'string'
+        && Number.isSafeInteger(schedule.revision)
+        && typeof schedule.machineName === 'string'
+        && typeof schedule.scheduledStart === 'string'
+        && typeof schedule.scheduledEnd === 'string'
+        && typeof schedule.shiftCode === 'string'
+        && typeof schedule.primaryWorkerId === 'string'
+        && typeof schedule.primaryWorkerName === 'string'
+        && typeof schedule.primaryWorkerRole === 'string'
+        && Number.isSafeInteger(schedule.plannedQuantity)
+        && schedule.current === true
+        ? {
+            scheduleId: schedule.scheduleId,
+            revision: Number(schedule.revision),
+            machineName: schedule.machineName,
+            scheduledStart: schedule.scheduledStart,
+            scheduledEnd: schedule.scheduledEnd,
+            shiftCode: schedule.shiftCode,
+            primaryWorkerId: schedule.primaryWorkerId,
+            primaryWorkerName: schedule.primaryWorkerName,
+            primaryWorkerRole: schedule.primaryWorkerRole,
+            plannedQuantity: Number(schedule.plannedQuantity),
+            current: true,
+          }
+        : null,
     };
   });
 }

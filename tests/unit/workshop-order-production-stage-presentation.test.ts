@@ -43,15 +43,15 @@ for (const [workflowStatus, stageKey, stageNumber] of normalCases) {
 
 assert.equal(
   deriveWosProductionStage({ workflowStatus: 'READINESS_CHECK' }).subStatusLabel,
-  '齐套检查中',
+  '齐套已完成，等待受理排产',
 );
 assert.equal(
   deriveWosProductionStage({ workflowStatus: 'SCHEDULED' }).subStatusLabel,
-  '已排产',
+  '已排产，等待开工放行',
 );
 assert.equal(
   deriveWosProductionStage({ workflowStatus: 'READY_TO_START' }).subStatusLabel,
-  '已放行未开工',
+  '历史已放行，未关联正式排程',
 );
 assert.equal(
   deriveWosProductionStage({

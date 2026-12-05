@@ -18,7 +18,7 @@ It also must not activate a machine or set `canStart=true`.
 WAITING_MATERIAL
   -> READINESS_CHECK              M2 final readiness confirmation
   -> READY_TO_SCHEDULE            Manager/Admin scheduling acceptance
-  -> SCHEDULED                    Workshop Supervisor publishes schedule
+  -> SCHEDULED                    Operator/Manager/Admin publishes schedule
   -> READY_TO_START               Manager/Admin scheduled-start release
   -> IN_PRODUCTION                future separate production-start action
 ```
@@ -37,15 +37,14 @@ It does not implement `SCHEDULED -> READY_TO_START` or
 | --- | --- | --- |
 | M2 final readiness confirmation | Active Operator/Admin/Manager in the order organization | Sales, Viewer, anonymous |
 | Scheduling acceptance | Active Manager/Admin in the order organization | Operator, Sales, Viewer, anonymous |
-| Publish/reschedule schedule | Active Workshop Supervisor/Manager/Admin in the order organization | Operator, Sales, Viewer, anonymous |
+| Publish/reschedule schedule | Active Operator/Manager/Admin in the order organization | Sales, Viewer, anonymous |
 | Scheduled-start release | Active Manager/Admin, separate future action | Operator, Sales, Viewer, anonymous |
 | Production start | Not yet implemented | Everyone |
 
-The production schema currently uses organization roles such as `manager`,
-`admin`, `sales` and `operator`. The scheduling implementation must reuse the
-actual reviewed role vocabulary in source. If `WORKSHOP_SUPERVISOR` is not a
-recognized organization role, the RPC must map the action to the existing
-reviewed workshop role rather than introducing an unreviewed parallel role.
+The production schema uses organization roles `admin`, `manager`, `sales` and
+`operator`. Schedule publication uses the same workshop account boundary as
+the existing production assignment command. Workshop worker roles live in the
+personnel roster and do not grant login or scheduling-write permission.
 
 ## Scheduling Acceptance
 
@@ -81,7 +80,23 @@ Effects:
 
 ## Schedule Revision
 
-Recommended tables:
+Implemented tables:
+
+### Machine configuration
+
+Formal scheduling V1 does not assume Production already has a machine or shift
+catalog. It adds:
+
+- `wos_production_machines`
+- `wos_production_machine_windows`
+
+Machines carry a stable ID, organization, name/code, active state and a
+`MANUAL_ESTIMATE` capacity rate. Weekly windows persist local start/end times
+for `Asia/Shanghai`. Only Manager/Admin may change this configuration.
+
+V1 publishes one continuous work-session interval for the whole order. The
+interval must fit inside one configured local-date work window. Multi-window,
+split-order, multi-machine and automatic optimization remain future work.
 
 ### `wos_production_schedule_revisions`
 
@@ -91,7 +106,7 @@ Recommended tables:
 - `order_version integer not null`
 - `version_label text not null`
 - `revision integer not null`
-- `status` in `DRAFT`, `CURRENT`, `SUPERSEDED`, `CANCELLED`
+- `status` in `CURRENT`, `SUPERSEDED`, `CANCELLED`
 - `machine_id uuid not null`
 - `machine_label_snapshot text not null`
 - `scheduled_start timestamptz not null`
@@ -100,6 +115,9 @@ Recommended tables:
 - `shift_code text not null`
 - `primary_worker_id uuid null`
 - `capacity_quantity integer not null`
+- `capacity_per_hour_snapshot integer not null`
+- `estimated_hours numeric not null`
+- `planned_quantity integer not null`
 - `proof_set_digest text not null`
 - `request_id uuid not null`
 - `created_by_profile_id uuid not null`
@@ -110,19 +128,26 @@ Only one revision per order may be `CURRENT`.
 ### `wos_production_schedule_workers`
 
 - Schedule revision ID.
-- Profile ID.
+- Workshop worker ID (`wos_workshop_workers.id`).
 - Role snapshot.
 - `PRIMARY` or `ASSISTANT`.
 
 Workers must be active at save time, in the same organization and not
-duplicated across primary/assistant roles.
+duplicated across primary/assistant roles. Worker name, code and role are
+snapshotted into the immutable revision.
+
+### `wos_production_schedule_resources`
+
+Every current schedule creates active `MACHINE` and `WORKER` reservations for
+its `[scheduled_start, scheduled_end)` interval. Base-table writes are revoked.
+Publication and reschedule serialize checks with ordered transaction-level
+advisory locks, release the order's own old reservations, then check and insert
+new reservations in the same transaction.
 
 ### Conflict Protection
 
-- Use a database exclusion constraint for overlapping
-  `tstzrange(scheduled_start, scheduled_end, '[)')` intervals on the same
-  machine.
-- Reject overlapping schedules for a worker across active schedule revisions.
+- Use ordered database advisory locks plus active reservation rows to reject
+  overlapping machine and worker intervals across orders.
 - Enforce start less than end.
 - Reject past schedule starts.
 - Reject schedule outside configured working windows.
@@ -165,6 +190,15 @@ Rescheduling of a `SCHEDULED` order uses the same RPC with an expected current
 revision and remains `SCHEDULED`. It creates a new revision and supersedes the
 old one. It never updates a revision in place.
 
+The forward migration exposes separate public wrappers:
+
+- `wos_v1_publish_schedule_revision(...)`
+- `wos_v1_reschedule_schedule_revision(...)`
+
+Both call one internal transaction implementation. `PUBLISH_SCHEDULE` requires
+`READY_TO_SCHEDULE` and no current revision. `RESCHEDULE_SCHEDULE` requires
+`SCHEDULED`, the expected current revision and a 5–500 character reason.
+
 ## Invalidation Rules
 
 - Any office revision, image change, visual-baseline change, proof-set change
@@ -180,6 +214,11 @@ old one. It never updates a revision in place.
 - No schedule deletion is allowed as history cleanup. Use `CANCELLED` or
   `SUPERSEDED`.
 
+The existing M2 evidence-invalidation trigger now also cancels
+`READY_TO_SCHEDULE` and `SCHEDULED` orders, marks the current acceptance and
+revision cancelled, and releases active machine/person reservations in the
+same transaction.
+
 ## Legacy `READY_TO_START` Compatibility
 
 Existing `READY_TO_START` orders created by
@@ -193,6 +232,10 @@ Existing `READY_TO_START` orders created by
   migration/relink action exists.
 - Future production start must reject a legacy release that has no valid
   schedule binding unless Owner defines a compatibility exception.
+
+A database trigger rejects any new `READINESS_CHECK -> READY_TO_START` update.
+Existing start-release receipts remain readable, but the legacy RPC cannot
+bypass scheduling for a new request.
 
 ## Normal Entry And UI
 
@@ -213,10 +256,12 @@ write:
 
 - `GET /api/workshop-orders/v1/scheduling?view=board`
 - `GET /api/workshop-orders/v1/scheduling?view=order&orderId=...`
+- `GET /api/workshop-orders/v1/scheduling?view=resources`
 - `POST /api/workshop-orders/v1/scheduling`
   - `ACCEPT_FOR_SCHEDULING`
   - `PUBLISH_SCHEDULE`
-  - `RESCHEDULE`
+  - `RESCHEDULE_SCHEDULE`
+  - `SAVE_MACHINE`
 
 The HTTP layer validates same-origin, bounded bodies, replay IDs, roles and
 response contracts. The Supabase RPC remains authoritative.

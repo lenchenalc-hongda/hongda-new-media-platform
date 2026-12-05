@@ -1,5 +1,10 @@
 # Next-Phase Codex Prompt
 
+Status: the formal scheduling scope in this document is implemented in PR
+#322. Final hosted-QA, browser verification and a new exact Production
+authorization remain pending. Future work starts at
+`SCHEDULED -> READY_TO_START`.
+
 Implement the first real formal-scheduling bridge for HongdaOS WOS without
 changing the already released PR #321 stage-workspace behavior.
 

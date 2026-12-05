@@ -10,19 +10,18 @@ The detailed formal scheduling design is in:
 
 ## Current End-to-End Position
 
-Implemented real business writes stop at:
+Implemented real business writes now stop at:
 
-`WAITING_MATERIAL -> READINESS_CHECK -> READY_TO_START`
+`WAITING_MATERIAL -> READINESS_CHECK -> READY_TO_SCHEDULE -> SCHEDULED`
 
 The M2 flow records material and proof evidence and records a Manager/Admin
 start-release authorization. It deliberately returns
 `productionStarted=false` and `canStart=false`. There is no production-start
 RPC or UI.
 
-The scheduling page is a non-production fixture preview. It does not read or
-write real order schedules. There are no implemented RPCs or UIs for formal
-scheduling, production start, pause/resume, output recording, completion,
-shipment or close-order transitions.
+The scheduling page now reads and writes real persisted schedule revisions. It
+does not implement production start, pause/resume, output recording,
+completion, shipment or close-order transitions.
 
 ## Matrix
 
@@ -73,8 +72,8 @@ shipment or close-order transitions.
   proof/baseline read models.
 - Implemented: M2 evidence, dual signoff, final readiness, start-release
   authorization, resource and proof guards.
-- Missing: no formal `READY_TO_SCHEDULE` transition yet. The current release
-  path deliberately moves from `READINESS_CHECK` to `READY_TO_START`.
+- Missing: no new Manager start-release transition from `SCHEDULED`. The old
+  `READINESS_CHECK -> READY_TO_START` path is blocked for new requests.
 - Guards: four-image current proof set, version-bound evidence, active roster,
   organization scope, open-blocker prohibition, CAS, request idempotency,
   Manager/Admin-only release.
@@ -87,13 +86,12 @@ shipment or close-order transitions.
 - Enter: Manager/Admin accept the `READINESS_CHECK` order for scheduling via
   the future `wos_v1_accept_for_scheduling` RPC.
 - Leave: a real scheduling action must move to `SCHEDULED`.
-- Existing UI/API/RPC: `src/app/workshop-orders/schedule/page.tsx` and
-  `WorkshopSchedulePreview` are fixture-only previews. No order schedule
-  read/write RPC exists.
-- Implemented: domain transition declaration and display mapping only.
-- Missing: machine/date selection, capacity/conflict enforcement,
-  persisted schedule revision, atomic `READY_TO_SCHEDULE -> SCHEDULED`
-  command, audit/history, UI.
+- Existing UI/API/RPC: formal scheduling page and APIs; machine configuration,
+  scheduling acceptance, publication, reschedule and read RPCs.
+- Implemented: Manager/Admin acceptance, persisted machine/work-window
+  configuration, immutable revisions, machine/worker conflict enforcement,
+  order/schedule CAS, idempotency, audit/history and UI.
+- Missing: multi-window, multi-machine and split-order optimization.
 - Guards still required: current readiness/proof baseline, active resources,
   active organization workers, CAS, request idempotency, Manager/workshop
   authorization, no direct mutation of restricted base tables.
@@ -113,8 +111,9 @@ shipment or close-order transitions.
 - Existing UI/API/RPC: assignment UI/RPC and M2 start-release exist. No
   start-production RPC or UI exists.
 - Implemented: start eligibility presentation and M2 release authorization.
-- Missing: final start checkpoint, actual start timestamp/actor, machine and
-  shift binding, atomic `READY_TO_START -> IN_PRODUCTION`, UI.
+- Missing: final start checkpoint, actual start timestamp/actor, atomic
+  `SCHEDULED -> READY_TO_START` Manager release, and
+  `READY_TO_START -> IN_PRODUCTION`.
 - Guards: `canStart=false` today; manager release evidence; current proof
   baseline; no open blockers; primary producer and helpers; CAS and
   idempotency.
@@ -169,10 +168,9 @@ shipment or close-order transitions.
 
 ## Recommended Next-Phase Order
 
-1. Formal scheduling: `READY_TO_SCHEDULE -> SCHEDULED`. It is the first
-   missing bridge and replaces the fixture-only scheduling page.
-2. Formal start: `READY_TO_START -> IN_PRODUCTION`. It closes the existing
-   M2 and Manager-release gap without changing release semantics.
+1. Formal Manager start release: `SCHEDULED -> READY_TO_START`, bound to the
+   current schedule revision.
+2. Formal start: `READY_TO_START -> IN_PRODUCTION`.
 3. Pause/resume/block: production exceptions require a truthful state history.
 4. Completion: `IN_PRODUCTION -> PRODUCTION_COMPLETED`, including output
    evidence and quantity reconciliation.
@@ -189,7 +187,7 @@ write.
 
 - `canStart=false` is hard-coded in the current read/action responses.
 - M2 start release returns `productionStarted=false` and `canStart=false`.
-- The schedule page is explicitly a preview and must not be represented as
-  formal scheduling.
+- The schedule page reads and writes formal schedule revisions but still keeps
+  `canStart=false`.
 - PR #321 adds read-only stage navigation and does not add any new production
   write.
