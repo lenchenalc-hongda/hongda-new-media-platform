@@ -203,6 +203,7 @@ export interface WosManufacturingOrderSummary {
     readonly firstBatch: boolean;
   }[];
   readonly workflowStatus: string;
+  readonly statusOrigin?: string | null;
   readonly version: number;
   readonly versionLabel: string;
   readonly salesOwnerProfileId: string;

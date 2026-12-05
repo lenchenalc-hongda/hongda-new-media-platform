@@ -34,6 +34,11 @@ import ProductionM2Workbench from './ProductionM2Workbench';
 import ProductionSpareRateNotice from './ProductionSpareRateNotice';
 import ProductionDeliveryPlanEditor from './ProductionDeliveryPlanEditor';
 import ProductionMaterialRequirements from './ProductionMaterialRequirements';
+import ProductionStageProgress from './ProductionStageProgress';
+import {
+  workflowStatusLabel,
+  workflowStatusTone,
+} from '@/lib/workshop-orders/production-order-presentation';
 
 type WosV1ImageCategory = (typeof WOS_V1_IMAGE_CATEGORIES)[number];
 
@@ -75,6 +80,9 @@ interface OfficeOrder {
   readonly version: number;
   readonly version_label: string;
   readonly workflow_status: string;
+  readonly status_origin?: string | null;
+  readonly primary_worker_name?: string | null;
+  readonly primary_worker_role?: string | null;
   readonly updated_at: string;
 }
 
@@ -1127,10 +1135,17 @@ export default function ProductionOfficeOrders() {
                     {' '}胶轮 {order.roller_required ? '需要' : '不需要'}
                   </p>
                 </div>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 font-medium text-slate-800">
-                  {order.workflow_status}
+                <span className={`rounded-full border px-2 py-1 font-medium ${workflowStatusTone(order.workflow_status)}`}>
+                  {workflowStatusLabel(order.workflow_status)}
                 </span>
               </div>
+              {order.workflow_status !== 'DRAFT' && (
+                <ProductionStageProgress
+                  workflowStatus={order.workflow_status}
+                  originStatus={order.status_origin}
+                  compact
+                />
+              )}
               <button type="button" onClick={() => { void openDetail(order); }}
                 className="mt-3 min-h-11 rounded-md border border-gray-300 px-3 py-2 font-medium">
                 查看当前版本、退回原因与图片缺口

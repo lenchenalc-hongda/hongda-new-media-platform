@@ -60,6 +60,11 @@ export interface WosInboxOrder {
   readonly version: number;
   readonly version_label: string;
   readonly workflow_status: string;
+  readonly status_origin?: string | null;
+  readonly stage_key?: string | null;
+  readonly primary_worker_id?: string | null;
+  readonly primary_worker_name?: string | null;
+  readonly primary_worker_role?: string | null;
   readonly created_at: string | null;
   readonly submitted_at: string | null;
   readonly updated_at: string;

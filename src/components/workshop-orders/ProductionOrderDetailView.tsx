@@ -36,6 +36,7 @@ import {
 } from '@/lib/workshop-orders/production-order-presentation';
 import ProductionAssignmentPanel from './ProductionAssignmentPanel';
 import ProductionSpareRateNotice from './ProductionSpareRateNotice';
+import ProductionStageProgress from './ProductionStageProgress';
 
 function text(value: string | number | null | undefined): string {
   return value === null || value === undefined || value === ''
@@ -341,6 +342,10 @@ export default function ProductionOrderDetailView({
             </Link>
           </div>
         </div>
+        <ProductionStageProgress
+          workflowStatus={order.workflow_status}
+          originStatus={order.status_origin}
+        />
         {manufacturingWarning && (
           <p role="status" className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
             {manufacturingWarning}
