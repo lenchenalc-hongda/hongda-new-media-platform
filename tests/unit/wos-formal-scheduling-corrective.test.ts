@@ -117,6 +117,21 @@ assert.deepEqual(
 assert.deepEqual(
   resolveWosSchedulingSelection({
     focusedOrderId: 'order-expired',
+    appliedFocusedOrderId: null,
+    boardLoaded: true,
+    items: [boardItems[1]],
+    selectedOrderId: 'order-expired',
+    tab: 'READY_TO_SCHEDULE',
+  }),
+  {
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+    appliedFocusedOrderId: 'order-expired',
+  },
+);
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-expired',
     appliedFocusedOrderId: 'order-expired',
     boardLoaded: true,
     items: boardItems,

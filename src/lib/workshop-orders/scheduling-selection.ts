@@ -49,7 +49,7 @@ export function resolveWosSchedulingSelection(input: {
     const fallback = items.find(item => item.workflowStatus === tab) ?? items[0];
     return {
       selectedOrderId: fallback?.id ?? null,
-      tab,
+      tab: fallback?.workflowStatus ?? tab,
       appliedFocusedOrderId: focusedOrderId,
     };
   }
