@@ -100,6 +100,37 @@ QA project: `xulmpqaknlwqqculbsek`
 
 Target migration ledger count: `2`
 
+QA Preview project:
+
+`hongda-wos-p00202-qa-preview`
+
+Runtime environment binding:
+
+`NEXT_PUBLIC_SUPABASE_URL=https://xulmpqaknlwqqculbsek.supabase.co`
+
+Final functional-code deployment:
+
+- Deployment:
+  `dpl_7TsWnJWRReN6hpcD4iHwpjB8CgH4`
+- Code SHA:
+  `3fcf47e13b623bd8eba7fcd809e4a81dd5f71c00`
+- Preview URL:
+  `https://hongda-wos-p00202-qa-preview-r4psn48zj-lens-projects-3fc386bd.vercel.app`
+
+Final exact-code smoke deployment:
+
+- Deployment:
+  `dpl_J61VPuAkiSx5p4JsmzPJxY9aVnCP`
+- Code SHA:
+  `d6cc74a88b26bd256f1184bfce66f46f02b75068`
+- Preview URL:
+  `https://hongda-wos-p00202-qa-preview-3a5hylds6-lens-projects-3fc386bd.vercel.app`
+
+The `d6cc74a` change only aligned the expired-deep-link fallback tab with the
+fallback order. It was smoke-tested on the exact deployment. The complete
+double-account business flow was executed on `3fcf47e`, whose application code
+is otherwise identical.
+
 Pre-existing QA baseline before installation:
 
 ```ini
@@ -151,6 +182,35 @@ Hosted RPC checks passed:
 - Replacement verified image evidence was used to rerun M2, Manager reaccepted,
   and Operator republished with monotonically increasing revision history.
 
+Hosted browser checks passed on the Preview above:
+
+- Manager logged in and accepted the prepared `READINESS_CHECK` order through
+  the order-detail UI.
+- Operator logged in, opened the deep link, and published the formal schedule.
+- Operator rescheduled the order; the UI retained the previous immutable
+  revisions and displayed `SCHEDULED`.
+- Reloading the page preserved `SCHEDULED`, the selected tab, order, machine,
+  worker, date and time.
+- Manual selection after an A deep link moved to B and stayed on B.
+- Delayed A/B detail responses followed by rapid switching ended with the
+  final UI operation target matching B.
+- An expired/non-board `orderId` fell back to the first schedulable row, set the
+  matching `已排产` tab, and still allowed manual selection.
+- A Proof change invalidated the active schedule, set the order back to
+  `WAITING_MATERIAL`, and released its active reservations.
+- After M2 was repeated through the supported business RPC, Manager accepted
+  again and Operator republished through the browser.
+- Final database state has exactly one `CURRENT` revision, historical revisions
+  preserved and active reservations for the new current revision only.
+
+Responsive Hosted QA:
+
+- 1280px: complete Manager acceptance, Operator publish/reschedule, recovery
+  and rapid-switch flow.
+- 390px: `clientWidth=390`, `scrollWidth=390`; key tabs, order list, schedule
+  summary and form remained usable.
+- 360px: `clientWidth=360`, `scrollWidth=360`; no horizontal overflow.
+
 Temporary QA M2 execute grant used for the synthetic RPC path was revoked.
 Final privilege check:
 
@@ -158,6 +218,11 @@ Final privilege check:
 AUTHENTICATED_EXECUTE=false
 ANON_EXECUTE=false
 ```
+
+The QA Preview application write flags and branch-only feature flags were
+closed to `false` after acceptance. The deployed immutable Preview remains
+available as evidence. The QA Edge function secret still hashes to `false` for
+`WOS_V1_EDGE_WRITES_ENABLED`; its fail-closed response remains active.
 
 ## Four-Table Advisor Review
 
@@ -193,19 +258,23 @@ Screenshots:
 - `output/playwright/wos-formal-scheduling-390-viewport.png`
 - `output/playwright/wos-formal-scheduling-360-viewport.png`
 
-The GitHub QA Preview build was skipped by the project's Ignored Build Step.
-Two manual Preview deployment attempts failed with
-`api.vercel.com` connection timeouts. Hosted Preview browser verification is
-therefore `NOT_EXECUTED`; the successful browser run above is local Chromium
-against the hosted QA database.
+Hosted Preview browser verification was completed for the deployments listed
+above. Local Chromium remains an additional pre-hosted check.
 
 ## Independent Review
 
 First independent review found one P1 wrong-order submission race and five P2
-issues. All were corrected:
+issues. The second focused review of the corrective diff found one additional
+P1: an expired `orderId` could repeatedly reclaim the selection after a user
+chose another visible order. It was corrected with a tested pure selection
+resolver, and the exact final deployment was smoke-tested.
+
+All identified P0/P1 issues were corrected:
 
 - Selected-order detail is cleared while loading and submission rechecks the
   selected order ID.
+- A focused URL only drives selection once; missing order IDs fall back to the
+  current tab's first visible order without trapping later manual selections.
 - Final M2 receipt must match the current full specification digest.
 - Active reservations block work-window rewrite.
 - Order identity and mutation CAS responses are exact.
@@ -216,6 +285,19 @@ A second review then found the cancelled-schedule republish collision. The
 implementation now allocates `max(historical revision) + 1`, and PG17 directly
 checks cancellation followed by republish. Final focused review found no P0 or
 P1.
+
+A final re-review of `d6cc74a` confirmed `P0=0`, `P1=0`. It also identified two
+non-blocking P2 evidence improvements:
+
+- Stop-write uses a real `wos_v1_schedule_save_machine` entry and the receipt /
+  assignment triggers for the other write paths, rather than invoking every
+  mutation RPC separately.
+- Hosted browser results are recorded as deployment IDs, UI state, database
+  state and screenshots rather than a stored Playwright transcript.
+
+The stop-write -> empty-data rollback transition is now executed in the same
+PG17 database (`enabled=false -> enabled=true`), removing the earlier P2 gap in
+that specific recovery test.
 
 ## Production
 

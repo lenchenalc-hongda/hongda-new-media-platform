@@ -44,6 +44,10 @@ keys.
 
 No Production environment variables are required.
 
+Hosted QA was deliberately exercised with branch-scoped Preview flags in
+`hongda-wos-p00202-qa-preview`; those branch flags were closed to `false`
+after acceptance. They are not part of the Production release package.
+
 ## Installation
 
 Set `wos_v1.formal_scheduling_authorized='YES'` only inside the original

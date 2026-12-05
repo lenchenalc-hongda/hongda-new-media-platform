@@ -487,6 +487,19 @@ psql_db "$EMPTY_DB" -q \
   cat "$ROOT/supabase/migrations/20261205130000_wos_v1_formal_scheduling_corrective.sql"
 } | psql_db "$EMPTY_DB" -q
 
+# Exercise the real stop-write -> empty-data rollback transition in the same DB.
+{
+  printf "SET wos_v1.formal_scheduling_stop_write_authorized='YES';\n"
+  printf "SET wos_v1.formal_scheduling_stop_write_target='xulmpqaknlwqqculbsek';\n"
+  cat "$ROOT/docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql"
+} | psql_db "$EMPTY_DB" -q
+
+[[ "$(psql_db "$EMPTY_DB" -qAt -c "
+  SELECT NOT enabled
+  FROM public.wos_v1_scheduling_write_gate
+  WHERE gate_name='FORMAL_SCHEDULING_V1'
+")" = 't' ]] || fail 'EMPTY_ROLLBACK_STOP_WRITE_SETUP_FAILED'
+
 empty_rollback_state() {
   psql_db "$EMPTY_DB" -qAt -c "
     SELECT md5(jsonb_build_object(
@@ -503,6 +516,10 @@ empty_rollback_state() {
         SELECT 1 FROM pg_trigger
         WHERE tgname='wos_v1_block_unscheduled_start_release'
           AND NOT tgisinternal
+      ),
+      'writeGateEnabled', (
+        SELECT enabled FROM public.wos_v1_scheduling_write_gate
+        WHERE gate_name='FORMAL_SCHEDULING_V1'
       )
     )::text)
   "
