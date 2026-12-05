@@ -238,6 +238,7 @@ export default function ProductionSchedulingWorkspace({
     note: '',
   });
   const pendingRequests = useRef(new Map<string, string>());
+  const appliedFocusedOrderId = useRef<string | null>(null);
 
   const loadBoard = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -354,10 +355,16 @@ export default function ProductionSchedulingWorkspace({
   }, [loadBoard, loadResources]);
 
   useEffect(() => {
-    if (focusedOrderId) {
+    if (focusedOrderId && appliedFocusedOrderId.current !== focusedOrderId) {
+      const focusedItem = board?.items.find(item => item.id === focusedOrderId);
       setSelectedOrderId(focusedOrderId);
+      if (focusedItem) {
+        setTab(focusedItem.workflowStatus);
+        appliedFocusedOrderId.current = focusedOrderId;
+      }
       return;
     }
+    if (!focusedOrderId) appliedFocusedOrderId.current = null;
     if (selectedOrderId || !board) return;
     const first = board.items.find(item => item.workflowStatus === tab)
       ?? board.items[0];

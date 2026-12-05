@@ -29,6 +29,14 @@ SHA-256:
 
 `233de6d49b407c426c2f24e51e937c7d51cb35df2c4895bb0de49924eaf70f6c`
 
+Corrective migration:
+
+`supabase/migrations/20261205130000_wos_v1_formal_scheduling_corrective.sql`
+
+SHA-256:
+
+`90350920575e266e5bdafeb50e30f0b20d228a96d63e363d9ae0f3c07c204c31`
+
 Protected stop-write rollback:
 
 `docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_ROLLBACK_NOT_AUTHORIZED.sql`
@@ -61,12 +69,24 @@ Passed:
 - Existing assignment remains current across pure scheduling version changes.
 - Base scheduling tables deny direct authenticated SELECT.
 - Legacy `READINESS_CHECK -> READY_TO_START` is blocked.
+- 500-character acceptance notes survive both acceptance-only and published
+  schedule invalidation; cancellation reason is stored separately.
+- Worker deactivation-first rejects assignment; assignment/publish-first makes
+  concurrent deactivation wait and then reject while an ACTIVE assignment
+  exists.
+- Empty-data rollback authorization guards and restoration pass.
+- With-data rollback rejects without mutation.
+- Data-retaining stop-write serializes behind in-flight writes and rejects
+  queued/new writes.
+- Upgrade from a PR #321-shaped schema with existing orders, assignment,
+  images, Baseline, M2 receipt and START_RELEASE preserves the business
+  fingerprint and stage read model.
 
 ## Hosted QA
 
 QA project: `xulmpqaknlwqqculbsek`
 
-Target migration ledger count: `1`
+Target migration ledger count: `2`
 
 Pre-existing QA baseline before installation:
 
@@ -87,9 +107,9 @@ synthetic QA activity, excluding rows numbered `QA-SCHEDULING-*`.
 Successful synthetic path:
 
 ```ini
-ORDER_A=b7b4cc65-1f14-4545-ac75-18ef19c58d18
-ORDER_B=246ce956-2617-42d8-91dd-1b11f7c86838
-MACHINE=46346b40-6d3d-44aa-b0fa-6c0f4c959d79
+ORDER_A=a15d6b71-b90d-4dc5-b7b8-5e27fe20f937
+ORDER_B=8dca0b8d-3b89-4dd8-b70a-0f0c7f09c157
+MACHINE=d32cd828-5e5c-48bc-ac8d-92f54fd84696
 ```
 
 Hosted RPC checks passed:
@@ -98,6 +118,8 @@ Hosted RPC checks passed:
 - Operator could not accept for scheduling.
 - Manager accepted both orders.
 - Operator saved synthetic machine configuration through the RPC.
+- Operator machine configuration writes were separately verified as denied;
+  only Manager/Admin save machine configuration.
 - Operator published Order A.
 - Order B machine conflict was rejected without a half-write.
 - Operator rescheduled Order A to immutable V2.
@@ -111,6 +133,11 @@ Hosted RPC checks passed:
 - Sales receives machine configuration but no workforce roster or employee
   notes.
 - Active machine reservations block work-window rewrite.
+- The 500-character acceptance note remained unchanged after invalidation, and
+  a separate cancellation reason was recorded.
+- Invalidation released all active reservations.
+- Replacement verified image evidence was used to rerun M2, Manager reaccepted,
+  and Operator republished with monotonically increasing revision history.
 
 Temporary QA M2 execute grant used for the synthetic RPC path was revoked.
 Final privilege check:
@@ -119,6 +146,19 @@ Final privilege check:
 AUTHENTICATED_EXECUTE=false
 ANON_EXECUTE=false
 ```
+
+## Four-Table Advisor Review
+
+The Supabase Advisor warning applies to the QA project
+`xulmpqaknlwqqculbsek`. Direct privilege inspection for all four named tables
+shows RLS disabled but zero effective `SELECT`, `INSERT`, `UPDATE` or `DELETE`
+privileges for `PUBLIC`, `anon` and `authenticated`.
+
+- No public views depend on the tables.
+- The only related callable functions are the authorized operator business RPCs
+  that use the runtime gate internally.
+- No actual direct/indirect exposure was found, so no RLS change was applied and
+  Production was not modified.
 
 ## Browser
 

@@ -123,8 +123,14 @@ function note(label) {
   return `QA synthetic formal scheduling ${label}.`;
 }
 
-async function completeM2(officeActor, operatorActor, orderId) {
-  let version = 7;
+async function completeM2(
+  officeActor,
+  operatorActor,
+  orderId,
+  startVersion,
+  excludedImageIds = [],
+) {
+  let version = startVersion;
   const materials = [
     ['FILM', 'ARRIVED'],
     ['FIXTURE', 'ARRIVED'],
@@ -161,7 +167,20 @@ async function completeM2(officeActor, operatorActor, orderId) {
     .eq('version_label', 'V2')
     .eq('image_status', 'READY');
   assert(!images.error, 'QA image list failed');
-  assert.equal(images.data?.length, 4);
+  const excluded = new Set(excludedImageIds);
+  const selectedImages = [];
+  for (const category of [
+    'PRODUCT',
+    'FILM_PATTERN',
+    'CUSTOMER_APPROVED_SAMPLE',
+    'SIGNED_SAMPLE',
+  ]) {
+    const image = images.data
+      ?.filter(row => row.category === category && !excluded.has(row.id))
+      .sort((left, right) => String(left.id).localeCompare(String(right.id)))[0];
+    assert(image, `QA replacement image missing for ${category}`);
+    selectedImages.push(image);
+  }
   const selected = await rpc(officeActor, 'wos_v1_m2_action', {
     p_order_id: orderId,
     p_expected_version: version,
@@ -170,7 +189,7 @@ async function completeM2(officeActor, operatorActor, orderId) {
     p_payload: {
       productionVersionLabel: 'V2',
       note: note('baseline selection'),
-      imageIds: images.data.map(image => image.id),
+      imageIds: selectedImages.map(image => image.id),
     },
   });
   assert.equal(selected.status, 'APPLIED');
@@ -230,6 +249,7 @@ async function completeM2(officeActor, operatorActor, orderId) {
     baselineId: selected.baselineId,
     version: final.version,
     finalRequestId: final.requestId,
+    selectedImageIds: selectedImages.map(image => image.id),
   };
 }
 
@@ -292,8 +312,18 @@ try {
   assert.notEqual(admin.profile.org_id, crossOrg.profile.org_id);
   evidence.checks.identities = 'PASS';
 
-  const m2A = await completeM2(admin.client, operator.client, ORDER_A_ID);
-  const m2B = await completeM2(admin.client, operator.client, ORDER_B_ID);
+  const m2A = await completeM2(
+    admin.client,
+    operator.client,
+    ORDER_A_ID,
+    7,
+  );
+  const m2B = await completeM2(
+    admin.client,
+    operator.client,
+    ORDER_B_ID,
+    7,
+  );
   evidence.checks.m2BusinessFlow = 'PASS';
 
   const receiptA = await service.from('wos_v1_m2_receipts')
@@ -317,7 +347,7 @@ try {
     p_expected_version: m2A.version,
     p_request_id: requestId('accept-a'),
     p_baseline_id: m2A.baselineId,
-    p_note: null,
+    p_note: 'N'.repeat(500),
   });
   const acceptB = await rpc(manager.client, 'wos_v1_accept_for_scheduling', {
     p_order_id: ORDER_B_ID,
@@ -344,6 +374,18 @@ try {
   assert.equal(machine.status, 'SAVED');
   evidence.machineId = machine.machine.id;
   evidence.checks.machineConfiguration = 'PASS';
+  await expectDenied(operator.client, 'wos_v1_schedule_save_machine', {
+    p_machine_id: null,
+    p_machine_name: 'QA Operator Forbidden Machine',
+    p_machine_code: 'QA-OPERATOR-DENIED',
+    p_is_active: true,
+    p_capacity_per_hour: 100,
+    p_weekdays: [1, 2, 3, 4, 5, 6, 7],
+    p_local_start_time: '09:00:00',
+    p_local_end_time: '18:00:00',
+    p_request_id: requestId('operator-machine-denied'),
+  });
+  evidence.checks.operatorMachineConfigDenied = 'PASS';
 
   const workers = await rpc(manager.client, 'wos_v1_schedule_worker_list');
   assert(workers.workers.length >= 2);
@@ -443,19 +485,13 @@ try {
   });
   evidence.checks.viewerAndCrossOrgDenied = 'PASS';
 
-  const currentImages = await service.from('wos_reference_images')
-    .select('id,category')
-    .eq('entity_id', ORDER_A_ID)
-    .eq('version_label', 'V2')
-    .eq('image_status', 'READY');
-  assert(!currentImages.error && currentImages.data?.length);
   const invalidated = await service.from('wos_verified_image_proofs')
     .update({
       verified_sha256: 'f'.repeat(64),
       verified_at: new Date(Date.now() - 60_000).toISOString(),
       expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
     })
-    .eq('image_id', currentImages.data[0].id);
+    .eq('image_id', m2A.selectedImageIds[0]);
   assert(
     !invalidated.error,
     invalidated.error?.message || 'QA proof invalidation failed',
@@ -476,6 +512,18 @@ try {
     .eq('order_id', ORDER_A_ID)
     .eq('status', 'ACTIVE');
   assert.equal(activeResources.count, 0);
+  const cancelledAcceptance = await service
+    .from('wos_v1_scheduling_acceptances')
+    .select('note,cancel_reason,status')
+    .eq('order_id', ORDER_A_ID)
+    .eq('status', 'CANCELLED')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .single();
+  assert(!cancelledAcceptance.error);
+  assert.equal(cancelledAcceptance.data.note.length, 500);
+  assert.equal(typeof cancelledAcceptance.data.cancel_reason, 'string');
+  evidence.checks.longAcceptanceNotePreserved = 'PASS';
   evidence.checks.invalidationReleasesResources = 'PASS';
 
   const receiptAfter = await service.from('wos_v1_m2_receipts')
@@ -492,6 +540,66 @@ try {
   assert(!assignment.error);
   assert.equal(assignment.data.status, 'CURRENT');
   evidence.checks.assignmentContinuity = 'PASS';
+
+  const orderAAfterInvalidation = await rpc(
+    manager.client,
+    'wos_v1_schedule_order_get',
+    { p_order_id: ORDER_A_ID },
+  );
+  const recoveredM2 = await completeM2(
+    admin.client,
+    operator.client,
+    ORDER_A_ID,
+    orderAAfterInvalidation.order.version,
+    m2A.selectedImageIds,
+  );
+  const reaccept = await rpc(manager.client, 'wos_v1_accept_for_scheduling', {
+    p_order_id: ORDER_A_ID,
+    p_expected_version: recoveredM2.version,
+    p_request_id: requestId('reaccept-a'),
+    p_baseline_id: recoveredM2.baselineId,
+    p_note: null,
+  });
+  const republish = await rpc(
+    operator.client,
+    'wos_v1_publish_schedule_revision',
+    {
+      p_order_id: ORDER_A_ID,
+      p_expected_version: reaccept.version,
+      p_request_id: requestId('republish-a'),
+      p_machine_id: machine.machine.id,
+      p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 9),
+      p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 10),
+      p_primary_worker_id: workerA,
+      p_assistant_worker_ids: [],
+      p_planned_quantity: 120,
+      p_note: null,
+    },
+  );
+  const recoveredDetail = await rpc(
+    manager.client,
+    'wos_v1_schedule_order_get',
+    { p_order_id: ORDER_A_ID },
+  );
+  assert.equal(republish.workflowStatus, 'SCHEDULED');
+  assert.equal(recoveredDetail.currentSchedule?.id, republish.schedule.id);
+  assert.equal(
+    recoveredDetail.history.filter(revision =>
+      revision.status === 'CURRENT').length,
+    1,
+  );
+  assert.equal(
+    recoveredDetail.history.some(revision =>
+      revision.revision === 2 && revision.status === 'CANCELLED'),
+    true,
+  );
+  assert.equal(
+    recoveredDetail.history.some(revision =>
+      revision.revision === republish.scheduleRevision
+      && revision.status === 'CURRENT'),
+    true,
+  );
+  evidence.checks.invalidateRecoverReacceptRepublish = 'PASS';
 
   evidence.status = 'PASS';
   evidence.finishedAt = new Date().toISOString();

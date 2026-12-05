@@ -8,7 +8,9 @@ ALTER TABLE public.profiles
 ALTER TABLE public.wos_production_orders
   ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'MEDIUM',
   ADD COLUMN IF NOT EXISTS is_urgent boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS planned_ship_date date;
+  ADD COLUMN IF NOT EXISTS planned_ship_date date,
+  ADD COLUMN IF NOT EXISTS incoming_material_quantity integer,
+  ADD COLUMN IF NOT EXISTS project_owner_profile_id uuid;
 
 UPDATE public.wos_production_orders
 SET priority = 'HIGH',
@@ -391,7 +393,7 @@ BEGIN
     15,
     '62000000-0000-4000-8000-000000000004',
     baseline_id,
-    NULL
+    repeat('N', 500)
   );
   IF result->>'status' <> 'APPLIED'
     OR result->>'workflowStatus' <> 'READY_TO_SCHEDULE'
@@ -405,7 +407,7 @@ BEGIN
     15,
     '62000000-0000-4000-8000-000000000004',
     baseline_id,
-    NULL
+    repeat('N', 500)
   );
   IF replay->>'status' <> 'REPLAYED'
     OR (replay->>'version')::integer <> 16
@@ -1144,12 +1146,123 @@ BEGIN
       WHERE order_id = '33333333-3333-4333-8333-333333333333'
     ) <> 'CANCELLED'
     OR (
+      SELECT note
+      FROM public.wos_v1_scheduling_acceptances
+      WHERE order_id = '33333333-3333-4333-8333-333333333333'
+    ) IS DISTINCT FROM repeat('N', 500)
+    OR (
+      SELECT cancel_reason
+      FROM public.wos_v1_scheduling_acceptances
+      WHERE order_id = '33333333-3333-4333-8333-333333333333'
+    ) IS NULL
+    OR (
       SELECT workflow_status
       FROM public.wos_production_orders
       WHERE id = '33333333-3333-4333-8333-333333333334'
     ) <> 'SCHEDULED'
   THEN
     RAISE EXCEPTION 'SCHEDULING_INVALIDATION_RELEASE_FAILED';
+  END IF;
+END;
+$$;
+
+-- A 500-character acceptance note survives invalidation before publication.
+DO $$
+DECLARE
+  baseline_row public.wos_visual_baselines%ROWTYPE;
+  acceptance_row public.wos_v1_scheduling_acceptances%ROWTYPE;
+BEGIN
+  INSERT INTO public.wos_production_orders (
+    id,
+    organization_id,
+    order_number,
+    workflow_status,
+    version,
+    version_label,
+    customer_id,
+    customer_name_snapshot,
+    product_name,
+    product_material,
+    requested_quantity,
+    incoming_material_quantity,
+    current_batch_quantity,
+    priority,
+    is_urgent,
+    planned_ship_date,
+    created_by_profile_id,
+    sales_owner_profile_id,
+    project_owner_profile_id
+  ) VALUES (
+    '33333333-3333-4333-8333-333333333337',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'QA-SCHEDULING-LONG-NOTE',
+    'READINESS_CHECK',
+    15,
+    'V1',
+    NULL,
+    'QA LONG NOTE CUSTOMER',
+    'QA LONG NOTE PRODUCT',
+    'QA MATERIAL',
+    100,
+    100,
+    100,
+    'HIGH',
+    false,
+    (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date + 5,
+    '11111111-1111-4111-8111-111111111111',
+    '11111111-1111-4111-8111-111111111111',
+    '11111111-1111-4111-8111-111111111111'
+  );
+
+  SELECT * INTO baseline_row
+  FROM public.wos_visual_baselines
+  WHERE entity_id = '33333333-3333-4333-8333-333333333334'
+    AND status = 'CURRENT';
+
+  INSERT INTO public.wos_v1_scheduling_acceptances (
+    request_id,
+    organization_id,
+    order_id,
+    accepted_order_version,
+    result_order_version,
+    production_version_label,
+    baseline_id,
+    m2_request_id,
+    proof_set_digest,
+    status,
+    actor_profile_id,
+    note
+  ) VALUES (
+    '62000000-0000-4000-8000-000000000015',
+    baseline_row.organization_id,
+    '33333333-3333-4333-8333-333333333337',
+    15,
+    16,
+    'V1',
+    baseline_row.id,
+    '61000000-0000-4000-8000-000000000108',
+    baseline_row.office_proof_set_digest,
+    'CURRENT',
+    '88888888-8888-4888-8888-888888888888',
+    repeat('L', 500)
+  );
+
+  PERFORM public.wos_v1_invalidate_current_schedule(
+    '33333333-3333-4333-8333-333333333337',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '88888888-8888-4888-8888-888888888888',
+    'PG17 acceptance-only invalidation reason.'
+  );
+
+  SELECT * INTO acceptance_row
+  FROM public.wos_v1_scheduling_acceptances
+  WHERE request_id = '62000000-0000-4000-8000-000000000015';
+  IF acceptance_row.status <> 'CANCELLED'
+    OR acceptance_row.note IS DISTINCT FROM repeat('L', 500)
+    OR acceptance_row.cancel_reason IS NULL
+    OR acceptance_row.cancelled_by_profile_id IS NULL
+  THEN
+    RAISE EXCEPTION 'SCHEDULING_LONG_ACCEPTANCE_NOTE_INVALIDATION_FAILED';
   END IF;
 END;
 $$;

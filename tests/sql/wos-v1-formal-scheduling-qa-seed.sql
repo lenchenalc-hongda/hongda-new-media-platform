@@ -105,11 +105,12 @@ SELECT
   gen_random_uuid(),
   source.storage_bucket,
   format(
-    'organizations/%s/wos/production-order/%s/images/qa-scheduling/%s/%s/source.png',
+    'organizations/%s/wos/production-order/%s/images/qa-scheduling/%s/%s/copy-%s/source.png',
     :'organization_id',
     target.order_id,
     source.category,
-    source.id
+    source.id,
+    copy_no
   ),
   'qa-scheduling-v1',
   clock_timestamp(),
@@ -135,7 +136,8 @@ CROSS JOIN (
   VALUES
     (:'order_a_id'::uuid),
     (:'order_b_id'::uuid)
-) target(order_id);
+) target(order_id)
+CROSS JOIN generate_series(1, 2) copy_no;
 
 INSERT INTO public.wos_reference_images (
   id,
@@ -162,11 +164,12 @@ SELECT
   'READY',
   source.storage_bucket,
   format(
-    'organizations/%s/wos/production-order/%s/images/qa-scheduling/%s/%s/source.png',
+    'organizations/%s/wos/production-order/%s/images/qa-scheduling/%s/%s/copy-%s/source.png',
     :'organization_id',
     target.order_id,
     source.category,
-    source.id
+    source.id,
+    copy_no
   ),
   source.file_name,
   source.mime_type,
@@ -192,7 +195,8 @@ CROSS JOIN (
   VALUES
     (:'order_a_id'::uuid),
     (:'order_b_id'::uuid)
-) target(order_id);
+) target(order_id)
+CROSS JOIN generate_series(1, 2) copy_no;
 
 INSERT INTO public.wos_verified_image_proofs (
   image_id,
