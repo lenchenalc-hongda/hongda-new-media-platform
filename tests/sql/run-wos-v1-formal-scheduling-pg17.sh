@@ -84,8 +84,17 @@ psql_db "$DB" -q < "$ROOT/supabase/migrations/20261126090000_wos_v1_production_m
   cat "$ROOT/supabase/migrations/20261205130000_wos_v1_formal_scheduling_corrective.sql"
 } | psql_db "$DB" -q >/dev/null
 
+{
+  printf "SET wos_v1.multi_window_crossday_authorized='YES';\n"
+  cat "$ROOT/supabase/migrations/20261205140000_wos_v1_multi_window_crossday_scheduling.sql"
+} | psql_db "$DB" -q
+psql_db "$DB" -q \
+  < "$ROOT/supabase/migrations/20261205150000_wos_v1_schedule_preview_binding.sql"
+
 psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-formal-scheduling-pg17-assertions.sql"
 psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-formal-scheduling-concurrency-setup.sql"
+psql_db "$DB" -q \
+  < "$ROOT/tests/sql/wos-v1-multi-window-crossday-pg17-assertions.sql"
 
 MACHINE_ID="$(psql_db "$DB" -qAt -c "
   SELECT id
@@ -167,6 +176,8 @@ READY_ORDER_ID="$(psql_db "$DB" -qAt -c "
   LIMIT 1
 ")"
 [[ -n "$READY_ORDER_ID" ]] || fail 'WORKER_CONCURRENCY_READY_ORDER_MISSING'
+psql_db "$DB" -q \
+  < "$ROOT/tests/sql/wos-v1-multi-window-crossday-publish-pg17.sql"
 VARIANCE_MACHINE_ID="$(psql_db "$DB" -qAt -c "
   SELECT id FROM public.wos_production_machines WHERE machine_code='QA-PRESS-A'
 ")"
@@ -339,6 +350,8 @@ data_fingerprint() {
                       FROM public.wos_v1_scheduling_acceptances row),
       'revisions', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
                     FROM public.wos_production_schedule_revisions row),
+      'segments', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                   FROM public.wos_production_schedule_segments row),
       'resources', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
                     FROM public.wos_production_schedule_resources row),
       'receipts', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.request_id)

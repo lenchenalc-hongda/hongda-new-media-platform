@@ -168,6 +168,10 @@ interface OrderRow {
     readonly scheduledStart: string;
     readonly scheduledEnd: string;
     readonly shiftCode: string;
+    readonly effectiveMinutes: number;
+    readonly estimatedHours: number;
+    readonly workingDayCount: number;
+    readonly segmentCount: number;
     readonly primaryWorkerId: string;
     readonly primaryWorkerName: string;
     readonly primaryWorkerRole: string;
@@ -508,6 +512,10 @@ async function enrichOrderRows(
         && typeof schedule.scheduledStart === 'string'
         && typeof schedule.scheduledEnd === 'string'
         && typeof schedule.shiftCode === 'string'
+        && Number.isSafeInteger(schedule.effectiveMinutes)
+        && typeof schedule.estimatedHours === 'number'
+        && Number.isSafeInteger(schedule.workingDayCount)
+        && Number.isSafeInteger(schedule.segmentCount)
         && typeof schedule.primaryWorkerId === 'string'
         && typeof schedule.primaryWorkerName === 'string'
         && typeof schedule.primaryWorkerRole === 'string'
@@ -520,6 +528,10 @@ async function enrichOrderRows(
             scheduledStart: schedule.scheduledStart,
             scheduledEnd: schedule.scheduledEnd,
             shiftCode: schedule.shiftCode,
+            effectiveMinutes: Number(schedule.effectiveMinutes),
+            estimatedHours: Number(schedule.estimatedHours),
+            workingDayCount: Number(schedule.workingDayCount),
+            segmentCount: Number(schedule.segmentCount),
             primaryWorkerId: schedule.primaryWorkerId,
             primaryWorkerName: schedule.primaryWorkerName,
             primaryWorkerRole: schedule.primaryWorkerRole,

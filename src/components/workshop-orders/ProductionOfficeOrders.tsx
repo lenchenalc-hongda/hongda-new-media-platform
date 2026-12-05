@@ -91,6 +91,10 @@ interface OfficeOrder {
     readonly scheduledStart: string;
     readonly scheduledEnd: string;
     readonly shiftCode: string;
+    readonly effectiveMinutes: number;
+    readonly estimatedHours: number;
+    readonly workingDayCount: number;
+    readonly segmentCount: number;
     readonly primaryWorkerId: string;
     readonly primaryWorkerName: string;
     readonly primaryWorkerRole: string;
@@ -1154,6 +1158,9 @@ export default function ProductionOfficeOrders() {
                       {' '}{order.schedule_summary.machineName} ·
                       {' '}{formatDateTime(order.schedule_summary.scheduledStart)}
                       {' '}至 {formatDateTime(order.schedule_summary.scheduledEnd)}
+                      {' '}· {order.schedule_summary.workingDayCount} 个工作日
+                      {' '}· {order.schedule_summary.estimatedHours} 有效工时
+                      {' '}· {order.schedule_summary.segmentCount} 个片段
                       {' '}· 主生产人 {order.schedule_summary.primaryWorkerName}
                     </p>
                   )}

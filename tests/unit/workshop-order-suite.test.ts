@@ -63,6 +63,7 @@ import './workshop-order-production-inbox-acceptance-flow.test';
 import './workshop-order-production-stage-presentation.test';
 import './workshop-order-formal-scheduling.test';
 import './workshop-order-formal-scheduling-http.test';
+import './workshop-order-multi-window-crossday.test';
 import './wos-formal-scheduling-corrective.test';
 import './commercial-delivery-note-v1.test';
 

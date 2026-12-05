@@ -29,6 +29,9 @@ const START_VERSION_A = Number(
 const START_VERSION_B = Number(
   process.env.WOS_SCHEDULING_QA_START_VERSION_B || '7',
 );
+const MULTI_WINDOW_MODE =
+  process.env.WOS_SCHEDULING_QA_MULTI_WINDOW === 'true';
+const QA_QUANTITY = MULTI_WINDOW_MODE ? 3500 : 120;
 
 if (!ANON_KEY || !SERVICE_ROLE_KEY) {
   throw new Error('WOS_SCHEDULING_QA_KEYS_REQUIRED');
@@ -157,8 +160,8 @@ async function completeM2(
       physicalCheckAttested: true,
     };
     if (resourceType === 'INCOMING_MATERIAL') {
-      payload.quantityExpected = 120;
-      payload.quantityArrived = 120;
+      payload.quantityExpected = QA_QUANTITY;
+      payload.quantityArrived = QA_QUANTITY;
     }
     const result = await rpc(operatorActor, 'wos_v1_m2_action', {
       p_order_id: orderId,
@@ -247,8 +250,8 @@ async function completeM2(
       fixtureArrivedAt: new Date(Date.now() - 300_000).toISOString(),
       incomingArrivedAt: new Date(Date.now() - 240_000).toISOString(),
       signedSampleArrivedAt: new Date(Date.now() - 180_000).toISOString(),
-      quantityExpected: 120,
-      quantityArrived: 120,
+      quantityExpected: QA_QUANTITY,
+      quantityArrived: QA_QUANTITY,
     },
   });
   assert.equal(final.status, 'APPLIED');
@@ -263,7 +266,7 @@ async function completeM2(
   };
 }
 
-function futureShanghaiAt(dayOffset, hour) {
+function futureShanghaiAt(dayOffset, hour, minute = 0) {
   const local = new Date(Date.now() + 8 * 60 * 60 * 1000);
   local.setUTCDate(local.getUTCDate() + dayOffset);
   return new Date(
@@ -272,7 +275,7 @@ function futureShanghaiAt(dayOffset, hour) {
       local.getUTCMonth(),
       local.getUTCDate(),
       hour - 8,
-      0,
+      minute,
       0,
     ),
   ).toISOString();
@@ -373,112 +376,288 @@ try {
   assert.equal(acceptB.workflowStatus, 'READY_TO_SCHEDULE');
   evidence.checks.managerAcceptance = 'PASS';
 
-  const machine = await rpc(manager.client, 'wos_v1_schedule_save_machine', {
-    p_machine_id: null,
-    p_machine_name: `QA Formal Scheduling ${Date.now()}`,
-    p_machine_code: `QA-FORMAL-${Date.now()}`,
-    p_is_active: true,
-    p_capacity_per_hour: 500,
-    p_weekdays: [1, 2, 3, 4, 5, 6, 7],
-    p_local_start_time: '09:00:00',
-    p_local_end_time: '18:00:00',
-    p_request_id: requestId('machine'),
-  });
+  const multiWindows = [1, 2, 3, 4, 5, 6].flatMap(weekday => [
+    {
+      weekday,
+      localStartTime: '07:30:00',
+      localEndTime: '11:45:00',
+    },
+    {
+      weekday,
+      localStartTime: '13:45:00',
+      localEndTime: '17:30:00',
+    },
+  ]);
+  const machine = MULTI_WINDOW_MODE
+    ? await rpc(manager.client, 'wos_v1_schedule_save_machine_v2', {
+        p_machine_id: null,
+        p_machine_name: '19号机',
+        p_machine_code: '19',
+        p_is_active: true,
+        p_capacity_per_hour: 50,
+        p_windows: multiWindows,
+        p_expected_configuration_revision: null,
+        p_request_id: requestId('machine-19'),
+      })
+    : await rpc(manager.client, 'wos_v1_schedule_save_machine', {
+        p_machine_id: null,
+        p_machine_name: `QA Formal Scheduling ${Date.now()}`,
+        p_machine_code: `QA-FORMAL-${Date.now()}`,
+        p_is_active: true,
+        p_capacity_per_hour: 500,
+        p_weekdays: [1, 2, 3, 4, 5, 6, 7],
+        p_local_start_time: '09:00:00',
+        p_local_end_time: '18:00:00',
+        p_request_id: requestId('machine'),
+      });
   assert.equal(machine.status, 'SAVED');
   evidence.machineId = machine.machine.id;
   evidence.checks.machineConfiguration = 'PASS';
-  await expectDenied(operator.client, 'wos_v1_schedule_save_machine', {
-    p_machine_id: null,
-    p_machine_name: 'QA Operator Forbidden Machine',
-    p_machine_code: 'QA-OPERATOR-DENIED',
-    p_is_active: true,
-    p_capacity_per_hour: 100,
-    p_weekdays: [1, 2, 3, 4, 5, 6, 7],
-    p_local_start_time: '09:00:00',
-    p_local_end_time: '18:00:00',
-    p_request_id: requestId('operator-machine-denied'),
-  });
+  if (MULTI_WINDOW_MODE) {
+    await expectDenied(operator.client, 'wos_v1_schedule_save_machine_v2', {
+      p_machine_id: null,
+      p_machine_name: 'QA Operator Forbidden Machine',
+      p_machine_code: 'QA-OPERATOR-DENIED',
+      p_is_active: true,
+      p_capacity_per_hour: 100,
+      p_windows: [{
+        weekday: 1,
+        localStartTime: '09:00:00',
+        localEndTime: '18:00:00',
+      }],
+      p_expected_configuration_revision: null,
+      p_request_id: requestId('operator-machine-denied'),
+    });
+  } else {
+    await expectDenied(operator.client, 'wos_v1_schedule_save_machine', {
+      p_machine_id: null,
+      p_machine_name: 'QA Operator Forbidden Machine',
+      p_machine_code: 'QA-OPERATOR-DENIED',
+      p_is_active: true,
+      p_capacity_per_hour: 100,
+      p_weekdays: [1, 2, 3, 4, 5, 6, 7],
+      p_local_start_time: '09:00:00',
+      p_local_end_time: '18:00:00',
+      p_request_id: requestId('operator-machine-denied'),
+    });
+  }
   evidence.checks.operatorMachineConfigDenied = 'PASS';
 
   const workers = await rpc(manager.client, 'wos_v1_schedule_worker_list');
   assert(workers.workers.length >= 2);
-  const workerA = workers.workers[0].id;
-  const workerB = workers.workers[1].id;
+  let availableWorkers = workers.workers;
+  if (MULTI_WINDOW_MODE) {
+    const activeWorkerResources = await service
+      .from('wos_production_schedule_resources')
+      .select('resource_id')
+      .eq('resource_type', 'WORKER')
+      .eq('status', 'ACTIVE');
+    assert(!activeWorkerResources.error);
+    const busyWorkerIds = new Set(
+      (activeWorkerResources.data ?? []).map(row => row.resource_id),
+    );
+    availableWorkers = workers.workers.filter(worker =>
+      !busyWorkerIds.has(worker.id));
+    assert(availableWorkers.length >= 2, 'TWO_AVAILABLE_QA_WORKERS_REQUIRED');
+  }
+  const workerA = availableWorkers[0].id;
+  const workerB = availableWorkers[1].id;
 
-  const startA = futureShanghaiAt(SCHEDULE_DAY_OFFSET, 9);
-  const endA = futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10);
-  const publishA = await rpc(
-    operator.client,
-    'wos_v1_publish_schedule_revision',
-    {
-      p_order_id: ORDER_A_ID,
-      p_expected_version: acceptA.version,
-      p_request_id: requestId('publish-a'),
-      p_machine_id: machine.machine.id,
-      p_scheduled_start: startA,
-      p_scheduled_end: endA,
-      p_primary_worker_id: workerA,
-      p_assistant_worker_ids: [],
-      p_planned_quantity: 120,
-      p_note: null,
-    },
-  );
+  const startA = MULTI_WINDOW_MODE
+    ? futureShanghaiAt(SCHEDULE_DAY_OFFSET, 7, 30)
+    : futureShanghaiAt(SCHEDULE_DAY_OFFSET, 9);
+  let previewA = null;
+  if (MULTI_WINDOW_MODE) {
+    previewA = await rpc(
+      operator.client,
+      'wos_v1_preview_schedule_revision',
+      {
+        p_order_id: ORDER_A_ID,
+        p_expected_version: acceptA.version,
+        p_machine_id: machine.machine.id,
+        p_requested_start: startA,
+        p_primary_worker_id: workerA,
+        p_assistant_worker_ids: [],
+        p_planned_quantity: QA_QUANTITY,
+      },
+    );
+    assert.equal(previewA.schedulable, true);
+    assert.equal(previewA.plan.effectiveMinutes, 4200);
+    assert.equal(previewA.plan.effectiveHours, 70);
+    assert.equal(previewA.plan.workingDayCount, 9);
+    assert.equal(previewA.plan.segmentCount, 18);
+    evidence.checks.multiWindowPreview = 'PASS';
+  }
+  const publishA = MULTI_WINDOW_MODE
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
+        p_order_id: ORDER_A_ID,
+        p_expected_version: acceptA.version,
+        p_request_id: requestId('publish-a-multi'),
+        p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          previewA.machine.configurationRevision,
+        p_requested_start: startA,
+        p_primary_worker_id: workerA,
+        p_assistant_worker_ids: [],
+        p_planned_quantity: QA_QUANTITY,
+        p_note: null,
+      })
+    : await rpc(
+        operator.client,
+        'wos_v1_publish_schedule_revision_v3',
+        {
+          p_order_id: ORDER_A_ID,
+          p_expected_version: acceptA.version,
+          p_request_id: requestId('publish-a'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: startA,
+          p_primary_worker_id: workerA,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: null,
+        },
+      );
   assert.equal(publishA.workflowStatus, 'SCHEDULED');
   assert.equal(publishA.scheduleRevision, 1);
+  if (MULTI_WINDOW_MODE) {
+    assert.equal(publishA.schedule.effectiveMinutes, 4200);
+    assert.equal(publishA.schedule.workingDayCount, 9);
+    assert.equal(publishA.schedule.segmentCount, 18);
+    assert.equal(publishA.schedule.segments.length, 18);
+    evidence.checks.multiWindowPublish = 'PASS';
+  }
   evidence.checks.operatorPublish = 'PASS';
 
   await assert.rejects(
-    rpc(operator.client, 'wos_v1_publish_schedule_revision', {
-      p_order_id: ORDER_B_ID,
-      p_expected_version: acceptB.version,
-      p_request_id: requestId('machine-conflict'),
-      p_machine_id: machine.machine.id,
-      p_scheduled_start: startA,
-      p_scheduled_end: endA,
-      p_primary_worker_id: workerB,
-      p_assistant_worker_ids: [],
-      p_planned_quantity: 120,
-      p_note: null,
-    }),
+    MULTI_WINDOW_MODE
+      ? rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
+          p_order_id: ORDER_B_ID,
+          p_expected_version: acceptB.version,
+          p_request_id: requestId('machine-conflict-multi'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            previewA.machine.configurationRevision,
+          p_requested_start: startA,
+          p_primary_worker_id: workerB,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: null,
+        })
+      : rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
+          p_order_id: ORDER_B_ID,
+          p_expected_version: acceptB.version,
+          p_request_id: requestId('machine-conflict'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: startA,
+          p_primary_worker_id: workerB,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: null,
+        }),
     /MACHINE_TIME_CONFLICT|CONCURRENT_CONFLICT/,
   );
   evidence.checks.crossOrderMachineConflict = 'PASS';
 
-  const reschedule = await rpc(
-    operator.client,
-    'wos_v1_reschedule_schedule_revision',
-    {
-      p_order_id: ORDER_A_ID,
-      p_expected_version: publishA.version,
-      p_expected_schedule_revision: 1,
-      p_request_id: requestId('reschedule-a'),
-      p_machine_id: machine.machine.id,
-      p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10),
-      p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
-      p_primary_worker_id: workerA,
-      p_assistant_worker_ids: [],
-      p_planned_quantity: 120,
-      p_note: 'QA synthetic reschedule reason.',
-    },
-  );
-  assert.equal(reschedule.scheduleRevision, 2);
+  const adjacentMachine = MULTI_WINDOW_MODE
+    ? await rpc(manager.client, 'wos_v1_schedule_save_machine_v2', {
+        p_machine_id: null,
+        p_machine_name: `19号机 QA 并行机 ${Date.now()}`,
+        p_machine_code: `19-B-${Date.now()}`,
+        p_is_active: true,
+        p_capacity_per_hour: 50,
+        p_windows: multiWindows,
+        p_expected_configuration_revision: null,
+        p_request_id: requestId('machine-19-b'),
+      })
+    : machine;
+  assert.equal(adjacentMachine.status, 'SAVED');
+  if (MULTI_WINDOW_MODE) {
+    evidence.adjacentMachineId = adjacentMachine.machine.id;
+  }
 
-  const adjacent = await rpc(
-    operator.client,
-    'wos_v1_publish_schedule_revision',
-    {
-      p_order_id: ORDER_B_ID,
-      p_expected_version: acceptB.version,
-      p_request_id: requestId('adjacent-b'),
-      p_machine_id: machine.machine.id,
-      p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
-      p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 12),
-      p_primary_worker_id: workerB,
-      p_assistant_worker_ids: [],
-      p_planned_quantity: 120,
-      p_note: null,
-    },
-  );
+  const reschedule = MULTI_WINDOW_MODE
+    ? await rpc(operator.client, 'wos_v1_reschedule_schedule_revision_v3', {
+        p_order_id: ORDER_A_ID,
+        p_expected_version: publishA.version,
+        p_expected_schedule_revision: 1,
+        p_request_id: requestId('reschedule-a-multi'),
+        p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          previewA.machine.configurationRevision,
+        p_requested_start: futureShanghaiAt(
+          SCHEDULE_DAY_OFFSET + 1,
+          7,
+          30,
+        ),
+        p_primary_worker_id: workerA,
+        p_assistant_worker_ids: [],
+        p_planned_quantity: QA_QUANTITY,
+        p_note: 'QA synthetic multi-window reschedule reason.',
+      })
+    : await rpc(
+        operator.client,
+        'wos_v1_reschedule_schedule_revision_v3',
+        {
+          p_order_id: ORDER_A_ID,
+          p_expected_version: publishA.version,
+          p_expected_schedule_revision: 1,
+          p_request_id: requestId('reschedule-a'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10),
+          p_primary_worker_id: workerA,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: 'QA synthetic reschedule reason.',
+        },
+      );
+  assert.equal(reschedule.scheduleRevision, 2);
+  if (MULTI_WINDOW_MODE) {
+    assert.equal(reschedule.schedule.segmentCount, 18);
+    assert.equal(reschedule.schedule.workingDayCount, 9);
+    evidence.checks.multiWindowReschedule = 'PASS';
+  }
+
+  const adjacent = MULTI_WINDOW_MODE
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
+        p_order_id: ORDER_B_ID,
+        p_expected_version: acceptB.version,
+        p_request_id: requestId('adjacent-b-multi'),
+        p_machine_id: adjacentMachine.machine.id,
+        p_expected_configuration_revision:
+          adjacentMachine.machine.configurationRevision,
+        p_requested_start: futureShanghaiAt(
+          SCHEDULE_DAY_OFFSET + 2,
+          7,
+          30,
+        ),
+        p_primary_worker_id: workerB,
+        p_assistant_worker_ids: [],
+        p_planned_quantity: QA_QUANTITY,
+        p_note: null,
+      })
+    : await rpc(
+        operator.client,
+        'wos_v1_publish_schedule_revision_v3',
+        {
+          p_order_id: ORDER_B_ID,
+          p_expected_version: acceptB.version,
+          p_request_id: requestId('adjacent-b'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
+          p_primary_worker_id: workerB,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: null,
+        },
+      );
   assert.equal(adjacent.workflowStatus, 'SCHEDULED');
   evidence.checks.rescheduleAndAdjacent = 'PASS';
 
@@ -496,6 +675,26 @@ try {
     p_baseline_id: m2A.baselineId,
     p_note: null,
   });
+  if (MULTI_WINDOW_MODE) {
+    await expectDenied(viewer.client, 'wos_v1_preview_schedule_revision', {
+      p_order_id: ORDER_A_ID,
+      p_expected_version: reschedule.version,
+      p_machine_id: machine.machine.id,
+      p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 4, 7, 30),
+      p_primary_worker_id: workerA,
+      p_assistant_worker_ids: [],
+      p_planned_quantity: QA_QUANTITY,
+    });
+    await expectDenied(crossOrg.client, 'wos_v1_preview_schedule_revision', {
+      p_order_id: ORDER_A_ID,
+      p_expected_version: reschedule.version,
+      p_machine_id: machine.machine.id,
+      p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 4, 7, 30),
+      p_primary_worker_id: workerA,
+      p_assistant_worker_ids: [],
+      p_planned_quantity: QA_QUANTITY,
+    });
+  }
   evidence.checks.viewerAndCrossOrgDenied = 'PASS';
 
   const invalidated = await service.from('wos_verified_image_proofs')
@@ -525,6 +724,14 @@ try {
     .eq('order_id', ORDER_A_ID)
     .eq('status', 'ACTIVE');
   assert.equal(activeResources.count, 0);
+  if (MULTI_WINDOW_MODE) {
+    const revisionTwo = orderAAfter.history.find(revision =>
+      revision.revision === 2);
+    assert(revisionTwo);
+    assert.equal(revisionTwo.segmentCount, 18);
+    assert.equal(revisionTwo.segments.length, 18);
+    evidence.checks.multiWindowInvalidationSegmentsPreserved = 'PASS';
+  }
   const cancelledAcceptance = await service
     .from('wos_v1_scheduling_acceptances')
     .select('note,cancel_reason,status')
@@ -573,22 +780,41 @@ try {
     p_baseline_id: recoveredM2.baselineId,
     p_note: null,
   });
-  const republish = await rpc(
-    operator.client,
-    'wos_v1_publish_schedule_revision',
-    {
-      p_order_id: ORDER_A_ID,
-      p_expected_version: reaccept.version,
-      p_request_id: requestId('republish-a'),
-      p_machine_id: machine.machine.id,
-      p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 9),
-      p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 10),
-      p_primary_worker_id: workerA,
-      p_assistant_worker_ids: [],
-      p_planned_quantity: 120,
-      p_note: null,
-    },
-  );
+  const republish = MULTI_WINDOW_MODE
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
+        p_order_id: ORDER_A_ID,
+        p_expected_version: reaccept.version,
+        p_request_id: requestId('republish-a-multi'),
+        p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          machine.machine.configurationRevision,
+        p_requested_start: futureShanghaiAt(
+          SCHEDULE_DAY_OFFSET + 3,
+          7,
+          30,
+        ),
+        p_primary_worker_id: workerA,
+        p_assistant_worker_ids: [],
+        p_planned_quantity: QA_QUANTITY,
+        p_note: null,
+      })
+    : await rpc(
+        operator.client,
+        'wos_v1_publish_schedule_revision_v3',
+        {
+          p_order_id: ORDER_A_ID,
+          p_expected_version: reaccept.version,
+          p_request_id: requestId('republish-a'),
+          p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 9),
+          p_primary_worker_id: workerA,
+          p_assistant_worker_ids: [],
+          p_planned_quantity: QA_QUANTITY,
+          p_note: null,
+        },
+      );
   const recoveredDetail = await rpc(
     manager.client,
     'wos_v1_schedule_order_get',
@@ -606,6 +832,11 @@ try {
       revision.revision === 2 && revision.status === 'CANCELLED'),
     true,
   );
+  if (MULTI_WINDOW_MODE) {
+    assert.equal(republish.schedule.segmentCount, 18);
+    assert.equal(republish.schedule.workingDayCount, 9);
+    evidence.checks.multiWindowRecoveryRepublish = 'PASS';
+  }
   assert.equal(
     recoveredDetail.history.some(revision =>
       revision.revision === republish.scheduleRevision
