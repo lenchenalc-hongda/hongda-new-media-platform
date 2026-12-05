@@ -126,6 +126,8 @@ LEGACY_SCHEDULING_FINGERPRINT="$(psql_db "$DB" -qAt -c "
   printf "SET wos_v1.multi_window_crossday_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205140000_wos_v1_multi_window_crossday_scheduling.sql"
 } | psql_db "$DB" -q
+psql_db "$DB" -q \
+  < "$ROOT/supabase/migrations/20261205150000_wos_v1_schedule_preview_binding.sql"
 
 UPGRADED_SCHEDULING_FINGERPRINT="$(psql_db "$DB" -qAt -c "
   SELECT md5(jsonb_build_object(

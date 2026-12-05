@@ -166,6 +166,24 @@ assert.match(migration, /wos_v1_preview_schedule_revision/);
 assert.match(migration, /wos_v1_publish_schedule_revision_v2/);
 assert.match(migration, /UNION ALL[\s\S]*'WORKER'/);
 
+const previewBindingMigration = fs.readFileSync(
+  path.resolve(
+    process.cwd(),
+    'supabase/migrations/'
+      + '20261205150000_wos_v1_schedule_preview_binding.sql',
+  ),
+  'utf8',
+);
+assert.match(previewBindingMigration, /WOS_V1_SCHEDULE_PREVIEW_STALE/);
+assert.match(
+  previewBindingMigration,
+  /WOS_V1_SCHEDULE_MACHINE_VERSIONED_RPC_REQUIRED/,
+);
+assert.match(
+  previewBindingMigration,
+  /wos_v1_publish_schedule_revision_v3/,
+);
+
 const workspace = fs.readFileSync(
   path.resolve(
     process.cwd(),

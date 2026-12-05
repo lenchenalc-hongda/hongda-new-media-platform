@@ -208,8 +208,8 @@ class FakeClient implements WosSchedulingDataClient {
         error: null,
       };
     }
-    if (name === 'wos_v1_publish_schedule_revision_v2'
-      || name === 'wos_v1_reschedule_schedule_revision_v2') {
+    if (name === 'wos_v1_publish_schedule_revision_v3'
+      || name === 'wos_v1_reschedule_schedule_revision_v3') {
       return {
         data: this.invalidMutationResult ? {} : {
           status: 'APPLIED',
@@ -370,6 +370,7 @@ const publish = await handleWosSchedulingRequest(
       orderId,
       expectedVersion: 16,
       machineId,
+      expectedConfigurationRevision: 1,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
       primaryWorkerId: workerId,
@@ -382,7 +383,11 @@ const publish = await handleWosSchedulingRequest(
 );
 assert.equal(publish.status, 200);
 assert.equal((await body(publish)).code, 'PUBLISH_SCHEDULE_VERIFIED');
-assert.equal(client.calls[0].name, 'wos_v1_publish_schedule_revision_v2');
+assert.equal(client.calls[0].name, 'wos_v1_publish_schedule_revision_v3');
+assert.equal(
+  client.calls[0].args.p_expected_configuration_revision,
+  1,
+);
 
 client.calls.length = 0;
 const preview = await handleWosSchedulingRequest(
@@ -438,6 +443,7 @@ const conflict = await handleWosSchedulingRequest(
       orderId,
       expectedVersion: 16,
       machineId,
+      expectedConfigurationRevision: 1,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
       primaryWorkerId: workerId,
@@ -464,6 +470,7 @@ const invalidResult = await handleWosSchedulingRequest(
       orderId,
       expectedVersion: 16,
       machineId,
+      expectedConfigurationRevision: 1,
       scheduleDate: '2026-12-08',
       startTime: '09:00',
       primaryWorkerId: workerId,

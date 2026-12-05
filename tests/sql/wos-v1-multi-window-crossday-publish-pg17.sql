@@ -69,6 +69,7 @@ DECLARE
   v_order_id uuid;
   v_order_version integer;
   v_quantity integer;
+  v_config_revision integer;
   v_publish jsonb;
   v_replay jsonb;
   v_reschedule jsonb;
@@ -94,17 +95,65 @@ BEGIN
     RAISE EXCEPTION 'MULTI_SEGMENT_READY_ORDER_MISSING';
   END IF;
 
+  SELECT configuration_revision
+  INTO v_config_revision
+  FROM public.wos_production_machines
+  WHERE id = '19000000-0000-4000-8000-000000000021';
+
   PERFORM set_config(
     'request.jwt.claim.sub',
     '20202020-2020-4020-8020-202020202020',
     false
   );
 
-  v_publish := public.wos_v1_publish_schedule_revision_v2(
+  BEGIN
+    PERFORM public.wos_v1_publish_schedule_revision_v3(
+      v_order_id,
+      v_order_version,
+      '67000000-0000-4000-8000-000000000099',
+      '19000000-0000-4000-8000-000000000021',
+      v_config_revision + 1,
+      '2027-05-10 07:30:00+08'::timestamptz,
+      '60000000-0000-4000-8000-000000000106',
+      ARRAY[]::uuid[],
+      v_quantity,
+      'PG17 stale preview must reject.'
+    );
+    RAISE EXCEPTION 'STALE_PREVIEW_WAS_ALLOWED';
+  EXCEPTION
+    WHEN SQLSTATE 'PT409' THEN
+      IF SQLERRM <> 'WOS_V1_SCHEDULE_PREVIEW_STALE' THEN
+        RAISE;
+      END IF;
+  END;
+
+  BEGIN
+    PERFORM public.wos_v1_publish_schedule_revision(
+      v_order_id,
+      v_order_version,
+      '67000000-0000-4000-8000-000000000098',
+      '19000000-0000-4000-8000-000000000021',
+      '2027-05-10 07:30:00+08'::timestamptz,
+      '2027-05-10 15:30:00+08'::timestamptz,
+      '60000000-0000-4000-8000-000000000106',
+      ARRAY[]::uuid[],
+      v_quantity,
+      'Legacy multi-window must reject.'
+    );
+    RAISE EXCEPTION 'LEGACY_MULTI_WINDOW_WAS_ALLOWED';
+  EXCEPTION
+    WHEN SQLSTATE 'PT409' THEN
+      IF SQLERRM <> 'WOS_V1_SCHEDULE_MACHINE_VERSIONED_RPC_REQUIRED' THEN
+        RAISE;
+      END IF;
+  END;
+
+  v_publish := public.wos_v1_publish_schedule_revision_v3(
     v_order_id,
     v_order_version,
     '67000000-0000-4000-8000-000000000001',
     '19000000-0000-4000-8000-000000000021',
+    v_config_revision,
     '2027-05-10 07:30:00+08'::timestamptz,
     '60000000-0000-4000-8000-000000000106',
     ARRAY[]::uuid[],
@@ -140,11 +189,12 @@ BEGIN
       v_active_resources;
   END IF;
 
-  v_replay := public.wos_v1_publish_schedule_revision_v2(
+  v_replay := public.wos_v1_publish_schedule_revision_v3(
     v_order_id,
     v_order_version,
     '67000000-0000-4000-8000-000000000001',
     '19000000-0000-4000-8000-000000000021',
+    v_config_revision,
     '2027-05-10 07:30:00+08'::timestamptz,
     '60000000-0000-4000-8000-000000000106',
     ARRAY[]::uuid[],
@@ -162,12 +212,13 @@ BEGIN
     RAISE EXCEPTION 'MULTI_SEGMENT_IDEMPOTENCY_DUPLICATED_SEGMENTS';
   END IF;
 
-  v_reschedule := public.wos_v1_reschedule_schedule_revision_v2(
+  v_reschedule := public.wos_v1_reschedule_schedule_revision_v3(
     v_order_id,
     v_order_version + 1,
     1,
     '67000000-0000-4000-8000-000000000002',
     '19000000-0000-4000-8000-000000000021',
+    v_config_revision,
     '2027-05-17 07:30:00+08'::timestamptz,
     '60000000-0000-4000-8000-000000000106',
     ARRAY[]::uuid[],
@@ -218,12 +269,13 @@ BEGIN
   END IF;
 
   BEGIN
-    PERFORM public.wos_v1_reschedule_schedule_revision_v2(
+    PERFORM public.wos_v1_reschedule_schedule_revision_v3(
       v_order_id,
       v_order_version + 2,
       2,
       '67000000-0000-4000-8000-000000000003',
       '19000000-0000-4000-8000-000000000021',
+      v_config_revision,
       '2020-01-01 07:30:00+08'::timestamptz,
       '60000000-0000-4000-8000-000000000106',
       ARRAY[]::uuid[],

@@ -88,6 +88,8 @@ psql_db "$DB" -q < "$ROOT/supabase/migrations/20261126090000_wos_v1_production_m
   printf "SET wos_v1.multi_window_crossday_authorized='YES';\n"
   cat "$ROOT/supabase/migrations/20261205140000_wos_v1_multi_window_crossday_scheduling.sql"
 } | psql_db "$DB" -q
+psql_db "$DB" -q \
+  < "$ROOT/supabase/migrations/20261205150000_wos_v1_schedule_preview_binding.sql"
 
 psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-formal-scheduling-pg17-assertions.sql"
 psql_db "$DB" -q < "$ROOT/tests/sql/wos-v1-formal-scheduling-concurrency-setup.sql"

@@ -121,6 +121,7 @@ The preview RPC is read-only. It returns:
 
 - plan summary;
 - all ordered segments;
+- the machine `configurationRevision` used to calculate the plan;
 - all machine/worker conflicts, including conflicting order and revision.
 
 Publication never trusts a client-provided end time or segment array. It:
@@ -132,6 +133,13 @@ Publication never trusts a client-provided end time or segment array. It:
    receipt;
 5. increments the order transaction version once;
 6. returns the immutable revision snapshot.
+
+The v3 publish/reschedule contracts require the preview's
+`configurationRevision`. Publication locks the machine row, rejects
+`WOS_V1_SCHEDULE_PREVIEW_STALE` if the live revision differs, and holds that
+row lock through planning and commit. A concurrent capacity/work-window save
+therefore either wins before publication and forces a fresh preview, or waits
+until the complete schedule transaction commits.
 
 Any conflict rejects the entire transaction.
 
@@ -160,9 +168,13 @@ single window per weekday. A machine containing multiple daily windows returns
 `WOS_V1_SCHEDULE_MACHINE_VERSIONED_RPC_REQUIRED` rather than silently deleting
 the additional windows.
 
-The v2 publish RPC is used by the new application. Legacy publish wrappers
-delegate to the same planner and ignore any obsolete client-provided end time,
-while preserving whole-order quantity and transaction safety.
+The v3 publish/reschedule RPCs are used by the new application. The unfixed v2
+publish signatures cannot carry the preview configuration revision and are no
+longer executable by application roles. Legacy start/end wrappers remain
+available only for one-window calendars and only when the complete
+server-recomputed plan fits inside the submitted interval; multi-window calls fail closed with
+`WOS_V1_SCHEDULE_MACHINE_VERSIONED_RPC_REQUIRED`, and mismatched intervals fail
+with `WOS_V1_SCHEDULE_PLAN_END_MISMATCH`.
 
 ## UI
 

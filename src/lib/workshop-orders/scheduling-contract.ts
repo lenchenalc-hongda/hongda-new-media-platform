@@ -67,12 +67,14 @@ const previewSchedule = z.object({
 
 const publishSchedule = previewSchedule.extend({
   operation: z.literal('PUBLISH_SCHEDULE'),
+  expectedConfigurationRevision: version,
 }).strict();
 
 const reschedule = previewSchedule.extend({
   operation: z.literal('RESCHEDULE_SCHEDULE'),
   requestId: uuid,
   expectedScheduleRevision: scheduleRevision,
+  expectedConfigurationRevision: version,
   note: note.min(5),
 }).strict();
 

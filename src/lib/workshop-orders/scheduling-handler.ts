@@ -274,11 +274,13 @@ async function invokeOperation(
   }
 
   if (operation.operation === 'PUBLISH_SCHEDULE') {
-    return client.rpc('wos_v1_publish_schedule_revision_v2', {
+    return client.rpc('wos_v1_publish_schedule_revision_v3', {
       p_order_id: operation.orderId,
       p_expected_version: operation.expectedVersion,
       p_request_id: operation.requestId,
       p_machine_id: operation.machineId,
+      p_expected_configuration_revision:
+        operation.expectedConfigurationRevision,
       p_requested_start: scheduledStart,
       p_primary_worker_id: operation.primaryWorkerId,
       p_assistant_worker_ids: operation.assistantWorkerIds,
@@ -287,12 +289,14 @@ async function invokeOperation(
     });
   }
 
-  return client.rpc('wos_v1_reschedule_schedule_revision_v2', {
+  return client.rpc('wos_v1_reschedule_schedule_revision_v3', {
     p_order_id: operation.orderId,
     p_expected_version: operation.expectedVersion,
     p_expected_schedule_revision: operation.expectedScheduleRevision,
     p_request_id: operation.requestId,
     p_machine_id: operation.machineId,
+    p_expected_configuration_revision:
+      operation.expectedConfigurationRevision,
     p_requested_start: scheduledStart,
     p_primary_worker_id: operation.primaryWorkerId,
     p_assistant_worker_ids: operation.assistantWorkerIds,

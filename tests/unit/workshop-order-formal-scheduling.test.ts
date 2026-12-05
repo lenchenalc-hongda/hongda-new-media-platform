@@ -73,6 +73,7 @@ const publishRequest: WosPublishScheduleOperation = {
   orderId: '20000000-0000-4000-8000-000000000001',
   expectedVersion: 16,
   machineId: '40000000-0000-4000-8000-000000000001',
+  expectedConfigurationRevision: 1,
   scheduleDate: '2026-12-08',
   startTime: '09:00',
   primaryWorkerId: '50000000-0000-4000-8000-000000000001',
@@ -82,8 +83,16 @@ const publishRequest: WosPublishScheduleOperation = {
 assert.deepEqual(parseWosSchedulingOperation(publishRequest), publishRequest);
 
 const previewRequest: WosPreviewScheduleOperation = {
-  ...publishRequest,
   operation: 'PREVIEW_SCHEDULE',
+  requestId: publishRequest.requestId,
+  orderId: publishRequest.orderId,
+  expectedVersion: publishRequest.expectedVersion,
+  machineId: publishRequest.machineId,
+  scheduleDate: publishRequest.scheduleDate,
+  startTime: publishRequest.startTime,
+  primaryWorkerId: publishRequest.primaryWorkerId,
+  assistantWorkerIds: publishRequest.assistantWorkerIds,
+  plannedQuantity: publishRequest.plannedQuantity,
 };
 assert.deepEqual(parseWosSchedulingOperation(previewRequest), previewRequest);
 assert.equal(parseWosSchedulingOperation({

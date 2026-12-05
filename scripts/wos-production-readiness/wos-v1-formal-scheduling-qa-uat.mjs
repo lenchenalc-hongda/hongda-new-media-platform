@@ -466,9 +466,6 @@ try {
   const startA = MULTI_WINDOW_MODE
     ? futureShanghaiAt(SCHEDULE_DAY_OFFSET, 7, 30)
     : futureShanghaiAt(SCHEDULE_DAY_OFFSET, 9);
-  const endA = MULTI_WINDOW_MODE
-    ? null
-    : futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10);
   let previewA = null;
   if (MULTI_WINDOW_MODE) {
     previewA = await rpc(
@@ -492,11 +489,13 @@ try {
     evidence.checks.multiWindowPreview = 'PASS';
   }
   const publishA = MULTI_WINDOW_MODE
-    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v2', {
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
         p_order_id: ORDER_A_ID,
         p_expected_version: acceptA.version,
         p_request_id: requestId('publish-a-multi'),
         p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          previewA.machine.configurationRevision,
         p_requested_start: startA,
         p_primary_worker_id: workerA,
         p_assistant_worker_ids: [],
@@ -505,14 +504,15 @@ try {
       })
     : await rpc(
         operator.client,
-        'wos_v1_publish_schedule_revision',
+        'wos_v1_publish_schedule_revision_v3',
         {
           p_order_id: ORDER_A_ID,
           p_expected_version: acceptA.version,
           p_request_id: requestId('publish-a'),
           p_machine_id: machine.machine.id,
-          p_scheduled_start: startA,
-          p_scheduled_end: endA,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: startA,
           p_primary_worker_id: workerA,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,
@@ -532,24 +532,27 @@ try {
 
   await assert.rejects(
     MULTI_WINDOW_MODE
-      ? rpc(operator.client, 'wos_v1_publish_schedule_revision_v2', {
+      ? rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
           p_order_id: ORDER_B_ID,
           p_expected_version: acceptB.version,
           p_request_id: requestId('machine-conflict-multi'),
           p_machine_id: machine.machine.id,
+          p_expected_configuration_revision:
+            previewA.machine.configurationRevision,
           p_requested_start: startA,
           p_primary_worker_id: workerB,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,
           p_note: null,
         })
-      : rpc(operator.client, 'wos_v1_publish_schedule_revision', {
+      : rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
           p_order_id: ORDER_B_ID,
           p_expected_version: acceptB.version,
           p_request_id: requestId('machine-conflict'),
           p_machine_id: machine.machine.id,
-          p_scheduled_start: startA,
-          p_scheduled_end: endA,
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: startA,
           p_primary_worker_id: workerB,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,
@@ -577,12 +580,14 @@ try {
   }
 
   const reschedule = MULTI_WINDOW_MODE
-    ? await rpc(operator.client, 'wos_v1_reschedule_schedule_revision_v2', {
+    ? await rpc(operator.client, 'wos_v1_reschedule_schedule_revision_v3', {
         p_order_id: ORDER_A_ID,
         p_expected_version: publishA.version,
         p_expected_schedule_revision: 1,
         p_request_id: requestId('reschedule-a-multi'),
         p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          previewA.machine.configurationRevision,
         p_requested_start: futureShanghaiAt(
           SCHEDULE_DAY_OFFSET + 1,
           7,
@@ -595,15 +600,16 @@ try {
       })
     : await rpc(
         operator.client,
-        'wos_v1_reschedule_schedule_revision',
+        'wos_v1_reschedule_schedule_revision_v3',
         {
           p_order_id: ORDER_A_ID,
           p_expected_version: publishA.version,
           p_expected_schedule_revision: 1,
           p_request_id: requestId('reschedule-a'),
           p_machine_id: machine.machine.id,
-          p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10),
-          p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 10),
           p_primary_worker_id: workerA,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,
@@ -618,11 +624,13 @@ try {
   }
 
   const adjacent = MULTI_WINDOW_MODE
-    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v2', {
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
         p_order_id: ORDER_B_ID,
         p_expected_version: acceptB.version,
         p_request_id: requestId('adjacent-b-multi'),
         p_machine_id: adjacentMachine.machine.id,
+        p_expected_configuration_revision:
+          adjacentMachine.machine.configurationRevision,
         p_requested_start: futureShanghaiAt(
           SCHEDULE_DAY_OFFSET + 2,
           7,
@@ -635,14 +643,15 @@ try {
       })
     : await rpc(
         operator.client,
-        'wos_v1_publish_schedule_revision',
+        'wos_v1_publish_schedule_revision_v3',
         {
           p_order_id: ORDER_B_ID,
           p_expected_version: acceptB.version,
           p_request_id: requestId('adjacent-b'),
           p_machine_id: machine.machine.id,
-          p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
-          p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 12),
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET, 11),
           p_primary_worker_id: workerB,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,
@@ -772,11 +781,13 @@ try {
     p_note: null,
   });
   const republish = MULTI_WINDOW_MODE
-    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v2', {
+    ? await rpc(operator.client, 'wos_v1_publish_schedule_revision_v3', {
         p_order_id: ORDER_A_ID,
         p_expected_version: reaccept.version,
         p_request_id: requestId('republish-a-multi'),
         p_machine_id: machine.machine.id,
+        p_expected_configuration_revision:
+          machine.machine.configurationRevision,
         p_requested_start: futureShanghaiAt(
           SCHEDULE_DAY_OFFSET + 3,
           7,
@@ -789,14 +800,15 @@ try {
       })
     : await rpc(
         operator.client,
-        'wos_v1_publish_schedule_revision',
+        'wos_v1_publish_schedule_revision_v3',
         {
           p_order_id: ORDER_A_ID,
           p_expected_version: reaccept.version,
           p_request_id: requestId('republish-a'),
           p_machine_id: machine.machine.id,
-          p_scheduled_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 9),
-          p_scheduled_end: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 10),
+          p_expected_configuration_revision:
+            machine.machine.configurationRevision,
+          p_requested_start: futureShanghaiAt(SCHEDULE_DAY_OFFSET + 1, 9),
           p_primary_worker_id: workerA,
           p_assistant_worker_ids: [],
           p_planned_quantity: QA_QUANTITY,

@@ -25,6 +25,7 @@ import {
   isWosSchedulePreviewResult,
   isWosScheduleWorkerListResult,
   isWosSchedulingMutationResult,
+  shanghaiLocalToIso,
   type WosPreviewScheduleOperation,
   type WosPublishScheduleOperation,
   type WosRescheduleOperation,
@@ -639,7 +640,15 @@ export default function ProductionSchedulingWorkspace({
       || !preview.schedulable) return;
     if (preview.orderId !== orderDetail.order.id
       || preview.expectedVersion !== orderDetail.order.version
-      || preview.machine.id !== scheduleForm.machineId) {
+      || preview.machine.id !== scheduleForm.machineId
+      || preview.primaryWorkerId !== scheduleForm.primaryWorkerId
+      || preview.plannedQuantity !== orderDetail.order.requestedQuantity
+      || preview.plan.requestedStart !== shanghaiLocalToIso(
+        scheduleForm.scheduleDate,
+        scheduleForm.startTime,
+      )
+      || JSON.stringify([...preview.assistantWorkerIds].sort())
+        !== JSON.stringify([...scheduleForm.assistantWorkerIds].sort())) {
       setMessage('预览已过期，请重新生成完整排程预览。');
       setPreview(null);
       return;
@@ -658,6 +667,8 @@ export default function ProductionSchedulingWorkspace({
       orderId: orderDetail.order.id,
       expectedVersion: orderDetail.order.version,
       machineId: scheduleForm.machineId,
+      expectedConfigurationRevision:
+        preview.machine.configurationRevision,
       scheduleDate: scheduleForm.scheduleDate,
       startTime: scheduleForm.startTime,
       primaryWorkerId: scheduleForm.primaryWorkerId,
@@ -1191,10 +1202,13 @@ export default function ProductionSchedulingWorkspace({
                       机台
                       <select
                         value={scheduleForm.machineId}
-                        onChange={event => setScheduleForm(current => ({
-                          ...current,
-                          machineId: event.target.value,
-                        }))}
+                        onChange={event => {
+                          setPreview(null);
+                          setScheduleForm(current => ({
+                            ...current,
+                            machineId: event.target.value,
+                          }));
+                        }}
                         disabled={busy}
                         className="mt-1 min-h-10 w-full rounded-md border border-slate-300 px-2 text-sm"
                       >
@@ -1211,10 +1225,13 @@ export default function ProductionSchedulingWorkspace({
                       <input
                         type="date"
                         value={scheduleForm.scheduleDate}
-                        onChange={event => setScheduleForm(current => ({
-                          ...current,
-                          scheduleDate: event.target.value,
-                        }))}
+                        onChange={event => {
+                          setPreview(null);
+                          setScheduleForm(current => ({
+                            ...current,
+                            scheduleDate: event.target.value,
+                          }));
+                        }}
                         disabled={busy}
                         className="mt-1 min-h-10 w-full rounded-md border border-slate-300 px-2 text-sm"
                       />
@@ -1224,10 +1241,13 @@ export default function ProductionSchedulingWorkspace({
                       <input
                         type="time"
                         value={scheduleForm.startTime}
-                        onChange={event => setScheduleForm(current => ({
-                          ...current,
-                          startTime: event.target.value,
-                        }))}
+                        onChange={event => {
+                          setPreview(null);
+                          setScheduleForm(current => ({
+                            ...current,
+                            startTime: event.target.value,
+                          }));
+                        }}
                         disabled={busy}
                         className="mt-1 min-h-10 w-full rounded-md border border-slate-300 px-2 text-sm"
                       />
@@ -1236,12 +1256,15 @@ export default function ProductionSchedulingWorkspace({
                       主生产人
                       <select
                         value={scheduleForm.primaryWorkerId}
-                        onChange={event => setScheduleForm(current => ({
-                          ...current,
-                          primaryWorkerId: event.target.value,
-                          assistantWorkerIds: current.assistantWorkerIds
-                            .filter(id => id !== event.target.value),
-                        }))}
+                        onChange={event => {
+                          setPreview(null);
+                          setScheduleForm(current => ({
+                            ...current,
+                            primaryWorkerId: event.target.value,
+                            assistantWorkerIds: current.assistantWorkerIds
+                              .filter(id => id !== event.target.value),
+                          }));
+                        }}
                         disabled={busy}
                         className="mt-1 min-h-10 w-full rounded-md border border-slate-300 px-2 text-sm"
                       >
