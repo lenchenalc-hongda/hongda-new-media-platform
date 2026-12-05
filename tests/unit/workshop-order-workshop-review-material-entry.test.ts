@@ -122,6 +122,10 @@ const operatorActions = readFileSync(
   'src/components/workshop-orders/ProductionOperatorActions.tsx',
   'utf8',
 );
+const schedulingPanel = readFileSync(
+  'src/components/workshop-orders/ProductionSchedulingPanel.tsx',
+  'utf8',
+);
 
 assert(inbox.includes('<ProductionOperatorActions'));
 assert(operatorActions.includes('getWosProductionInboxActions'));
@@ -132,7 +136,9 @@ assert(operatorActions.includes('onRefreshRequired'));
 assert(inbox.includes("m2 && ['WAITING_MATERIAL', 'READINESS_CHECK'].includes("));
 assert(m2.includes("order.workflow_status === 'WAITING_MATERIAL'"));
 assert(m2.includes("'FINAL_READINESS_CONFIRM'"));
-assert(m2.includes("'START_RELEASE'"));
+assert(!m2.includes("'START_RELEASE'"));
+assert(schedulingPanel.includes("'ACCEPT_FOR_SCHEDULING'"));
+assert(schedulingPanel.includes('受理排产'));
 
 console.log('workshop-order-workshop-review-material-entry.test.ts: PASS');
 console.log('WOS_WORKSHOP_REVIEW_DOCUMENTS_ENTRY=PASS');

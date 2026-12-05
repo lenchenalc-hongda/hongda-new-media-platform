@@ -197,7 +197,7 @@ export const PORTAL_GROUPS: PortalGroup[] = [
       { label: '车间收件箱', path: '/workshop-orders/inbox', icon: '📥' },
       { label: '开工前检查', path: '/workshop-orders/readiness', icon: '✅' },
       { label: '打样申请', path: '/workshop-orders/sampling/new', icon: '🧪' },
-      { label: '排期预览', path: '/workshop-orders/schedule', icon: '📅' },
+      { label: '正式排产', path: '/workshop-orders/schedule', icon: '📅' },
       { label: '车间人员管理', path: '/workshop-orders/workers', icon: '👥' },
     ],
   },

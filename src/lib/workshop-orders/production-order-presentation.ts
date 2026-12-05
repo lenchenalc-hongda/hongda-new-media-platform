@@ -164,9 +164,9 @@ export function workflowStatusLabel(status: string): string {
   if (status === 'NEEDS_INFORMATION') return '待办公室补资料';
   if (status === 'WAITING_MATERIAL') return '待物料齐套';
   if (status === 'READINESS_CHECK') return '物料齐套检查';
-  if (status === 'READY_TO_SCHEDULE') return '待排期';
-  if (status === 'SCHEDULED') return '已排期';
-  if (status === 'READY_TO_START') return '已放行未开工';
+  if (status === 'READY_TO_SCHEDULE') return '待排产';
+  if (status === 'SCHEDULED') return '已排产，等待开工放行';
+  if (status === 'READY_TO_START') return '历史已放行未关联排程';
   if (status === 'IN_PRODUCTION') return '生产中';
   if (status === 'PAUSED') return '生产中暂停';
   if (status === 'BLOCKED') return '已阻断';

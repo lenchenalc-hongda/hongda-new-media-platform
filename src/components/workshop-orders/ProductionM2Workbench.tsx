@@ -13,9 +13,7 @@ import {
 } from '@/lib/workshop-orders/production-app-client';
 import {
   isWosP2M2Result,
-  isWosV1StartReleaseResult,
   type WosP2M2Action,
-  type WosV1StartRelease,
 } from '@/lib/workshop-orders/p2-m2-contract';
 
 export interface ProductionM2Order {
@@ -212,11 +210,6 @@ export default function ProductionM2Workbench({
     currentBaseline?.confirmed_by_workshop_profile_id
     && currentBaseline.workshop_confirmed_at,
   );
-  const independentReleaseActor = Boolean(
-    profileId
-    && profileId !== currentBaseline?.confirmed_by_office_profile_id
-    && profileId !== currentBaseline?.confirmed_by_workshop_profile_id,
-  );
   const finalReadinessActor = Boolean(
     profileId
     && profileId !== currentBaseline?.confirmed_by_office_profile_id,
@@ -283,47 +276,6 @@ export default function ProductionM2Workbench({
       setMessage(action.action === 'FINAL_READINESS_CONFIRM'
         ? '四类物料已完成同一事务确认，订单进入 READINESS_CHECK。'
         : '当前版本事务已确认。');
-      onSuccess();
-    } catch {
-      setMessage('网络结果未知。相同内容重试会复用请求 ID。');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitStartRelease(): Promise<void> {
-    if (busy || !writeEnabled || note.trim().length < 10
-      || !currentBaseline) return;
-    const payload = {
-      baselineId: currentBaseline.id,
-      note: note.trim(),
-    };
-    const fingerprint = JSON.stringify({
-      action: 'START_RELEASE',
-      orderId: order.id,
-      version: order.version,
-      payload,
-    });
-    const action: WosV1StartRelease = {
-      action: 'START_RELEASE',
-      orderId: order.id,
-      expectedVersion: order.version,
-      requestId: requestIdFor(fingerprint),
-      payload,
-    };
-    setBusy(true);
-    setMessage('等待独立人工放行事务核验。');
-    try {
-      const result = await fetchWosV1M2(action, adapter);
-      if (!result.ok
-        || !isWosV1StartReleaseResult(result.data, action)
-        || !['WOS_V1_START_RELEASE_AUTHORIZED',
-          'WOS_V1_START_RELEASE_REPLAY_VERIFIED'].includes(result.code)) {
-        setMessage('人工放行未确认：' + result.code);
-        return;
-      }
-      setNote('');
-      setMessage('已完成人工生产放行；系统未自动开工，仍保持 productionStarted=false。');
       onSuccess();
     } catch {
       setMessage('网络结果未知。相同内容重试会复用请求 ID。');
@@ -660,26 +612,6 @@ export default function ProductionM2Workbench({
             </button>
           </section>
         </div>
-      )}
-
-      {(role === 'admin' || role === 'manager')
-        && order.workflow_status === 'READINESS_CHECK'
-        && currentBaseline && (
-        <section className="space-y-2 border-t border-slate-200 pt-3">
-          <p className="text-xs font-semibold text-slate-900">独立人工生产放行</p>
-          <button
-            type="button"
-            disabled={busy || !writeEnabled || !independentReleaseActor
-              || note.trim().length < 10}
-            onClick={() => { void submitStartRelease(); }}
-            className="min-h-11 rounded-md border border-emerald-800 bg-white px-3 py-2 text-xs font-semibold text-emerald-950 disabled:opacity-40"
-          >
-            人工放行至 READY_TO_START
-          </button>
-          <p className="text-xs text-slate-700">
-            放行要求 Office、Workshop 和放行人是三个不同 Profile，且当前 Proof、物料与 Baseline 全部有效；系统不会自动开工。
-          </p>
-        </section>
       )}
 
       <label className="block text-xs font-medium text-slate-800">

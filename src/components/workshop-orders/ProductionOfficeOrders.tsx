@@ -36,6 +36,7 @@ import ProductionDeliveryPlanEditor from './ProductionDeliveryPlanEditor';
 import ProductionMaterialRequirements from './ProductionMaterialRequirements';
 import ProductionStageProgress from './ProductionStageProgress';
 import {
+  formatDateTime,
   workflowStatusLabel,
   workflowStatusTone,
 } from '@/lib/workshop-orders/production-order-presentation';
@@ -83,6 +84,19 @@ interface OfficeOrder {
   readonly status_origin?: string | null;
   readonly primary_worker_name?: string | null;
   readonly primary_worker_role?: string | null;
+  readonly schedule_summary?: {
+    readonly scheduleId: string;
+    readonly revision: number;
+    readonly machineName: string;
+    readonly scheduledStart: string;
+    readonly scheduledEnd: string;
+    readonly shiftCode: string;
+    readonly primaryWorkerId: string;
+    readonly primaryWorkerName: string;
+    readonly primaryWorkerRole: string;
+    readonly plannedQuantity: number;
+    readonly current: boolean;
+  } | null;
   readonly updated_at: string;
 }
 
@@ -1134,6 +1148,15 @@ export default function ProductionOfficeOrders() {
                         : '未记录'} ·
                     {' '}胶轮 {order.roller_required ? '需要' : '不需要'}
                   </p>
+                  {order.schedule_summary && (
+                    <p className="mt-1 font-medium text-emerald-800">
+                      已排产 V{order.schedule_summary.revision} ·
+                      {' '}{order.schedule_summary.machineName} ·
+                      {' '}{formatDateTime(order.schedule_summary.scheduledStart)}
+                      {' '}至 {formatDateTime(order.schedule_summary.scheduledEnd)}
+                      {' '}· 主生产人 {order.schedule_summary.primaryWorkerName}
+                    </p>
+                  )}
                 </div>
                 <span className={`rounded-full border px-2 py-1 font-medium ${workflowStatusTone(order.workflow_status)}`}>
                   {workflowStatusLabel(order.workflow_status)}

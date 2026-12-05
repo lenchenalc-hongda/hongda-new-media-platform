@@ -41,8 +41,8 @@ const entries = [
   },
   {
     href: '/workshop-orders/schedule',
-    title: '排期预览',
-    description: '查看非生产排期模型和齐套阻断，不执行正式排产。',
+    title: '正式排产',
+    description: '安排整单机台、生产人员和中国时间加工时段。',
     label: '车间',
   },
 ] as const;

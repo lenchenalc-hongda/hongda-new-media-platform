@@ -185,8 +185,8 @@ export function deriveWosProductionStage(input: {
         workflowStatus: status,
         originStatus,
         stageKey: normalStage,
-        subStatusLabel: '齐套检查中',
-        nextActionLabel: '完成材料齐套检查与 M2 验收',
+        subStatusLabel: '齐套已完成，等待受理排产',
+        nextActionLabel: '经理或管理员受理排产',
         activeOrderList: true,
       });
     }
@@ -195,8 +195,8 @@ export function deriveWosProductionStage(input: {
         workflowStatus: status,
         originStatus,
         stageKey: normalStage,
-        subStatusLabel: '已排产',
-        nextActionLabel: '等待 Manager 放行',
+        subStatusLabel: '已排产，等待开工放行',
+        nextActionLabel: '等待经理或管理员开工放行',
         activeOrderList: true,
       });
     }
@@ -205,8 +205,8 @@ export function deriveWosProductionStage(input: {
         workflowStatus: status,
         originStatus,
         stageKey: normalStage,
-        subStatusLabel: '已放行未开工',
-        nextActionLabel: '等待正式开工功能接入',
+        subStatusLabel: '历史已放行，未关联正式排程',
+        nextActionLabel: '保留历史回执；等待受控开工功能接入',
         activeOrderList: true,
       });
     }
@@ -249,7 +249,7 @@ export function deriveWosProductionStage(input: {
         status,
         normalStage,
         '待排产',
-        '正式排产功能待接入',
+        '安排整单机台、生产人员和时间',
       );
     }
     if (status === 'WORKSHOP_REVIEW') {

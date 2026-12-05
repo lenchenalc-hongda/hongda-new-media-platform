@@ -84,7 +84,10 @@ assert.equal(
 assert.equal(workflowStatusLabel('SUBMITTED'), '待车间接单');
 assert.equal(workflowStatusLabel('NEEDS_INFORMATION'), '待办公室补资料');
 assert.equal(workflowStatusLabel('WAITING_MATERIAL'), '待物料齐套');
-assert.equal(workflowStatusLabel('READY_TO_START'), '已放行未开工');
+assert.equal(
+  workflowStatusLabel('READY_TO_START'),
+  '历史已放行未关联排程',
+);
 assert.equal(workflowStatusLabel('PRODUCTION_COMPLETED'), '生产已完成');
 assert.equal(workflowStatusLabel('READY_FOR_SHIPMENT'), '待出货');
 assert.equal(workflowStatusLabel('CLOSED'), '已关闭');

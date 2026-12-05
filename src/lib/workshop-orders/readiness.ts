@@ -138,16 +138,16 @@ const PRODUCTION_WORKFLOW_PRESENTATION: Readonly<
     nextActionLabel: '跟进物料到货并核对实收数量',
   },
   READINESS_CHECK: {
-    statusLabel: '齐套检查中',
-    nextActionLabel: '逐项核对资源、版本与视觉基准',
+    statusLabel: '齐套已完成，等待受理排产',
+    nextActionLabel: '由经理或管理员受理排产',
   },
   READY_TO_SCHEDULE: {
-    statusLabel: '可安排排期',
-    nextActionLabel: '进入排期安排并保留齐套证据',
+    statusLabel: '待排产',
+    nextActionLabel: '安排整单机台、生产人员和时间',
   },
   SCHEDULED: {
-    statusLabel: '已排期',
-    nextActionLabel: '跟进排期与开工前齐套复核',
+    statusLabel: '已排产，等待开工放行',
+    nextActionLabel: '等待受控开工放行',
   },
   READY_TO_START: {
     statusLabel: '开工前齐套已通过',
