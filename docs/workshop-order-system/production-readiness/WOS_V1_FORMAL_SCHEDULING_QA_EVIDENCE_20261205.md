@@ -2,6 +2,14 @@
 
 Date: 2026-12-05
 
+Final source HEAD:
+
+`3ea202eb1fe4d585a7aa54a89c0fefe6873be826`
+
+CI run:
+
+`47477773970 / SUCCESS`
+
 ## Scope
 
 Implemented and verified:
