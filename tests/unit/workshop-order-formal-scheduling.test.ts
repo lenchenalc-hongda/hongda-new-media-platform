@@ -9,6 +9,7 @@ import {
   isWosSchedulingMutationResult,
   parseWosSchedulingOperation,
   parseWosSchedulingReadQuery,
+  sameWosInstant,
   shanghaiLocalToIso,
   wosSchedulingOperationRoleAllowed,
   type WosAcceptForSchedulingOperation,
@@ -105,6 +106,10 @@ assert.equal(parseWosSchedulingOperation({
 }), null);
 assert.equal(shanghaiLocalToIso('2026-12-08', '09:00'), '2026-12-08T01:00:00.000Z');
 assert.equal(shanghaiLocalToIso('2026-02-29', '09:00'), null);
+assert.equal(
+  sameWosInstant('2027-02-28T23:30:00+00:00', '2027-02-28T23:30:00.000Z'),
+  true,
+);
 
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'manager'), true);
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'operator'), false);

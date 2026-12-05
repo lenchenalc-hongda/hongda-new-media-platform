@@ -350,3 +350,12 @@ export function shanghaiLocalToIso(date: string, time: string): string | null {
     ? value.toISOString()
     : null;
 }
+
+export function sameWosInstant(left: unknown, right: unknown): boolean {
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  const leftMs = Date.parse(left);
+  const rightMs = Date.parse(right);
+  return Number.isFinite(leftMs)
+    && Number.isFinite(rightMs)
+    && leftMs === rightMs;
+}

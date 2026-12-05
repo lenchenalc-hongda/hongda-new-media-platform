@@ -25,6 +25,7 @@ import {
   isWosSchedulePreviewResult,
   isWosScheduleWorkerListResult,
   isWosSchedulingMutationResult,
+  sameWosInstant,
   shanghaiLocalToIso,
   type WosPreviewScheduleOperation,
   type WosPublishScheduleOperation,
@@ -643,9 +644,12 @@ export default function ProductionSchedulingWorkspace({
       || preview.machine.id !== scheduleForm.machineId
       || preview.primaryWorkerId !== scheduleForm.primaryWorkerId
       || preview.plannedQuantity !== orderDetail.order.requestedQuantity
-      || preview.plan.requestedStart !== shanghaiLocalToIso(
-        scheduleForm.scheduleDate,
-        scheduleForm.startTime,
+      || !sameWosInstant(
+        preview.plan.requestedStart,
+        shanghaiLocalToIso(
+          scheduleForm.scheduleDate,
+          scheduleForm.startTime,
+        ),
       )
       || JSON.stringify([...preview.assistantWorkerIds].sort())
         !== JSON.stringify([...scheduleForm.assistantWorkerIds].sort())) {
