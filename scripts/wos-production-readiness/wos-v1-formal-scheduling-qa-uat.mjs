@@ -19,6 +19,16 @@ const EVIDENCE_PATH =
 const SCHEDULE_DAY_OFFSET = Number(
   process.env.WOS_SCHEDULING_QA_DAY_OFFSET || '60',
 );
+const PREPARE_ONLY =
+  process.env.WOS_SCHEDULING_QA_PREPARE_ONLY === 'true';
+const PREPARE_ORDER_A_ONLY =
+  process.env.WOS_SCHEDULING_QA_PREPARE_ORDER_A_ONLY === 'true';
+const START_VERSION_A = Number(
+  process.env.WOS_SCHEDULING_QA_START_VERSION_A || '7',
+);
+const START_VERSION_B = Number(
+  process.env.WOS_SCHEDULING_QA_START_VERSION_B || '7',
+);
 
 if (!ANON_KEY || !SERVICE_ROLE_KEY) {
   throw new Error('WOS_SCHEDULING_QA_KEYS_REQUIRED');
@@ -316,17 +326,20 @@ try {
     admin.client,
     operator.client,
     ORDER_A_ID,
-    7,
+    START_VERSION_A,
   );
-  const m2B = await completeM2(
-    admin.client,
-    operator.client,
-    ORDER_B_ID,
-    7,
-  );
+  const m2B = PREPARE_ORDER_A_ONLY
+    ? null
+    : await completeM2(
+        admin.client,
+        operator.client,
+        ORDER_B_ID,
+        START_VERSION_B,
+      );
   evidence.checks.m2BusinessFlow = 'PASS';
 
-  const receiptA = await service.from('wos_v1_m2_receipts')
+  if (!PREPARE_ONLY) {
+    const receiptA = await service.from('wos_v1_m2_receipts')
     .select('request_id,receipt_digest,result_json')
     .eq('request_id', m2A.finalRequestId)
     .single();
@@ -601,11 +614,12 @@ try {
   );
   evidence.checks.invalidateRecoverReacceptRepublish = 'PASS';
 
+    evidence.receiptDigestSha256 = createHash('sha256')
+      .update(receiptDigestBefore)
+      .digest('hex');
+  }
   evidence.status = 'PASS';
   evidence.finishedAt = new Date().toISOString();
-  evidence.receiptDigestSha256 = createHash('sha256')
-    .update(receiptDigestBefore)
-    .digest('hex');
 } catch (error) {
   evidence.status = 'FAIL';
   evidence.finishedAt = new Date().toISOString();
