@@ -14,10 +14,9 @@ Verified read-only on 2026-12-05:
 | Item | Value |
 | --- | --- |
 | Master | `a14fa26c92a298772bb6c0fa7f75aad615557dad` |
-| Production deployment | `dpl_HTxH3yVFPfXuFu6B9HubZnKaUCji` / `READY` |
+| Production deployment | `READY` |
 | Production domain | `https://www.hongdaprinting.tech` |
 | Health Build SHA | `a14fa26c92a298772bb6c0fa7f75aad615557dad` |
-| Production database | `amqpvxrurenevniilhtl` |
 | Active Admin / Manager / Operator / Sales | `1 / 0 / 1 / 9` |
 | Active workshop roster | 8 |
 
@@ -29,19 +28,14 @@ than an automatic role upgrade.
 
 | Item | Value |
 | --- | --- |
-| Order | `WOS-20261129-5D4ADC73FBDF` |
-| Order ID | `12417c57-6b32-4f66-b5f9-6beb30366b8c` |
-| Customer | 厦门灵溪山茗韵茶叶有限公司 |
-| Project / product | AG铁片 / 股份款 |
+| Order reference | Private real-order record |
 | Workflow | `WAITING_MATERIAL` / V4 |
-| Quantity | 3500 pieces |
-| Planned ship date | 2026-12-06 |
 | Split delivery | false; zero structured delivery batch rows |
-| Task | `T1 / DRAFT / 3500` |
+| Task | `T1 / DRAFT` |
 | Material ready | false |
 | Task runs / releases / schedules | `0 / 0 / 0` |
 | Image metadata | four `READY` records |
-| Verified proof records | four, but all expired on 2026-11-29 |
+| Verified proof records | four, but all expired |
 | Baseline / M2 receipts | `0 / 0` |
 
 The four required material rows are `INCOMING_MATERIAL`, `FILM`, `FIXTURE`,
@@ -54,9 +48,9 @@ current physical acceptance.
 The authenticated Production Admin session was checked without submitting any
 business action:
 
-- `/workshop-orders/inbox` returned the real order in the `待物料` stage and
+- `/workshop-orders/inbox` returned the designated real order in the `待物料` stage and
   displayed `下一步：完成 M2 物料验收`.
-- The real order detail displayed V1/v4, 3500 pieces, all four image categories,
+- The real order detail displayed the current version, all four image categories,
   seven current material gaps, Manager release `未记录`, no current Baseline,
   and `canStart=false`.
 - The current image Proof was displayed as `UNVERIFIED`; page text explicitly
@@ -72,8 +66,8 @@ business action:
 ### Office / Sales
 
 1. Open `/workshop-orders/production/projects`.
-2. Locate and open the existing AG铁片 project and the real order.
-3. Confirm customer, product, 3500 quantity, 2026-12-06 delivery requirement,
+2. Locate and open the existing project and the designated real order.
+3. Confirm customer, product, current quantity and delivery requirement,
    material specification, packaging, and the four current image references.
 4. Correct the existing order if business facts changed. Do not create a
    duplicate customer order.
@@ -84,7 +78,7 @@ business action:
 ### Workshop / Operator
 
 1. Open `/workshop-orders/inbox`.
-2. Locate `WOS-20261129-5D4ADC73FBDF` and confirm the displayed V4 details.
+2. Locate the designated real order and confirm the displayed current-version details.
 3. Use the M2 material workbench to record actual received quantities and
    physical checks for `INCOMING_MATERIAL`, `FILM`, `FIXTURE`, and
    `SIGNED_SAMPLE`.
@@ -101,8 +95,10 @@ business action:
 2. Complete final readiness and Manager release only when the real four
    material checks and current visual baseline are present.
 3. Open `/workshop-orders/schedule` and confirm machine, workers, and the China
-   time window. Machine 19 is active at 50 pieces/hour with the existing six
-   workday two-window configuration.
+   time window. A read-only Production check found machine 19 active at 50
+   pieces/hour with its current six-day two-window calendar. This is observed
+   configuration, not an approved delivery plan or proof that the customer date
+   is feasible; Manager must validate the real schedule before release.
 4. Keep `productionStarted=false` and `canStart=false` until the operator
    performs an eligible physical start.
 5. Use `/workshop-orders/execution` for controlled task execution, reporting,
@@ -162,7 +158,7 @@ The real order is not ready for production start. The current business blockers
 are:
 
 - no material arrival records for any of the four required material types;
-- four image Proof records expired on 2026-11-29;
+- four image Proof records expired;
 - no current visual Baseline;
 - no M2 receipt;
 - no formal schedule or release;

@@ -65,6 +65,7 @@ import './workshop-order-formal-scheduling.test';
 import './workshop-order-formal-scheduling-http.test';
 import './workshop-order-multi-window-crossday.test';
 import './wos-v1-batch-delivery-production.test';
+import './wos-first-run-safety-contract.test';
 import './wos-formal-scheduling-corrective.test';
 import './commercial-delivery-note-v1.test';
 
