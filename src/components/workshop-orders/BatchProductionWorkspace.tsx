@@ -944,6 +944,15 @@ export default function BatchProductionWorkspace({
     const status = result.data && typeof result.data === 'object'
       ? String((result.data as Record<string, unknown>).status ?? 'OK')
       : 'OK';
+    if (operation.operation === 'PREPARE_INSERTION'
+      && result.data
+      && typeof result.data === 'object') {
+      const preparedInsertionId = (result.data as Record<string, unknown>)
+        .insertionId;
+      if (typeof preparedInsertionId === 'string') {
+        setInsertionId(preparedInsertionId);
+      }
+    }
     setMessage(`${operation.operation} · ${status}`);
     await refreshAll();
     setBusy(false);
@@ -1223,7 +1232,7 @@ export default function BatchProductionWorkspace({
                   </button>
                   <input
                     className="min-h-9 min-w-0 flex-1 border border-slate-300 px-2 text-xs"
-                    placeholder="已有插单关系 ID（可选）"
+                    placeholder="插单关系 ID（准备后自动填充）"
                     value={insertionId}
                     onChange={event => setInsertionId(event.target.value)}
                   />

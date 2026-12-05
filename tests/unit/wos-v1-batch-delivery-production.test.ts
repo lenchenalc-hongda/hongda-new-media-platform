@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
   handleWosBatchProductionRequest,
   type WosBatchProductionDataClient,
@@ -190,4 +191,17 @@ const blocked = await handleWosBatchProductionRequest(
 );
 assert.equal(blocked.status, 403);
 
+const workspaceSource = await readFile(
+  new URL(
+    '../../src/components/workshop-orders/BatchProductionWorkspace.tsx',
+    import.meta.url,
+  ),
+  'utf8',
+);
+assert.match(
+  workspaceSource,
+  /operation\.operation === 'PREPARE_INSERTION'[\s\S]*setInsertionId\(preparedInsertionId\)/,
+);
+
 console.log('WOS_V1_BATCH_DELIVERY_PRODUCTION_CONTRACT=PASS');
+console.log('WOS_V1_BATCH_DELIVERY_INSERTION_ID_AUTOFILL=PASS');
