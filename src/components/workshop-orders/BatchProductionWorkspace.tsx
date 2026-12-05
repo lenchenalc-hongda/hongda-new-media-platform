@@ -270,7 +270,7 @@ function TaskCard({
                 </span>
               </p>
             ))}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label>
                 物料类型
                 <select
@@ -294,7 +294,7 @@ function TaskCard({
                 />
               </label>
             </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <input
                 type="number"
                 min="0.001"
@@ -323,7 +323,7 @@ function TaskCard({
                 登记到料
               </button>
             </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto]">
               <select
                 value={arrivalId}
                 onChange={event => setArrivalId(event.target.value)}
@@ -405,7 +405,7 @@ function TaskCard({
             ) : null}
             {canEditTaskSchedule(task) ? (
               <>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label>
                     机台
                     <select
@@ -476,7 +476,7 @@ function TaskCard({
                       ))}
                   </div>
                 </fieldset>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
                     disabled={busy || !task.materialReady}
@@ -561,7 +561,7 @@ function TaskCard({
                 机台{task.openRun.machineHeld ? '保机中' : '已释放'}
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {task.canStart && task.activeRelease ? (
                 <button
                   type="button"
@@ -620,7 +620,7 @@ function TaskCard({
             </div>
             {detail.capabilities.canExecute && task.openRun && (
               <>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <input
                     type="number"
                     placeholder="良品增量"
@@ -676,7 +676,7 @@ function TaskCard({
                   value={reason}
                   onChange={event => setReason(event.target.value)}
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
                     type="button"
                     disabled={busy || task.goodQuantity < task.targetQuantity}
@@ -729,7 +729,7 @@ function TaskCard({
           <div className="space-y-2 p-3 text-xs">
             {detail.capabilities.canShip ? (
               <>
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto]">
                   <select
                     className="min-h-9 border border-slate-300 bg-white px-2"
                     value={batchId}
@@ -766,7 +766,7 @@ function TaskCard({
                     分配良品
                   </button>
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto]">
                   <select
                     className="min-h-9 border border-slate-300 bg-white px-2"
                     value={allocationId}
@@ -811,7 +811,7 @@ function TaskCard({
               </>
             ) : null}
             {task.shipmentItems.length > 0 && detail.capabilities.canCloseOrder ? (
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto]">
                 <select
                   className="min-h-9 border border-slate-300 bg-white px-2"
                   value={shipmentItemId}
@@ -1047,7 +1047,7 @@ export default function BatchProductionWorkspace({
       </section>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(250px,0.3fr)_minmax(0,1fr)]">
-        <section className="border border-slate-200 bg-white">
+        <section className="min-w-0 border border-slate-200 bg-white">
           <h2 className="border-b border-slate-200 px-3 py-2 text-sm font-semibold">
             分批生产订单
           </h2>
