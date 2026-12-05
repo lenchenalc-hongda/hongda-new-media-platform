@@ -28,7 +28,7 @@ than an automatic role upgrade.
 
 | Item | Value |
 | --- | --- |
-| Order reference | Private real-order record |
+| Internal UAT reference | `WOS-FIRST-REAL-ORDER-20261205` |
 | Workflow | `WAITING_MATERIAL` / V4 |
 | Split delivery | false; zero structured delivery batch rows |
 | Task | `T1 / DRAFT` |
@@ -37,6 +37,10 @@ than an automatic role upgrade.
 | Image metadata | four `READY` records |
 | Verified proof records | four, but all expired |
 | Baseline / M2 receipts | `0 / 0` |
+
+The exact order number and UUID are held in the private acceptance sheet under
+the internal UAT reference above. They must not be copied into this public
+repository.
 
 The four required material rows are `INCOMING_MATERIAL`, `FILM`, `FIXTURE`,
 and `SIGNED_SAMPLE`. All four require physical checks and currently have zero
@@ -66,7 +70,8 @@ business action:
 ### Office / Sales
 
 1. Open `/workshop-orders/production/projects`.
-2. Locate and open the existing project and the designated real order.
+2. Locate and open the existing project and the order mapped to internal UAT
+   reference `WOS-FIRST-REAL-ORDER-20261205`.
 3. Confirm customer, product, current quantity and delivery requirement,
    material specification, packaging, and the four current image references.
 4. Correct the existing order if business facts changed. Do not create a
@@ -78,7 +83,8 @@ business action:
 ### Workshop / Operator
 
 1. Open `/workshop-orders/inbox`.
-2. Locate the designated real order and confirm the displayed current-version details.
+2. Locate the order mapped to `WOS-FIRST-REAL-ORDER-20261205` and confirm the
+   displayed current-version details.
 3. Use the M2 material workbench to record actual received quantities and
    physical checks for `INCOMING_MATERIAL`, `FILM`, `FIXTURE`, and
    `SIGNED_SAMPLE`.

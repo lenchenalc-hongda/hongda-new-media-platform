@@ -85,12 +85,11 @@ test('release runbook carries the post-release lockdown migration', () => {
 });
 
 test('public UAT guide does not embed live customer or order identifiers', () => {
-  assert.doesNotMatch(firstOrderUat, /厦门灵溪山茗韵茶叶有限公司/);
-  assert.doesNotMatch(firstOrderUat, /WOS-20261129-5D4ADC73FBDF/);
+  assert.doesNotMatch(firstOrderUat, /\bWOS-\d{8}-[A-F0-9]{12}\b/);
+  assert.doesNotMatch(firstOrderUat, /@/);
   assert.doesNotMatch(
     firstOrderUat,
-    /12417c57-6b32-4f66-b5f9-6beb30366b8c/,
+    /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i,
   );
-  assert.doesNotMatch(firstOrderUat, /amqpvxrurenevniilhtl/);
-  assert.doesNotMatch(firstOrderUat, /dpl_HTxH3yVFPfXuFu6B9HubZnKaUCji/);
+  assert.match(firstOrderUat, /WOS-FIRST-REAL-ORDER-20261205/);
 });

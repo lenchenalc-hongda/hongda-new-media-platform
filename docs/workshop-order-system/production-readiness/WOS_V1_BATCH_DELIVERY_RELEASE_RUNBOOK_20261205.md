@@ -25,6 +25,7 @@ STOP_WRITE_SQL=docs/workshop-order-system/production-readiness/sql/WOS_V1_BATCH_
 STOP_WRITE_SHA256=59f559352041125e4cf46d10efe00f9b9109eea00b763c402b36b8045d1a7bb0
 PRODUCTION_SUPABASE=amqpvxrurenevniilhtl
 PRODUCTION_VERCEL_PROJECT=prj_y1JAqsnwxlIAJANknRQ0JHWsn8tG
+CURRENT_RELEASE_PR=325
 ```
 
 The Owner must authorize the final source head and every listed migration hash.
@@ -69,11 +70,14 @@ proves no mutation can enter.
 
 ## Required Preflight
 
-1. Verify PR #324 head, Ready state, mergeability, CI and zero unresolved review
-   threads.
+The following preflight applies to the current post-release Trigger EXECUTE
+hardening:
+
+1. Verify PR #325 head, Ready state, mergeability, CI and zero unresolved
+   review threads.
 2. Recompute every listed migration hash from checked-out bytes.
-3. Verify neither unapproved SQL nor the corrective migration is already in
-   Production history.
+3. Verify migrations 1 through 6 are present exactly once in Production
+   history and migration 7 is absent.
 4. Verify Production has the PR #321/#322/#323 scheduling schema and required
    dependencies.
 5. Confirm a tested recoverable backup or PITR restore point.
@@ -81,6 +85,10 @@ proves no mutation can enter.
    schedules, releases, reports, shipments, insertions, closures and audit rows.
 7. Confirm the retained Vercel deployment and current Production build SHA.
 8. Confirm `P0=0`, `P1=0`.
+
+The earlier PR #324 preflight remains historical evidence only. Do not apply
+its "corrective migration absent" condition to the already installed corrective
+layers.
 
 Stop on any exact-head, schema, backup, permission, drift or data-integrity
 failure.
