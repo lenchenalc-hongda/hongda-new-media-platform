@@ -270,6 +270,14 @@ assert.match(
 );
 assert.match(
   workspaceSource,
+  /result\.data\.tasks[\s\S]*find\(task => task\.activeInsertion\)[\s\S]*setInsertionId\(activeInsertion\?\.id \?\? ''\)/,
+);
+assert.match(
+  workspaceSource,
+  /activeInsertion\?\.status !== 'SCHEDULED'/,
+);
+assert.match(
+  workspaceSource,
   /function canEditTaskSchedule\(task: WosBatchTaskView\): boolean \{[\s\S]*return task\.canSchedule && !task\.activeRelease/,
 );
 assert.match(
@@ -291,4 +299,5 @@ assert.match(
 
 console.log('WOS_V1_BATCH_DELIVERY_PRODUCTION_CONTRACT=PASS');
 console.log('WOS_V1_BATCH_DELIVERY_INSERTION_ID_AUTOFILL=PASS');
+console.log('WOS_V1_BATCH_DELIVERY_INSERTION_CROSS_SESSION_AUTOFILL=PASS');
 console.log('WOS_V1_BATCH_DELIVERY_CAPABILITY_UI_PARITY=PASS');

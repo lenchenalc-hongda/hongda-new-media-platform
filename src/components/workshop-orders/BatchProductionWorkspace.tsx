@@ -914,6 +914,10 @@ export default function BatchProductionWorkspace({
     }
     setDetail(result.data);
     setMergeTaskIds([]);
+    const activeInsertion = result.data.tasks
+      .find(task => task.activeInsertion)
+      ?.activeInsertion;
+    setInsertionId(activeInsertion?.id ?? '');
     setInsertionRootRunId(
       result.data.tasks.find(task => task.openRun?.status === 'PAUSED')
         ?.openRun?.id ?? '',
@@ -957,6 +961,10 @@ export default function BatchProductionWorkspace({
     task.openRun?.status === 'PAUSED') ?? [], [detail]);
   const releasedTasks = useMemo(() => detail?.tasks.filter(task =>
     task.status === 'RELEASED') ?? [], [detail]);
+  const activeInsertion = useMemo(
+    () => detail?.tasks.find(task => task.activeInsertion)?.activeInsertion ?? null,
+    [detail],
+  );
 
   async function runOperation(
     operation: WosBatchProductionOperation,
@@ -1250,6 +1258,13 @@ export default function BatchProductionWorkspace({
                   </select>
                 </div>
                 ) : null}
+                {activeInsertion ? (
+                  <div className="mt-2 border border-blue-200 bg-blue-50 p-2 text-xs text-blue-950">
+                    插单 {activeInsertion.id.slice(0, 8)} · {activeInsertion.status}
+                    {' '}· 根 task {activeInsertion.rootTaskId.slice(0, 8)}
+                    {' '}→ 插单 task {activeInsertion.insertedTaskId.slice(0, 8)}
+                  </div>
+                ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
                   {detail.capabilities.canManageTasks ? (
                   <button
@@ -1273,11 +1288,12 @@ export default function BatchProductionWorkspace({
                     className="min-h-9 min-w-0 flex-1 border border-slate-300 px-2 text-xs"
                     placeholder="插单关系 ID（准备后自动填充）"
                     value={insertionId}
-                    onChange={event => setInsertionId(event.target.value)}
+                    readOnly
                   />
                   <button
                     type="button"
-                    disabled={busy || !insertionId}
+                    disabled={busy || !insertionId
+                      || activeInsertion?.status !== 'SCHEDULED'}
                     className="min-h-9 bg-blue-700 px-3 text-xs font-semibold text-white disabled:opacity-40"
                     onClick={() => void runOperation({
                       operation: 'START_INSERTION',
@@ -1290,7 +1306,9 @@ export default function BatchProductionWorkspace({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || !insertionId || reason.trim().length < 5}
+                    disabled={busy || !insertionId
+                      || activeInsertion?.status !== 'SCHEDULED'
+                      || reason.trim().length < 5}
                     className="min-h-9 border border-amber-300 px-3 text-xs font-semibold text-amber-900 disabled:opacity-40"
                     onClick={() => void runOperation({
                       operation: 'CANCEL_INSERTION',
