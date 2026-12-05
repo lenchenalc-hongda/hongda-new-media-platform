@@ -70,7 +70,12 @@ assert.equal(parseWosSchedulingOperation({
   ...publishRequest,
   assistantWorkerIds: [publishRequest.primaryWorkerId],
 }), null);
+assert.equal(parseWosSchedulingOperation({
+  ...publishRequest,
+  scheduleDate: '2026-02-29',
+}), null);
 assert.equal(shanghaiLocalToIso('2026-12-08', '09:00'), '2026-12-08T01:00:00.000Z');
+assert.equal(shanghaiLocalToIso('2026-02-29', '09:00'), null);
 
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'manager'), true);
 assert.equal(wosSchedulingOperationRoleAllowed(acceptRequest, 'operator'), false);
@@ -123,6 +128,26 @@ assert.equal(isWosSchedulingMutationResult({
   productionStarted: false,
   canStart: false,
 }, publishRequest), true);
+assert.equal(isWosSchedulingMutationResult({
+  status: 'APPLIED',
+  orderId: publishRequest.orderId,
+  requestId: publishRequest.requestId,
+  version: 17,
+  workflowStatus: 'SCHEDULED',
+  scheduleRevision: 2,
+  productionStarted: false,
+  canStart: false,
+}, publishRequest), true);
+assert.equal(isWosSchedulingMutationResult({
+  status: 'APPLIED',
+  orderId: publishRequest.orderId,
+  requestId: publishRequest.requestId,
+  version: 18,
+  workflowStatus: 'SCHEDULED',
+  scheduleRevision: 2,
+  productionStarted: false,
+  canStart: false,
+}, publishRequest), false);
 
 assert.equal(isWosScheduleBoardResult({
   status: 'OK',
@@ -136,6 +161,25 @@ assert.equal(isWosScheduleBoardResult({
     productionStarted: false,
   },
 }), true);
+assert.equal(isWosScheduleOrderResult({
+  status: 'OK',
+  order: {
+    id: '20000000-0000-4000-8000-000000000099',
+    workflowStatus: 'READY_TO_SCHEDULE',
+  },
+  acceptance: null,
+  currentSchedule: null,
+  history: [],
+  assignment: [],
+  blockers: [],
+  capabilities: {
+    canAccept: false,
+    canPublish: true,
+    canReschedule: false,
+    canStart: false,
+    productionStarted: false,
+  },
+}, acceptRequest.orderId), false);
 
 assert.equal(isWosScheduleOrderResult({
   status: 'OK',
@@ -155,7 +199,7 @@ assert.equal(isWosScheduleOrderResult({
     canStart: false,
     productionStarted: false,
   },
-}), true);
+}, acceptRequest.orderId), true);
 
 assert.equal(
   deriveWosProductionStage({ workflowStatus: 'READINESS_CHECK' })
@@ -198,6 +242,17 @@ const m2Workbench = fs.readFileSync(
 );
 assert.doesNotMatch(m2Workbench, /人工放行至 READY_TO_START/);
 assert.doesNotMatch(m2Workbench, /wos_v1_authorize_production_start/);
+
+const workspace = fs.readFileSync(
+  path.resolve(
+    process.cwd(),
+    'src/components/workshop-orders/ProductionSchedulingWorkspace.tsx',
+  ),
+  'utf8',
+);
+assert.match(workspace, /!detailLoading/);
+assert.match(workspace, /orderDetail\.order\.id === selectedOrderId/);
+assert.match(workspace, /localStartTime\.slice\(0, 5\)/);
 
 console.log('WOS_V1_FORMAL_SCHEDULING_CONTRACT=PASS');
 console.log('WOS_V1_FORMAL_SCHEDULING_ROLE_MATRIX=PASS');

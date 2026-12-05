@@ -73,7 +73,7 @@ export default function ProductionSchedulingPanel({
       const result = await fetchWosSchedulingOrder(orderId, signal);
       if (signal?.aborted) return;
       if (!result.ok || result.code !== 'OK'
-        || !isWosScheduleOrderResult(result.data)) {
+        || !isWosScheduleOrderResult(result.data, orderId)) {
         setDetail(null);
         setMessage('排产状态读取失败：' + result.code);
         return;

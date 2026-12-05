@@ -27,7 +27,7 @@ Forward migration:
 
 SHA-256:
 
-`70e60438da740326a073ebdae6d9ecff888d4ffbf1e1a86dc02458f0bd687862`
+`233de6d49b407c426c2f24e51e937c7d51cb35df2c4895bb0de49924eaf70f6c`
 
 Protected stop-write rollback:
 
@@ -87,9 +87,9 @@ synthetic QA activity, excluding rows numbered `QA-SCHEDULING-*`.
 Successful synthetic path:
 
 ```ini
-ORDER_A=33efadea-16c5-4204-911d-75a05c05118b
-ORDER_B=edb50a05-0f35-4c04-b4e4-4b292ca7134b
-MACHINE=eb6faf8b-fbee-4a36-b08c-b341c2dc023f
+ORDER_A=b7b4cc65-1f14-4545-ac75-18ef19c58d18
+ORDER_B=246ce956-2617-42d8-91dd-1b11f7c86838
+MACHINE=46346b40-6d3d-44aa-b0fa-6c0f4c959d79
 ```
 
 Hosted RPC checks passed:
@@ -107,6 +107,10 @@ Hosted RPC checks passed:
   resources while Order B remained `SCHEDULED`.
 - M2 final receipt digest did not change during pure scheduling steps.
 - Existing assignment remained `CURRENT`.
+- Full M2 specification digest is now required at scheduling acceptance.
+- Sales receives machine configuration but no workforce roster or employee
+  notes.
+- Active machine reservations block work-window rewrite.
 
 Temporary QA M2 execute grant used for the synthetic RPC path was revoked.
 Final privilege check:
@@ -118,8 +122,48 @@ ANON_EXECUTE=false
 
 ## Browser
 
-Hosted Preview and 1280/390/360 Chromium browser verification remain required
-before this PR can be marked ready for production release.
+Local Chromium connected to the isolated QA Supabase project:
+
+- 1280: manager view loaded real machines and scheduled orders; a pending
+  synthetic order was published through the UI, then rescheduled through the UI.
+- 390 / 360: key controls remained usable and `scrollWidth === innerWidth`.
+- Final schedule page console: zero errors and zero warnings.
+- Published state displayed `已排产，等待开工放行`.
+- Reschedule displayed the success receipt and produced an immutable next
+  revision while keeping the previous revision.
+
+Screenshots:
+
+- `output/playwright/wos-formal-scheduling-1280.png`
+- `output/playwright/wos-formal-scheduling-390.png`
+- `output/playwright/wos-formal-scheduling-360.png`
+- `output/playwright/wos-formal-scheduling-1280-viewport.png`
+- `output/playwright/wos-formal-scheduling-390-viewport.png`
+- `output/playwright/wos-formal-scheduling-360-viewport.png`
+
+The GitHub QA Preview build was skipped by the project's Ignored Build Step.
+Two manual Preview deployment attempts failed with
+`api.vercel.com` connection timeouts. Hosted Preview browser verification is
+therefore `NOT_EXECUTED`; the successful browser run above is local Chromium
+against the hosted QA database.
+
+## Independent Review
+
+First independent review found one P1 wrong-order submission race and five P2
+issues. All were corrected:
+
+- Selected-order detail is cleared while loading and submission rechecks the
+  selected order ID.
+- Final M2 receipt must match the current full specification digest.
+- Active reservations block work-window rewrite.
+- Order identity and mutation CAS responses are exact.
+- Impossible calendar dates reject instead of normalizing.
+- Sales can read machine configuration but not the workforce roster or notes.
+
+A second review then found the cancelled-schedule republish collision. The
+implementation now allocates `max(historical revision) + 1`, and PG17 directly
+checks cancellation followed by republish. Final focused review found no P0 or
+P1.
 
 ## Production
 

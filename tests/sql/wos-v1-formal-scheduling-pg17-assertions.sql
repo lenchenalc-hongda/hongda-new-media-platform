@@ -342,6 +342,7 @@ BEGIN
   END;
 END;
 $$;
+
 -- Manager accepts and a strict replay survives the changed order version/state.
 SELECT set_config(
   'request.jwt.claim.sub',
@@ -353,11 +354,37 @@ DECLARE
   result jsonb;
   replay jsonb;
   baseline_id uuid;
+  stale_rejected boolean := false;
 BEGIN
   SELECT id INTO baseline_id
   FROM public.wos_visual_baselines
   WHERE entity_id = '33333333-3333-4333-8333-333333333333'
     AND status = 'CURRENT';
+
+  UPDATE public.wos_v1_m2_receipts
+  SET after_spec_digest = repeat('0', 64)
+  WHERE request_id = '61000000-0000-4000-8000-000000000008';
+  BEGIN
+    PERFORM public.wos_v1_accept_for_scheduling(
+      '33333333-3333-4333-8333-333333333333',
+      15,
+      '62000000-0000-4000-8000-000000000011',
+      baseline_id,
+      NULL
+    );
+    RAISE EXCEPTION 'SCHEDULING_STALE_SPEC_ACCEPT_WAS_NOT_DENIED';
+  EXCEPTION
+    WHEN SQLSTATE 'PT409' THEN
+      stale_rejected := true;
+  END;
+  IF stale_rejected IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'SCHEDULING_STALE_SPEC_ACCEPT_WAS_NOT_DENIED';
+  END IF;
+  UPDATE public.wos_v1_m2_receipts
+  SET after_spec_digest = public.wos_v1_m2_spec_digest(
+    '33333333-3333-4333-8333-333333333333'
+  )
+  WHERE request_id = '61000000-0000-4000-8000-000000000008';
 
   result := public.wos_v1_accept_for_scheduling(
     '33333333-3333-4333-8333-333333333333',
@@ -385,6 +412,22 @@ BEGIN
   THEN
     RAISE EXCEPTION 'SCHEDULING_ACCEPT_REPLAY_FAILED: %', replay;
   END IF;
+END;
+$$;
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '10101010-1010-4010-8010-101010101010',
+  false
+);
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.wos_v1_schedule_worker_list();
+    RAISE EXCEPTION 'SCHEDULING_SALES_WORKER_ROSTER_WAS_ALLOWED';
+  EXCEPTION
+    WHEN SQLSTATE '42501' THEN NULL;
+  END;
 END;
 $$;
 -- Assignment remains CURRENT after acceptance advanced only the transaction version.
@@ -838,7 +881,9 @@ BEGIN
     14,
     repeat('a', 64),
     repeat('b', 64),
-    repeat('c', 64),
+    public.wos_v1_m2_spec_digest(
+      '33333333-3333-4333-8333-333333333334'
+    ),
     repeat('d', 64),
     'V1',
     jsonb_build_object(
@@ -1024,6 +1069,41 @@ BEGIN
   END IF;
 END;
 $$;
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '80808080-8080-4080-8080-808080808080',
+  false
+);
+DO $$
+DECLARE
+  machine_row public.wos_production_machines%ROWTYPE;
+BEGIN
+  SELECT * INTO machine_row
+  FROM public.wos_production_machines
+  WHERE machine_code = 'QA-PRESS-A';
+  BEGIN
+    PERFORM public.wos_v1_schedule_save_machine(
+      machine_row.id,
+      machine_row.machine_name,
+      machine_row.machine_code,
+      true,
+      machine_row.capacity_per_hour,
+      ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[],
+      '09:00'::time,
+      '17:00'::time,
+      '62000000-0000-4000-8000-000000000012'
+    );
+    RAISE EXCEPTION 'SCHEDULING_ACTIVE_WINDOW_CHANGE_WAS_ALLOWED';
+  EXCEPTION
+    WHEN SQLSTATE 'PT409' THEN
+      IF SQLERRM <> 'WOS_V1_SCHEDULE_MACHINE_HAS_CURRENT_RESERVATION' THEN
+        RAISE;
+      END IF;
+  END;
+END;
+$$;
+
 -- Real evidence invalidation cancels the schedule and releases resources.
 SELECT set_config(
   'wos.v1.actor_user_id',
@@ -1070,6 +1150,104 @@ BEGIN
     ) <> 'SCHEDULED'
   THEN
     RAISE EXCEPTION 'SCHEDULING_INVALIDATION_RELEASE_FAILED';
+  END IF;
+END;
+$$;
+
+-- A cancelled historical revision must not block a later republish.
+DO $$
+DECLARE
+  current_acceptance public.wos_v1_scheduling_acceptances%ROWTYPE;
+  current_revision public.wos_production_schedule_revisions%ROWTYPE;
+BEGIN
+  SELECT * INTO current_acceptance
+  FROM public.wos_v1_scheduling_acceptances
+  WHERE order_id = '33333333-3333-4333-8333-333333333334'
+    AND status = 'CURRENT';
+  SELECT * INTO current_revision
+  FROM public.wos_production_schedule_revisions
+  WHERE order_id = '33333333-3333-4333-8333-333333333334'
+    AND status = 'CURRENT';
+
+  UPDATE public.wos_production_schedule_resources
+  SET status = 'RELEASED',
+      released_at = clock_timestamp()
+  WHERE schedule_revision_id = current_revision.id
+    AND status = 'ACTIVE';
+  UPDATE public.wos_production_schedule_revisions
+  SET status = 'CANCELLED',
+      cancelled_at = clock_timestamp(),
+      cancel_reason = 'PG17 synthetic cancellation before republish.'
+  WHERE id = current_revision.id;
+  UPDATE public.wos_v1_scheduling_acceptances
+  SET status = 'CANCELLED',
+      cancelled_at = clock_timestamp()
+  WHERE id = current_acceptance.id;
+  UPDATE public.wos_production_orders
+  SET workflow_status = 'READY_TO_SCHEDULE',
+      version = 18
+  WHERE id = '33333333-3333-4333-8333-333333333334';
+  INSERT INTO public.wos_v1_scheduling_acceptances (
+    request_id,
+    organization_id,
+    order_id,
+    accepted_order_version,
+    result_order_version,
+    production_version_label,
+    baseline_id,
+    m2_request_id,
+    proof_set_digest,
+    status,
+    actor_profile_id,
+    note
+  ) VALUES (
+    '62000000-0000-4000-8000-000000000013',
+    current_acceptance.organization_id,
+    current_acceptance.order_id,
+    18,
+    19,
+    current_acceptance.production_version_label,
+    current_acceptance.baseline_id,
+    current_acceptance.m2_request_id,
+    current_acceptance.proof_set_digest,
+    'CURRENT',
+    current_acceptance.actor_profile_id,
+    'PG17 synthetic republish acceptance.'
+  );
+END;
+$$;
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '20202020-2020-4020-8020-202020202020',
+  false
+);
+DO $$
+DECLARE
+  result jsonb;
+  machine_id uuid;
+BEGIN
+  SELECT id INTO machine_id
+  FROM public.wos_production_machines
+  WHERE machine_code = 'QA-PRESS-A';
+  result := public.wos_v1_publish_schedule_revision(
+    '33333333-3333-4333-8333-333333333334',
+    18,
+    '62000000-0000-4000-8000-000000000014',
+    machine_id,
+    (((clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date + 2)::timestamp
+      + time '13:00') AT TIME ZONE 'Asia/Shanghai',
+    (((clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date + 2)::timestamp
+      + time '14:00') AT TIME ZONE 'Asia/Shanghai',
+    '60000000-0000-4000-8000-000000000002',
+    ARRAY[]::uuid[],
+    100,
+    NULL
+  );
+  IF (result->>'scheduleRevision')::integer <> 2
+    OR result->>'workflowStatus' <> 'SCHEDULED'
+  THEN
+    RAISE EXCEPTION 'SCHEDULING_CANCELLED_REPUBLISH_FAILED: %', result;
   END IF;
 END;
 $$;

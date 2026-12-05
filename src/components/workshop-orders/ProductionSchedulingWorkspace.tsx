@@ -240,42 +240,55 @@ export default function ProductionSchedulingWorkspace({
   const pendingRequests = useRef(new Map<string, string>());
 
   const loadBoard = useCallback(async (signal?: AbortSignal) => {
-    const result = await fetchWosSchedulingBoard(signal);
-    if (signal?.aborted) return null;
-    if (!result.ok || result.code !== 'OK'
-      || !isWosScheduleBoardResult(result.data)) {
-      setMessage('排程列表读取失败：' + result.code);
+    try {
+      const result = await fetchWosSchedulingBoard(signal);
+      if (signal?.aborted) return null;
+      if (!result.ok || result.code !== 'OK'
+        || !isWosScheduleBoardResult(result.data)) {
+        setMessage('排程列表读取失败：' + result.code);
+        return null;
+      }
+      const next = result.data as WosScheduleBoardResult;
+      setBoard(next);
+      return next;
+    } catch {
+      if (!signal?.aborted) {
+        setMessage('排程列表网络读取失败。');
+      }
       return null;
     }
-    const next = result.data as WosScheduleBoardResult;
-    setBoard(next);
-    return next;
   }, []);
 
   const loadResources = useCallback(async (signal?: AbortSignal) => {
-    const result = await fetchWosSchedulingResources(signal);
-    if (signal?.aborted) return;
-    const data = result.data && typeof result.data === 'object'
-      ? result.data as Record<string, unknown>
-      : null;
-    const machineData = data?.machines;
-    const workerData = data?.workers;
-    if (!result.ok
-      || !isWosMachineListResult(machineData)
-      || !isWosScheduleWorkerListResult(workerData)) {
-      setMessage('机台或人员配置读取失败：' + result.code);
-      return;
+    try {
+      const result = await fetchWosSchedulingResources(signal);
+      if (signal?.aborted) return;
+      const data = result.data && typeof result.data === 'object'
+        ? result.data as Record<string, unknown>
+        : null;
+      const machineData = data?.machines;
+      const workerData = data?.workers;
+      if (!result.ok
+        || !isWosMachineListResult(machineData)
+        || !isWosScheduleWorkerListResult(workerData)) {
+        setMessage('机台或人员配置读取失败：' + result.code);
+        return;
+      }
+      const machineRows = machineData as {
+        readonly machines: readonly WosProductionMachine[];
+        readonly canManage: boolean;
+      };
+      const workerRows = workerData as {
+        readonly workers: readonly WosSchedulingWorker[];
+      };
+      setMachines(machineRows.machines);
+      setCanManageMachines(machineRows.canManage);
+      setWorkers(workerRows.workers);
+    } catch {
+      if (!signal?.aborted) {
+        setMessage('机台或人员配置网络读取失败。');
+      }
     }
-    const machineRows = machineData as {
-      readonly machines: readonly WosProductionMachine[];
-      readonly canManage: boolean;
-    };
-    const workerRows = workerData as {
-      readonly workers: readonly WosSchedulingWorker[];
-    };
-    setMachines(machineRows.machines);
-    setCanManageMachines(machineRows.canManage);
-    setWorkers(workerRows.workers);
   }, []);
 
   const loadOrder = useCallback(async (
@@ -287,7 +300,7 @@ export default function ProductionSchedulingWorkspace({
       const result = await fetchWosSchedulingOrder(orderId, signal);
       if (signal?.aborted) return;
       if (!result.ok || result.code !== 'OK'
-        || !isWosScheduleOrderResult(result.data)) {
+        || !isWosScheduleOrderResult(result.data, orderId)) {
         setOrderDetail(null);
         setMessage('订单排程详情读取失败：' + result.code);
         return;
@@ -356,6 +369,7 @@ export default function ProductionSchedulingWorkspace({
       setOrderDetail(null);
       return;
     }
+    setOrderDetail(null);
     const controller = new AbortController();
     void loadOrder(selectedOrderId, controller.signal);
     return () => controller.abort();
@@ -371,11 +385,13 @@ export default function ProductionSchedulingWorkspace({
   const selectedWeekday = weekdayForLocalDate(scheduleForm.scheduleDate);
   const selectedWindow = selectedMachine?.windows.find(window =>
     window.weekday === selectedWeekday
-    && window.localStartTime <= scheduleForm.startTime
-    && window.localEndTime >= scheduleForm.endTime) ?? null;
+    && window.localStartTime.slice(0, 5) <= scheduleForm.startTime
+    && window.localEndTime.slice(0, 5) >= scheduleForm.endTime) ?? null;
   const canEditOrder = Boolean(
     writeEnabled
+    && !detailLoading
     && orderDetail
+    && orderDetail.order.id === selectedOrderId
     && (
       (orderDetail.capabilities.canPublish
         && orderDetail.order.workflowStatus === 'READY_TO_SCHEDULE')
@@ -458,6 +474,7 @@ export default function ProductionSchedulingWorkspace({
 
   async function publishSchedule(): Promise<void> {
     if (busy || !writeEnabled || !orderDetail || !canEditOrder
+      || orderDetail.order.id !== selectedOrderId
       || !scheduleForm.primaryWorkerId) return;
     if (!selectedWindow) {
       setMessage('所选时间不在该机台已配置的工作时段内。');

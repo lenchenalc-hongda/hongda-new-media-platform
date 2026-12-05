@@ -279,7 +279,7 @@ BEGIN
       14,
       repeat('e', 64),
       repeat('f', 64),
-      repeat('a', 64),
+      public.wos_v1_m2_spec_digest(order_row.order_id),
       repeat('b', 64),
       'V1',
       jsonb_build_object(

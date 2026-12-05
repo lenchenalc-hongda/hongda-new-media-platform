@@ -78,6 +78,10 @@ Effects:
 - Append a scheduling-acceptance receipt bound to order version and proof
   digest.
 
+Acceptance also compares the final M2 receipt's `after_spec_digest` with the
+live `wos_v1_m2_spec_digest(order_id)`, so the receipt is bound to both the
+full production specification and the live proof set.
+
 ## Schedule Revision
 
 Implemented tables:
@@ -199,6 +203,10 @@ Both call one internal transaction implementation. `PUBLISH_SCHEDULE` requires
 `READY_TO_SCHEDULE` and no current revision. `RESCHEDULE_SCHEDULE` requires
 `SCHEDULED`, the expected current revision and a 5–500 character reason.
 
+Every new revision uses `max(historical revision) + 1`. A cancelled revision
+therefore cannot collide with a later republish after evidence is restored and
+the order passes a new M2 acceptance.
+
 ## Invalidation Rules
 
 - Any office revision, image change, visual-baseline change, proof-set change
@@ -218,6 +226,10 @@ The existing M2 evidence-invalidation trigger now also cancels
 `READY_TO_SCHEDULE` and `SCHEDULED` orders, marks the current acceptance and
 revision cancelled, and releases active machine/person reservations in the
 same transaction.
+
+Active machine reservations block changes to machine identity, capacity,
+weekdays or work-window times. Existing schedule revisions retain their
+snapshotted configuration.
 
 ## Legacy `READY_TO_START` Compatibility
 

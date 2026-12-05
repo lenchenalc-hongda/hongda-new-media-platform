@@ -4,7 +4,13 @@ const uuid = z.string().uuid();
 const version = z.number().int().positive().max(2147483646);
 const scheduleRevision = z.number().int().positive().max(2147483646);
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const localDate = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(value => {
+    const parsed = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(parsed.getTime())
+      && parsed.toISOString().slice(0, 10) === value;
+  }, 'INVALID_CALENDAR_DATE');
 const note = z.string().trim().max(500);
 const isoDateTime = z.string().datetime({ offset: true });
 
@@ -211,7 +217,10 @@ export function isWosScheduleBoardResult(value: unknown): boolean {
     && row.timezone === 'Asia/Shanghai');
 }
 
-export function isWosScheduleOrderResult(value: unknown): boolean {
+export function isWosScheduleOrderResult(
+  value: unknown,
+  expectedOrderId?: string,
+): boolean {
   const row = object(value);
   const order = object(row?.order);
   const capabilities = object(row?.capabilities);
@@ -219,6 +228,7 @@ export function isWosScheduleOrderResult(value: unknown): boolean {
     && row.status === 'OK'
     && order
     && typeof order.id === 'string'
+    && (expectedOrderId === undefined || order.id === expectedOrderId)
     && typeof order.workflowStatus === 'string'
     && Array.isArray(row.history)
     && Array.isArray(row.blockers)
@@ -263,10 +273,13 @@ export function isWosSchedulingMutationResult(
   }
 
   return row.workflowStatus === 'SCHEDULED'
-    && typeof row.version === 'number'
-    && row.version >= request.expectedVersion + 1
+    && row.version === request.expectedVersion + 1
     && Number.isSafeInteger(row.scheduleRevision)
-    && Number(row.scheduleRevision) >= 1;
+    && (
+      request.operation === 'PUBLISH_SCHEDULE'
+        ? Number(row.scheduleRevision) >= 1
+        : row.scheduleRevision === request.expectedScheduleRevision + 1
+    );
 }
 
 export function wosSchedulingOperationRoleAllowed(
@@ -282,5 +295,10 @@ export function wosSchedulingOperationRoleAllowed(
 
 export function shanghaiLocalToIso(date: string, time: string): string | null {
   const value = new Date(`${date}T${time}:00+08:00`);
-  return Number.isFinite(value.getTime()) ? value.toISOString() : null;
+  if (!Number.isFinite(value.getTime())) return null;
+  const local = new Date(value.getTime() + 8 * 60 * 60 * 1000);
+  return local.toISOString().slice(0, 10) === date
+    && local.toISOString().slice(11, 16) === time
+    ? value.toISOString()
+    : null;
 }

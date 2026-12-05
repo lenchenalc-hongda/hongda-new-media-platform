@@ -167,11 +167,11 @@ async function handleGet(
   if (!auth.ok) return auth.response;
 
   if (query.view === 'resources') {
-    const [machines, workers] = await Promise.all([
-      auth.client.rpc('wos_v1_schedule_machine_list'),
-      auth.client.rpc('wos_v1_schedule_worker_list'),
-    ]);
+    const machines = await auth.client.rpc('wos_v1_schedule_machine_list');
     if (machines.error) return rpcFailure(machines.error, config.adapter);
+    const workers = auth.role === 'sales'
+      ? { data: { status: 'OK', workers: [] }, error: null }
+      : await auth.client.rpc('wos_v1_schedule_worker_list');
     if (workers.error) return rpcFailure(workers.error, config.adapter);
     if (!isWosMachineListResult(machines.data)
       || !isWosScheduleWorkerListResult(workers.data)) {
@@ -196,7 +196,7 @@ async function handleGet(
     p_order_id: query.orderId,
   });
   if (result.error) return rpcFailure(result.error, config.adapter);
-  if (!isWosScheduleOrderResult(result.data)) {
+  if (!isWosScheduleOrderResult(result.data, query.orderId)) {
     return answer(503, 'WOS_V1_SCHEDULING_ORDER_UNVERIFIED');
   }
   return answer(200, 'OK', result.data);

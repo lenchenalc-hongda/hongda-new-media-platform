@@ -485,7 +485,7 @@ BEGIN
   LIMIT 1;
 
   IF NOT FOUND
-    OR v_profile.role NOT IN ('admin', 'manager', 'sales', 'operator')
+    OR v_profile.role NOT IN ('admin', 'manager', 'operator')
   THEN
     RAISE EXCEPTION 'WOS_V1_SCHEDULING_READ_FORBIDDEN'
       USING ERRCODE = '42501';
@@ -672,6 +672,25 @@ BEGIN
       v_machine.capacity_per_hour <> p_capacity_per_hour
       OR v_machine.machine_name <> v_name
       OR v_machine.machine_code IS DISTINCT FROM v_code
+      OR cardinality(v_weekdays) <> (
+        SELECT count(*)
+        FROM public.wos_production_machine_windows schedule_window
+        WHERE schedule_window.organization_id = v_profile.org_id
+          AND schedule_window.machine_id = v_machine.id
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM unnest(v_weekdays) selected_day(weekday)
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM public.wos_production_machine_windows schedule_window
+          WHERE schedule_window.organization_id = v_profile.org_id
+            AND schedule_window.machine_id = v_machine.id
+            AND schedule_window.weekday = selected_day.weekday
+            AND schedule_window.local_start_time = p_local_start_time
+            AND schedule_window.local_end_time = p_local_end_time
+        )
+      )
     ) THEN
       RAISE EXCEPTION 'WOS_V1_SCHEDULE_MACHINE_HAS_CURRENT_RESERVATION'
         USING ERRCODE = 'PT409';
@@ -770,6 +789,7 @@ DECLARE
   v_fingerprint text;
   v_proof_digest text;
   v_proof_verified_at timestamptz;
+  v_current_spec_digest text;
   v_result jsonb;
   v_resource_count integer;
 BEGIN
@@ -885,6 +905,11 @@ BEGIN
     RAISE EXCEPTION 'WOS_V1_SCHEDULING_CURRENT_PROOF_REQUIRED'
       USING ERRCODE = 'PT409';
   END IF;
+  v_current_spec_digest := public.wos_v1_m2_spec_digest(p_order_id);
+  IF v_current_spec_digest IS NULL THEN
+    RAISE EXCEPTION 'WOS_V1_SCHEDULING_CURRENT_SPEC_REQUIRED'
+      USING ERRCODE = 'PT409';
+  END IF;
 
   SELECT receipt.request_id INTO v_m2_request_id
   FROM public.wos_v1_m2_receipts receipt
@@ -899,6 +924,7 @@ BEGIN
     AND receipt.expected_version = v_order.version - 1
     AND receipt.production_version_label = v_order.version_label
     AND receipt.result_json->>'baselineId' = p_baseline_id::text
+    AND receipt.after_spec_digest = v_current_spec_digest
     AND receipt.actor_profile_id <>
       v_baseline.confirmed_by_office_profile_id
   ORDER BY receipt.created_at DESC
@@ -1098,6 +1124,7 @@ DECLARE
   v_acceptance public.wos_v1_scheduling_acceptances%ROWTYPE;
   v_machine public.wos_production_machines%ROWTYPE;
   v_previous public.wos_production_schedule_revisions%ROWTYPE;
+  v_latest_revision public.wos_production_schedule_revisions%ROWTYPE;
   v_revision public.wos_production_schedule_revisions%ROWTYPE;
   v_assignment public.wos_production_assignments%ROWTYPE;
   v_new_assignment public.wos_production_assignments%ROWTYPE;
@@ -1114,6 +1141,7 @@ DECLARE
   v_hours numeric;
   v_capacity_quantity integer;
   v_previous_revision integer := 0;
+  v_next_revision integer;
   v_next_version integer;
   v_resource_conflict text;
   v_resource_key text;
@@ -1249,6 +1277,14 @@ BEGIN
   IF FOUND THEN
     v_previous_revision := v_previous.revision;
   END IF;
+  SELECT * INTO v_latest_revision
+  FROM public.wos_production_schedule_revisions revision
+  WHERE revision.organization_id = v_profile.org_id
+    AND revision.order_id = p_order_id
+  ORDER BY revision.revision DESC
+  LIMIT 1
+  FOR SHARE;
+  v_next_revision := COALESCE(v_latest_revision.revision, 0) + 1;
 
   IF (
     p_operation = 'PUBLISH_SCHEDULE'
@@ -1497,7 +1533,7 @@ BEGIN
     p_expected_version,
     v_next_version,
     v_order.version_label,
-    v_previous_revision + 1,
+    v_next_revision,
     'CURRENT',
     v_machine.id,
     v_machine.machine_name,
@@ -1524,7 +1560,7 @@ BEGIN
     v_acceptance.baseline_id,
     v_acceptance.request_id,
     p_request_id,
-    v_previous.id,
+    v_latest_revision.id,
     v_profile.id,
     v_note
   FROM public.wos_workshop_workers worker

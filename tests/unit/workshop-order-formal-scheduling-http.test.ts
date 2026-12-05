@@ -10,9 +10,11 @@ interface RpcResult { readonly data: unknown; readonly error: unknown }
 
 const managerUser = '10000000-0000-4000-8000-000000000001';
 const operatorUser = '10000000-0000-4000-8000-000000000002';
-const missingUser = '10000000-0000-4000-8000-000000000003';
+const salesUser = '10000000-0000-4000-8000-000000000003';
+const missingUser = '10000000-0000-4000-8000-000000000004';
 const managerProfile = '20000000-0000-4000-8000-000000000001';
 const operatorProfile = '20000000-0000-4000-8000-000000000002';
+const salesProfile = '20000000-0000-4000-8000-000000000003';
 const organizationId = '30000000-0000-4000-8000-000000000001';
 const orderId = '40000000-0000-4000-8000-000000000001';
 const baselineId = '50000000-0000-4000-8000-000000000001';
@@ -61,6 +63,13 @@ class FakeClient implements WosSchedulingDataClient {
       user_id: operatorUser,
       org_id: organizationId,
       role: 'operator',
+      is_active: true,
+    },
+    {
+      id: salesProfile,
+      user_id: salesUser,
+      org_id: organizationId,
+      role: 'sales',
       is_active: true,
     },
   ];
@@ -235,6 +244,27 @@ assert.deepEqual(
   ['wos_v1_schedule_machine_list', 'wos_v1_schedule_worker_list'],
 );
 
+client.calls.length = 0;
+client.identityUser = salesUser;
+const salesResources = await handleWosSchedulingRequest(
+  request('GET', { query: '?view=resources' }),
+  config,
+  dependencies(client),
+);
+assert.equal(salesResources.status, 200);
+const salesResourcesBody = await body(salesResources);
+assert.deepEqual(
+  client.calls.map(call => call.name),
+  ['wos_v1_schedule_machine_list'],
+);
+assert.deepEqual(
+  (salesResourcesBody as {
+    data?: { workers?: { workers?: unknown[] } };
+  }).data?.workers?.workers,
+  [],
+);
+
+client.identityUser = managerUser;
 client.calls.length = 0;
 const board = await handleWosSchedulingRequest(
   request('GET', { query: '?view=board' }),
