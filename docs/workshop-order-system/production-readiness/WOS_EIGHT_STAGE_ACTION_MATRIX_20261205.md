@@ -4,6 +4,10 @@ This matrix describes the code and database capabilities present at PR #321's
 stage-workspace baseline. A visible stage filter does not imply that the
 business action which enters or leaves that stage already exists.
 
+The detailed formal scheduling design is in:
+
+`WOS_FORMAL_SCHEDULING_DESIGN_20261205.md`
+
 ## Current End-to-End Position
 
 Implemented real business writes stop at:
@@ -80,7 +84,8 @@ shipment or close-order transitions.
 ### 4. 待排产
 
 - Workflow status: `READY_TO_SCHEDULE`.
-- Enter: a real release must authorize scheduling.
+- Enter: Manager/Admin accept the `READINESS_CHECK` order for scheduling via
+  the future `wos_v1_accept_for_scheduling` RPC.
 - Leave: a real scheduling action must move to `SCHEDULED`.
 - Existing UI/API/RPC: `src/app/workshop-orders/schedule/page.tsx` and
   `WorkshopSchedulePreview` are fixture-only previews. No order schedule
@@ -95,6 +100,9 @@ shipment or close-order transitions.
 - Acceptance: real PG17 and hosted QA writes for new schedule, replay,
   stale-version conflict, capacity conflict, cross-organization denial,
   viewer/anonymous denial and read-after-refresh.
+- Business sequence: M2 completion is not scheduling approval; scheduling is
+  not Manager start release; Manager start release is not actual production
+  start.
 
 ### 5. 待开工
 

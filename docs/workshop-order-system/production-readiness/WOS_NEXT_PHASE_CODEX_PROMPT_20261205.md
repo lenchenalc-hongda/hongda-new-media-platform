@@ -1,68 +1,114 @@
 # Next-Phase Codex Prompt
 
-Implement the first real post-readiness workflow bridge for HongdaOS WOS,
-without expanding the scope of PR #321.
+Implement the first real formal-scheduling bridge for HongdaOS WOS without
+changing the already released PR #321 stage-workspace behavior.
 
 Repository:
 
 `lenchenalc-hongda/hongda-new-media-platform`
 
-Read the current master, WOS control issue, AGENTS files and the action matrix:
+Read:
 
-`docs/workshop-order-system/production-readiness/WOS_EIGHT_STAGE_ACTION_MATRIX_20261205.md`
+- Current master and the WOS control issue.
+- Repository `AGENTS.md` files.
+- `WOS_EIGHT_STAGE_ACTION_MATRIX_20261205.md`.
+- `WOS_FORMAL_SCHEDULING_DESIGN_20261205.md`.
 
 ## Goal
 
-Implement a production-ready, non-production-tested formal scheduling flow:
+Implement these two atomic transitions:
+
+`READINESS_CHECK -> READY_TO_SCHEDULE`
 
 `READY_TO_SCHEDULE -> SCHEDULED`
 
-Do not implement production start, pause/resume, completion, shipment or close
-in this task.
+The first action is Manager/Admin scheduling acceptance after M2 final
+readiness. The second is Workshop Supervisor/Manager/Admin publication of a
+real machine/person/time schedule.
 
-## Required Behavior
+Do not implement:
 
-- Replace the fixture-only scheduling page as the source of truth with a real
-  authorized read model for `READY_TO_SCHEDULE` and `SCHEDULED` orders.
-- Add an atomic service-side RPC to publish one schedule revision with
-  machine/resource, start/end time, timezone, shift and operator/producer
-  context.
-- Enforce capacity and overlapping-booking conflicts in the database, not
-  only in the browser.
-- Move exactly one order from `READY_TO_SCHEDULE` to `SCHEDULED` with CAS on
-  `expected_version`.
-- Require a caller-provided request ID and make retries idempotent. A replay
-  with the same payload returns the original receipt; a conflicting payload
-  fails closed.
-- Append immutable scheduling history and status history. Never overwrite an
-  earlier schedule revision silently.
-- Preserve organization isolation, current proof/baseline validity, open
-  blocker denial and existing Actor role rules.
-- Keep viewer, anonymous and cross-organization callers denied.
-- Keep direct base-table writes unavailable. Do not widen RLS merely to make
-  the UI work.
+- `SCHEDULED -> READY_TO_START`.
+- `READY_TO_START -> IN_PRODUCTION`.
+- Pause/resume, output, completion, shipment or close.
+- Any change that makes `canStart=true`.
 
-## Explicit Non-Goals
+## Required Data And RPC Design
 
-- No start-production action.
-- No change to `canStart=false`.
-- No production write, Production SQL or deployment.
-- No generic workflow status endpoint.
-- No PR #321 read-only stage component rewrite.
-- No synthetic Production order.
+Use immutable schedule revisions and normalized timezone handling:
 
-## Delivery
+- `wos_production_schedule_revisions`
+- `wos_production_schedule_workers`
 
-Use a new bounded branch and PR based on current master. Include:
+Implement atomic, service-side RPCs:
 
-- Read-only migration/forward migration and protected rollback where needed.
-- PG17 fixture and concurrency tests.
-- HTTP contract tests for validation, CAS, idempotency, role denial and
-  organization denial.
+- `wos_v1_accept_for_scheduling`
+- `wos_v1_publish_schedule_revision`
+- a reschedule variant that requires `expected_schedule_revision`
+
+Every RPC must enforce:
+
+- Same organization and active actor.
+- Manager/Admin for scheduling acceptance.
+- Workshop Supervisor/Manager/Admin for schedule publication.
+- Current order version CAS.
+- Request ID idempotency.
+- Expected schedule-revision CAS for reschedule.
+- Current M2 proof-set and visual-baseline validity.
+- No open blockers.
+- Machine overlap rejection with an interval exclusion constraint or
+  equivalent serialized database enforcement.
+- Worker overlap rejection.
+- Start before end, no past start, working-window and capacity checks.
+- One `CURRENT` schedule revision per order.
+- Append-only status and schedule history.
+- No direct workflow status update endpoint.
+
+## Compatibility
+
+- Existing `READY_TO_START` orders remain visible and unchanged.
+- Do not invent a schedule for legacy `READY_TO_START` orders.
+- Preserve old `START_RELEASE` receipts.
+- Keep `canStart=false`.
+- Any schedule change must not silently preserve a future start release.
+- A future image/proof/baseline invalidation must block or cancel scheduling.
+
+## UI And API
+
+Add a real Manager/Admin `受理排产` action on `READINESS_CHECK` in the order
+detail/readiness surface.
+
+Replace the fixture-only scheduling view with:
+
+- Authorized real order read model.
+- `READY_TO_SCHEDULE` and `SCHEDULED` filters.
+- Machine/person/time selection.
+- Visible conflict and capacity blockers.
+- Publish and reschedule controls.
+- 1280 / 390 / 360 layouts.
+
+Add same-origin HTTP routes:
+
+- `GET /api/workshop-orders/v1/scheduling?view=board`
+- `GET /api/workshop-orders/v1/scheduling?view=order&orderId=...`
+- `POST /api/workshop-orders/v1/scheduling`
+
+## Verification
+
+Run and document:
+
+- Typecheck and Build.
+- Full WOS Suite.
+- PG17 fresh/upgrade tests.
+- Real RPC role, ACL and RLS tests.
+- Concurrency: one success and one conflict.
+- Replay and conflicting replay.
+- Machine and worker overlap denial.
+- Proof/baseline invalidation denial.
+- Legacy `READY_TO_START` compatibility.
 - Hosted QA install and real RPC assertions.
-- Browser QA at 1280, 390 and 360 widths using an explicitly synthetic QA
-  order.
-- Exact migration hashes, QA version, final HEAD, CI run and residual risks.
+- Browser QA at 1280, 390 and 360 using an explicitly synthetic QA order.
+- The released PR #321 stage filters/progress regression.
 
 Stop before Production SQL, merge or deployment until a new exact Owner
-authorization is provided.
+authorization is issued.
