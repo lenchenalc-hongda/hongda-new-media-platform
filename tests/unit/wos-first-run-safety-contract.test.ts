@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const page = readFileSync(
+  'src/app/workshop-orders/page.tsx',
+  'utf8',
+);
+const migration = readFileSync(
+  'supabase/migrations/20261205220000_wos_v1_trigger_execute_lockdown.sql',
+  'utf8',
+);
+const pg17Runner = readFileSync(
+  'tests/sql/run-wos-v1-batch-delivery-corrective-pg17.sh',
+  'utf8',
+);
+
+const triggerFunctions = [
+  'wos_v1_batch_allocate_run_number',
+  'wos_v1_batch_machine_window_guard',
+  'wos_v1_batch_resource_update_guard',
+  'wos_v1_batch_terminal_child_guard',
+  'wos_v1_batch_terminal_transition_guard',
+] as const;
+
+test('production WOS home does not present QA-only status copy', () => {
+  assert.doesNotMatch(page, /本地集成|QA Gate/);
+  assert.match(page, /WOS V1 已上线/);
+  assert.match(page, /按角色与任务状态受控/);
+});
+
+test('trigger execute lockdown removes direct client execution', () => {
+  for (const functionName of triggerFunctions) {
+    assert.match(migration, new RegExp(`public\\.${functionName}\\(\\)`));
+    assert.match(
+      migration,
+      new RegExp(
+        `REVOKE ALL ON FUNCTION public\\.${functionName}\\(\\) FROM anon;`,
+      ),
+    );
+    assert.match(
+      migration,
+      new RegExp(
+        `REVOKE ALL ON FUNCTION public\\.${functionName}\\(\\) FROM authenticated;`,
+      ),
+    );
+  }
+  assert.match(migration, /prorettype[\s\S]*pg_catalog\.trigger/);
+  assert.match(migration, /pg_trigger/);
+});
+
+test('PG17 batch-delivery suite installs and asserts the lockdown migration', () => {
+  assert.match(
+    pg17Runner,
+    /20261205220000_wos_v1_trigger_execute_lockdown\.sql/,
+  );
+  assert.match(
+    pg17Runner,
+    /wos-trigger-execute-lockdown-pg17-assertions\.sql/,
+  );
+});
