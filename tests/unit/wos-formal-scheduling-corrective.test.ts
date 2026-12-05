@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  resolveWosSchedulingSelection,
+} from '../../src/lib/workshop-orders/scheduling-selection';
 
 function read(relativePath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relativePath), 'utf8');
@@ -44,16 +47,103 @@ const executableStopWrite = stopWrite.replace(/--.*$/gm, '');
 assert.doesNotMatch(executableStopWrite, /DROP\s+TABLE/i);
 assert.doesNotMatch(executableStopWrite, /DELETE\s+FROM/i);
 
+const emptyRollback = read(
+  'docs/workshop-order-system/production-readiness/sql/'
+    + 'WOS_V1_FORMAL_SCHEDULING_EMPTY_DATA_ROLLBACK_V2_NOT_AUTHORIZED.sql',
+);
+assert.match(emptyRollback, /formal_scheduling_rollback_target/);
+assert.match(emptyRollback, /SET enabled = true/);
+const executableEmptyRollback = emptyRollback.replace(/--.*$/gm, '');
+assert.doesNotMatch(executableEmptyRollback, /DROP\s+TABLE/i);
+assert.doesNotMatch(executableEmptyRollback, /DELETE\s+FROM/i);
+
 const workspace = read(
   'src/components/workshop-orders/ProductionSchedulingWorkspace.tsx',
 );
 assert.match(workspace, /appliedFocusedOrderId/);
-assert.match(
-  workspace,
-  /appliedFocusedOrderId\.current !== focusedOrderId/,
-);
+assert.match(workspace, /resolveWosSchedulingSelection/);
 assert.match(workspace, /orderDetail\.order\.id === selectedOrderId/);
 assert.match(workspace, /!detailLoading/);
+
+const boardItems = [
+  { id: 'order-a', workflowStatus: 'READY_TO_SCHEDULE' as const },
+  { id: 'order-b', workflowStatus: 'SCHEDULED' as const },
+];
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-a',
+    appliedFocusedOrderId: null,
+    boardLoaded: true,
+    items: boardItems,
+    selectedOrderId: null,
+    tab: 'READY_TO_SCHEDULE',
+  }),
+  {
+    selectedOrderId: 'order-a',
+    tab: 'READY_TO_SCHEDULE',
+    appliedFocusedOrderId: 'order-a',
+  },
+);
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-a',
+    appliedFocusedOrderId: 'order-a',
+    boardLoaded: true,
+    items: boardItems,
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+  }),
+  {
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+    appliedFocusedOrderId: 'order-a',
+  },
+);
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-expired',
+    appliedFocusedOrderId: null,
+    boardLoaded: true,
+    items: boardItems,
+    selectedOrderId: 'order-expired',
+    tab: 'READY_TO_SCHEDULE',
+  }),
+  {
+    selectedOrderId: 'order-a',
+    tab: 'READY_TO_SCHEDULE',
+    appliedFocusedOrderId: 'order-expired',
+  },
+);
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-expired',
+    appliedFocusedOrderId: 'order-expired',
+    boardLoaded: true,
+    items: boardItems,
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+  }),
+  {
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+    appliedFocusedOrderId: 'order-expired',
+  },
+);
+assert.deepEqual(
+  resolveWosSchedulingSelection({
+    focusedOrderId: 'order-b',
+    appliedFocusedOrderId: 'order-a',
+    boardLoaded: true,
+    items: boardItems,
+    selectedOrderId: 'order-a',
+    tab: 'READY_TO_SCHEDULE',
+  }),
+  {
+    selectedOrderId: 'order-b',
+    tab: 'SCHEDULED',
+    appliedFocusedOrderId: 'order-b',
+  },
+);
 
 console.log('WOS_V1_FORMAL_SCHEDULING_CORRECTIVE_CONTRACT=PASS');
 console.log('WOS_V1_FORMAL_SCHEDULING_ORIGINAL_MIGRATION_UNCHANGED=PASS');

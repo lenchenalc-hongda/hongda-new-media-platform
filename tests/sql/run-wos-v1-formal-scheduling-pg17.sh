@@ -333,6 +333,8 @@ data_fingerprint() {
                  FROM public.wos_production_orders row),
       'assignments', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
                       FROM public.wos_production_assignments row),
+      'machines', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
+                   FROM public.wos_production_machines row),
       'acceptances', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
                       FROM public.wos_v1_scheduling_acceptances row),
       'revisions', (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id)
@@ -345,10 +347,13 @@ data_fingerprint() {
   "
 }
 
+EMPTY_ROLLBACK_FILE="$ROOT/docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_EMPTY_DATA_ROLLBACK_V2_NOT_AUTHORIZED.sql"
+
 BEFORE_ROLLBACK_FINGERPRINT="$(data_fingerprint)"
 if {
   printf "SET wos_v1.formal_scheduling_rollback_authorized='YES';\n"
-  cat "$ROOT/docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_ROLLBACK_NOT_AUTHORIZED.sql"
+  printf "SET wos_v1.formal_scheduling_rollback_target='xulmpqaknlwqqculbsek';\n"
+  cat "$EMPTY_ROLLBACK_FILE"
 } | psql_db "$DB" -q >"$CONCURRENT_A_LOG.rollback-with-data" 2>&1; then
   fail 'WITH_DATA_ROLLBACK_WAS_ALLOWED'
 fi
@@ -417,6 +422,43 @@ fi
 grep -q 'WOS_V1_SCHEDULING_WRITES_STOPPED' "$CONCURRENT_A_LOG.stop-write" \
   || fail 'STOP_WRITE_WRONG_REJECTION'
 
+STOP_WRITE_RPC_FINGERPRINT="$(data_fingerprint)"
+if ! psql_db "$DB" -q >"$CONCURRENT_A_LOG.stop-write-rpc" 2>&1 <<'SQL'; then
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '80808080-8080-4080-8080-808080808080',
+  false
+);
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.wos_v1_schedule_save_machine(
+      NULL,
+      'QA blocked after stop-write',
+      'QA-STOPPED',
+      true,
+      100,
+      ARRAY[1, 2, 3, 4, 5]::smallint[],
+      '09:00'::time,
+      '18:00'::time,
+      '65000000-0000-4000-8000-000000000003'
+    );
+    RAISE EXCEPTION 'STOP_WRITE_BUSINESS_RPC_WAS_ALLOWED';
+  EXCEPTION
+    WHEN SQLSTATE 'PT409' THEN
+      IF SQLERRM <> 'WOS_V1_SCHEDULING_WRITES_STOPPED' THEN
+        RAISE;
+      END IF;
+  END;
+END;
+$$;
+SQL
+  cat "$CONCURRENT_A_LOG.stop-write-rpc" >&2
+  fail 'STOP_WRITE_BUSINESS_RPC_HARNESS_FAILED'
+fi
+[[ "$(data_fingerprint)" = "$STOP_WRITE_RPC_FINGERPRINT" ]] \
+  || fail 'STOP_WRITE_BUSINESS_RPC_CHANGED_DATA'
+
 # Empty-data rollback guard and restoration test.
 psql_db postgres -q -c "DROP DATABASE IF EXISTS \"$EMPTY_DB\" WITH (FORCE)"
 psql_db postgres -q -c "CREATE DATABASE \"$EMPTY_DB\""
@@ -475,9 +517,10 @@ for authorization in absent empty invalid; do
   else
     prelude="SET wos_v1.formal_scheduling_rollback_authorized='NO';\n"
   fi
+  prelude="${prelude}SET wos_v1.formal_scheduling_rollback_target='xulmpqaknlwqqculbsek';\n"
   if {
     printf "%b" "$prelude"
-    cat "$ROOT/docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_ROLLBACK_NOT_AUTHORIZED.sql"
+    cat "$EMPTY_ROLLBACK_FILE"
   } | psql_db "$EMPTY_DB" -q >"$CONCURRENT_A_LOG.empty-$authorization" 2>&1; then
     fail "EMPTY_ROLLBACK_ACCEPTED_${authorization}"
   fi
@@ -490,7 +533,8 @@ done
 
 {
   printf "SET wos_v1.formal_scheduling_rollback_authorized='YES';\n"
-  cat "$ROOT/docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_ROLLBACK_NOT_AUTHORIZED.sql"
+  printf "SET wos_v1.formal_scheduling_rollback_target='xulmpqaknlwqqculbsek';\n"
+  cat "$EMPTY_ROLLBACK_FILE"
 } | psql_db "$EMPTY_DB" -q
 
 [[ "$(psql_db "$EMPTY_DB" -qAt -c "
@@ -506,6 +550,13 @@ done
     )
     AND (SELECT count(*) FROM public.wos_v1_scheduling_acceptances)=0
     AND (SELECT count(*) FROM public.wos_production_schedule_revisions)=0
+    AND (SELECT enabled FROM public.wos_v1_scheduling_write_gate
+         WHERE gate_name='FORMAL_SCHEDULING_V1')
+    AND EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgname='wos_v1_assignment_active_worker_set_guard'
+        AND NOT tgisinternal
+    )
 ")" = 't' ]] || fail 'EMPTY_ROLLBACK_RESTORATION_INVALID'
 
 echo 'WOS_V1_FORMAL_SCHEDULING_PG17_FRESH_UPGRADE=PASS'

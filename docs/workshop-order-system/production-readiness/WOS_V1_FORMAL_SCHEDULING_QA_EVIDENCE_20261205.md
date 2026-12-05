@@ -45,6 +45,14 @@ SHA-256:
 
 `3a106d84a3d8726980cfbf16a28566b56c00acbc147eaf30e0d429416082fa9c`
 
+Corrective empty-data rollback:
+
+`docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_EMPTY_DATA_ROLLBACK_V2_NOT_AUTHORIZED.sql`
+
+SHA-256:
+
+`62bb1197300de985e75d933eeb591fec85122025e818a8f0fa13c5a1a9f3910d`
+
 ## PostgreSQL 17
 
 Local runner:
@@ -77,7 +85,11 @@ Passed:
 - Empty-data rollback authorization guards and restoration pass.
 - With-data rollback rejects without mutation.
 - Data-retaining stop-write serializes behind in-flight writes and rejects
-  queued/new writes.
+  queued/new writes, including a real `wos_v1_schedule_save_machine` RPC entry
+  with unchanged machine/assignment/schedule fingerprints.
+- Empty-data rollback V2 restores the shared write gate after stop-write,
+  keeps the assignment worker-set guard, revokes formal scheduling mutations
+  and removes the legacy start bypass.
 - Upgrade from a PR #321-shaped schema with existing orders, assignment,
   images, Baseline, M2 receipt and START_RELEASE preserves the business
   fingerprint and stage read model.

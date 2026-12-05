@@ -17,6 +17,12 @@ Protection SQL:
   `docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_ROLLBACK_NOT_AUTHORIZED.sql`
   - SHA-256:
     `3a106d84a3d8726980cfbf16a28566b56c00acbc147eaf30e0d429416082fa9c`
+  - Retained for artifact compatibility. It predates the corrective write gate
+    and must not be used after installing the corrective migration.
+- Corrective empty-data rollback V2:
+  `docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_EMPTY_DATA_ROLLBACK_V2_NOT_AUTHORIZED.sql`
+  - SHA-256:
+    `62bb1197300de985e75d933eeb591fec85122025e818a8f0fa13c5a1a9f3910d`
 - Data-retaining stop-write:
   `docs/workshop-order-system/production-readiness/sql/WOS_V1_FORMAL_SCHEDULING_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql`
   - SHA-256:
@@ -71,17 +77,27 @@ forward-fix or deploy a compatible application.
 
 ## Empty-Data Rollback
 
-The existing rollback file is valid only while both conditions hold:
+The corrective V2 rollback file is valid only while both conditions hold:
 
 ```ini
 SCHEDULING_ACCEPTANCES=0
 SCHEDULING_REVISIONS=0
 ```
 
-The file intentionally rejects when data exists. With explicit authorization it:
+The file intentionally rejects when data exists. It also requires:
+
+```sql
+SET wos_v1.formal_scheduling_rollback_authorized='YES';
+SET wos_v1.formal_scheduling_rollback_target='<verified project ref>';
+```
+
+With explicit authorization it:
 
 - revokes the formal scheduling mutation RPCs;
 - removes the legacy start-release bypass trigger;
+- re-enables the shared scheduling write gate so ordinary assignment writes are
+  not left blocked after a prior stop-write;
+- retains the assignment active-worker-set guard;
 - keeps scheduling tables and audit schema in place.
 
 It is a stop-write/old-entry restoration, not a destructive schema rollback.

@@ -25,6 +25,10 @@ import {
   type WosRescheduleOperation,
   type WosSaveMachineOperation,
 } from '@/lib/workshop-orders/scheduling-contract';
+import {
+  resolveWosSchedulingSelection,
+  type WosSchedulingTab,
+} from '@/lib/workshop-orders/scheduling-selection';
 import { wosWorkerRoleLabel } from '@/lib/workshop-orders/production-assignment-contract';
 
 const WEEKDAYS = [
@@ -212,9 +216,7 @@ export default function ProductionSchedulingWorkspace({
   );
   const [orderDetail, setOrderDetail] =
     useState<WosScheduleOrderResult | null>(null);
-  const [tab, setTab] = useState<'READY_TO_SCHEDULE' | 'SCHEDULED'>(
-    'READY_TO_SCHEDULE',
-  );
+  const [tab, setTab] = useState<WosSchedulingTab>('READY_TO_SCHEDULE');
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -355,20 +357,19 @@ export default function ProductionSchedulingWorkspace({
   }, [loadBoard, loadResources]);
 
   useEffect(() => {
-    if (focusedOrderId && appliedFocusedOrderId.current !== focusedOrderId) {
-      const focusedItem = board?.items.find(item => item.id === focusedOrderId);
-      setSelectedOrderId(focusedOrderId);
-      if (focusedItem) {
-        setTab(focusedItem.workflowStatus);
-        appliedFocusedOrderId.current = focusedOrderId;
-      }
-      return;
+    const selection = resolveWosSchedulingSelection({
+      focusedOrderId,
+      appliedFocusedOrderId: appliedFocusedOrderId.current,
+      boardLoaded: Boolean(board),
+      items: board?.items ?? [],
+      selectedOrderId,
+      tab,
+    });
+    appliedFocusedOrderId.current = selection.appliedFocusedOrderId;
+    if (selection.selectedOrderId !== selectedOrderId) {
+      setSelectedOrderId(selection.selectedOrderId);
     }
-    if (!focusedOrderId) appliedFocusedOrderId.current = null;
-    if (selectedOrderId || !board) return;
-    const first = board.items.find(item => item.workflowStatus === tab)
-      ?? board.items[0];
-    if (first) setSelectedOrderId(first.id);
+    if (selection.tab !== tab) setTab(selection.tab);
   }, [board, focusedOrderId, selectedOrderId, tab]);
 
   useEffect(() => {

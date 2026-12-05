@@ -254,10 +254,7 @@ assert.match(workspace, /!detailLoading/);
 assert.match(workspace, /orderDetail\.order\.id === selectedOrderId/);
 assert.match(workspace, /localStartTime\.slice\(0, 5\)/);
 assert.match(workspace, /appliedFocusedOrderId/);
-assert.match(
-  workspace,
-  /appliedFocusedOrderId\.current !== focusedOrderId/,
-);
+assert.match(workspace, /resolveWosSchedulingSelection/);
 
 console.log('WOS_V1_FORMAL_SCHEDULING_CONTRACT=PASS');
 console.log('WOS_V1_FORMAL_SCHEDULING_ROLE_MATRIX=PASS');
