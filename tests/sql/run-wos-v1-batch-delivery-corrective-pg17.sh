@@ -11,6 +11,12 @@ fail() {
   exit 1
 }
 
+if ! command -v rg >/dev/null 2>&1; then
+  rg() {
+    grep -E "$@"
+  }
+fi
+
 [[ -n "$CONTAINER" ]] || fail 'CONTAINER_REQUIRED'
 [[ "$CONTAINER" =~ ^codex-wos-prod-readiness-pg17-[A-Za-z0-9_.-]+$ ]] \
   || fail 'CONTAINER_NAME_NOT_OWNED'
