@@ -112,10 +112,89 @@ create an invoice, customer receipt, financial settlement or accounting entry.
 `productionStarted` and `canStart` remain false in this release. Creating or
 releasing a task does not automatically start an operator's work.
 
+## Corrective Transaction Boundary
+
+The installed original migration is preserved. The forward migration
+`20261205170000_wos_v1_batch_delivery_corrective.sql` closes the core audit gaps
+without deleting task, run, report, shipment or closure facts. A second
+forward-only increment,
+`20261205180000_wos_v1_batch_delivery_corrective_r2.sql`, tightens replay
+identity binding, Sales execution capabilities, recovery resource identity and
+late-completion reservation cleanup after independent review. A final read-only
+increment, `20261205190000_wos_v1_batch_delivery_corrective_r3.sql`, aligns the
+paused-run release capability with that resource guard.
+
+The corrective layer establishes these shared rules:
+
+- Every task mutation resolves its parent from trusted task/run/delivery data,
+  obtains the parent-order lock, and re-checks the current parent status.
+- `CLOSED` and `CANCELLED` parents seal normal task execution. Existing facts
+  stay readable and any anomalous open run is recorded in a recovery-exception
+  ledger rather than silently released or rewritten.
+- Shipment correction and parent close use the same parent-order serialization
+  boundary. Correct-after-close is rejected; correction-before-close forces
+  close to recompute delivery and fail when a shortfall exists.
+- Normal start, insertion start and resume all call one eligibility function
+  after resource locks are held. A valid preview, stale release, released
+  reservation or earlier configuration check is not sufficient to start.
+- Resource arbitration uses the same order/resource advisory keys as the
+  released formal scheduler. Primary and assistant workers are locked one by
+  one in sorted order, so `{A}` conflicts with `{A,B}` and `{A,B}` conflicts
+  with `{B,C}`.
+- Planned conflicts, open machine holds and actual worker occupancy are read
+  through one unified conflict model. A task overrunning its planned window
+  continues to block the machine and actual workers.
+- `CONSUME` preserves a valid release. An insufficient `RETURN` revokes the
+  active release and blocks material readiness until replacement material is
+  received, allocated and rechecked.
+- A paused run may use a new `RECOVERY` release and a repaired future schedule,
+  but resume keeps the same run ID, original `started_at`, reports, material
+  history and original release. It does not create a replacement production
+  run.
+- A paused run can keep or repair time windows, but machine and worker identity
+  must match the original run. A resource change requires a separate new-run
+  decision and cannot silently move actual occupancy.
+- A cancelled prepared insertion ends its prepared run, keeps its run number,
+  cancels only its bound release/revision/resources, and leaves the inserted
+  task available for a normal reschedule or a new insertion preparation.
+
+## Parent And Capability Rules
+
+Terminal history remains readable, but task and parent capabilities are
+computed from current status rather than role alone. For a closed or cancelled
+parent, `canManageTasks`, `canRelease`, `canExecute`, `canShortClose`,
+`canShip` and `canCloseOrder` are false. The same read model exposes material,
+schedule, release and insertion-preparation capabilities to the UI so an action
+is not shown when the current database contract would reject it.
+
+The corrected role matrix is:
+
+- `MATERIAL_READY` and `PREPARE_INSERTION`: Manager/Admin only.
+- Material receive, allocate, consume and return: Operator/Manager/Admin where
+  the existing task and order scope permits.
+- Start, pause, resume, report and finish: Operator/Manager/Admin where the
+  current run and order scope permits.
+- Schedule preview/publish: Operator/Manager/Admin where the task is material
+  ready and not sealed.
+- Release, short close, shipment correction, split, merge and parent close:
+  Manager/Admin.
+- Viewer, anonymous and cross-organization requests: denied.
+- Sales read models never expose execution eligibility, even when the sales
+  owner can read the order.
+
 ## Compatibility
 
-The migration is additive. It does not modify the released formal-scheduling
-functions or existing order snapshots. Existing single- and multi-window
-schedule revisions remain readable. Existing QA order data is backfilled with
-planning tasks only; no run, release, shipment or production report is created
-by the migration.
+All four migrations are forward-only in the release runbook. The corrective layers
+does not replace the released formal scheduler, rewrite published schedule
+revisions or delete existing task facts. It adds compatibility triggers,
+wrappers, metadata columns, advisory resource locks and two audit tables.
+Existing single- and multi-window schedule revisions remain readable.
+
+Execution-sensitive replay validates the original organization, actor,
+aggregate and payload fingerprint. A valid replay returns a historical receipt
+with `canStart`, `canResume`, `productionStarted` and actual-hold flags forced
+false, so replay cannot restore current execution authority.
+
+The original migration backfills planning tasks for non-draft/non-cancelled
+orders. The corrective migration additionally seals tasks under terminal
+parents. It creates no run, release, report, shipment or production fact.

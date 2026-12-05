@@ -401,6 +401,10 @@ async function handlePost(
   if (!operation) return answer(400, 'INVALID_BATCH_PRODUCTION_OPERATION');
   const auth = await authenticatedClient(dependencies);
   if (!auth.ok) return auth.response;
+  if (['MATERIAL_READY', 'PREPARE_INSERTION'].includes(operation.operation)
+    && !['admin', 'manager'].includes(auth.role)) {
+    return answer(403, 'WOS_TASK_MANAGER_ACTION_REQUIRED');
+  }
 
   const result = await invokeRpc(auth.client, operation);
   if (result.error) return rpcFailure(result.error, config.adapter);

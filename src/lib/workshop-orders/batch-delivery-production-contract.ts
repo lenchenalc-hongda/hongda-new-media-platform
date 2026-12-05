@@ -440,6 +440,12 @@ export interface WosBatchTaskView {
     readonly insertedRunId: string;
     readonly machineId: string;
   } | null;
+  readonly executionSealed: boolean;
+  readonly canManageMaterial: boolean;
+  readonly canSchedule: boolean;
+  readonly canRelease: boolean;
+  readonly canPrepareInsertion: boolean;
+  readonly eligibilityReason: string | null;
   readonly canStart: boolean;
   readonly canResume: boolean;
 }

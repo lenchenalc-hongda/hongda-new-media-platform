@@ -89,6 +89,10 @@ function statusTone(status: string): string {
   return 'border-slate-200 bg-slate-50 text-slate-700';
 }
 
+function canEditTaskSchedule(task: WosBatchTaskView): boolean {
+  return task.canSchedule && !task.activeRelease;
+}
+
 function numberValue(value: string, fallback = 0): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -357,27 +361,32 @@ function TaskCard({
                 分配
               </button>
             </div>
-            <button
-              type="button"
-              disabled={busy || !detail.capabilities.canExecute}
-              onClick={() => void onAction({
-                operation: 'MATERIAL_READY',
-                requestId: uuid(),
-                taskId: task.id,
-                physicalCheckAttested: true,
-                note: checkedNote(
-                  reason,
-                  '现场物料与当前生产基准已核对。',
-                ),
-              })}
-              className="min-h-9 w-full bg-slate-900 px-3 font-semibold text-white disabled:opacity-40"
-            >
-              确认任务物料齐套
-            </button>
+            {!task.materialReady ? (
+              <button
+                type="button"
+                disabled={busy || !task.canManageMaterial}
+                onClick={() => void onAction({
+                  operation: 'MATERIAL_READY',
+                  requestId: uuid(),
+                  taskId: task.id,
+                  physicalCheckAttested: true,
+                  note: checkedNote(
+                    reason,
+                    '现场物料与当前生产基准已核对。',
+                  ),
+                })}
+                className="min-h-9 w-full bg-slate-900 px-3 font-semibold text-white disabled:opacity-40"
+              >
+                确认任务物料齐套
+              </button>
+            ) : null}
           </div>
         </details>
 
-        <details className="border border-slate-200" open={!task.currentSchedule}>
+        <details
+          className="border border-slate-200"
+          open={canEditTaskSchedule(task)}
+        >
           <summary className="cursor-pointer bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900">
             任务排程与放行
           </summary>
@@ -393,7 +402,8 @@ function TaskCard({
                   {' '}{task.currentSchedule.effectiveMinutes} 分钟
                 </p>
               </div>
-            ) : (
+            ) : null}
+            {canEditTaskSchedule(task) ? (
               <>
                 <div className="grid grid-cols-2 gap-2">
                   <label>
@@ -473,7 +483,7 @@ function TaskCard({
                     onClick={() => void previewSchedule()}
                     className="min-h-9 border border-blue-300 bg-blue-50 px-3 font-semibold text-blue-950 disabled:opacity-40"
                   >
-                    生成整单排程预览
+                    {task.currentSchedule ? '重新生成任务排程预览' : '生成整单排程预览'}
                   </button>
                   <button
                     type="button"
@@ -498,13 +508,13 @@ function TaskCard({
                 </div>
                 <SchedulePreviewSummary preview={preview} />
               </>
-            )}
+            ) : null}
             {task.currentSchedule && task.activeRelease ? (
               <div className="border border-emerald-200 bg-emerald-50 p-2">
                 已放行 · {new Date(task.activeRelease.releasedAt)
                   .toLocaleString('zh-CN')}
               </div>
-            ) : task.currentSchedule && detail.capabilities.canRelease ? (
+            ) : task.currentSchedule && task.canRelease ? (
               <button
                 type="button"
                 disabled={busy}
@@ -520,15 +530,27 @@ function TaskCard({
                 })}
                 className="min-h-9 w-full bg-emerald-700 px-3 font-semibold text-white disabled:opacity-40"
               >
-                经理批准开工放行
+                {task.status === 'PAUSED'
+                  ? '重新核验并批准恢复'
+                  : '经理批准开工放行'}
               </button>
+            ) : null}
+            {task.eligibilityReason ? (
+              <p className="text-[11px] font-medium text-red-700">
+                {task.eligibilityReason}
+              </p>
             ) : null}
           </div>
         </details>
 
-        <details className="border border-slate-200" open={task.status === 'IN_PRODUCTION'
-          || task.status === 'PAUSED'
-          || task.status === 'RELEASED'}>
+        <details
+          className="border border-slate-200"
+          open={detail.capabilities.canExecute && (
+            task.status === 'IN_PRODUCTION'
+            || task.status === 'PAUSED'
+            || task.status === 'RELEASED'
+          )}
+        >
           <summary className="cursor-pointer bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900">
             现场执行、报数与完工
           </summary>
@@ -557,7 +579,8 @@ function TaskCard({
                   确认实际开工
                 </button>
               ) : null}
-              {task.openRun?.status === 'RUNNING' ? (
+              {detail.capabilities.canExecute
+                && task.openRun?.status === 'RUNNING' ? (
                 <button
                   type="button"
                   disabled={busy}
@@ -595,7 +618,7 @@ function TaskCard({
                 </button>
               ) : null}
             </div>
-            {task.openRun && (
+            {detail.capabilities.canExecute && task.openRun && (
               <>
                 <div className="grid grid-cols-3 gap-2">
                   <input
@@ -694,89 +717,99 @@ function TaskCard({
           </div>
         </details>
 
-        <details className="border border-slate-200" open={task.goodQuantity > 0}>
+        <details
+          className="border border-slate-200"
+          open={(detail.capabilities.canShip
+            || detail.capabilities.canCloseOrder)
+            && task.goodQuantity > 0}
+        >
           <summary className="cursor-pointer bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900">
             良品分配、实际出货与更正
           </summary>
           <div className="space-y-2 p-3 text-xs">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
-              <select
-                className="min-h-9 border border-slate-300 bg-white px-2"
-                value={batchId}
-                onChange={event => setBatchId(event.target.value)}
-              >
-                {detail.batches.map(batch => (
-                  <option key={batch.id} value={batch.id}>
-                    第 {batch.batchNumber} 批 · 欠 {batch.outstandingQuantity}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min="1"
-                className="min-h-9 border border-slate-300 px-2"
-                placeholder="分配数量"
-                value={allocationQuantity}
-                onChange={event => setAllocationQuantity(event.target.value)}
-              />
-              <button
-                type="button"
-                disabled={busy || numberValue(allocationQuantity) <= 0}
-                onClick={() => void onAction({
-                  operation: 'ALLOCATE_GOODS',
-                  requestId: uuid(),
-                  taskId: task.id,
-                  deliveryBatchId: batchId,
-                  quantity: numberValue(allocationQuantity),
-                  note: null,
-                  allocatedAt: nowIso(),
-                })}
-                className="min-h-9 border border-slate-300 px-3 font-semibold text-slate-800"
-              >
-                分配良品
-              </button>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
-              <select
-                className="min-h-9 border border-slate-300 bg-white px-2"
-                value={allocationId}
-                onChange={event => setAllocationId(event.target.value)}
-              >
-                <option value="">选择良品分配</option>
-                {task.goodAllocations.map(allocation => (
-                  <option key={allocation.id} value={allocation.id}>
-                    {allocation.quantity} · 已发 {allocation.netShippedQuantity}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min="1"
-                className="min-h-9 border border-slate-300 px-2"
-                placeholder="实际出货"
-                value={shipQuantity}
-                onChange={event => setShipQuantity(event.target.value)}
-              />
-              <button
-                type="button"
-                disabled={busy || !allocationId || numberValue(shipQuantity) <= 0}
-                onClick={() => void onAction({
-                  operation: 'SHIP_GOODS',
-                  requestId: uuid(),
-                  orderId: detail.order.id,
-                  items: [{
-                    allocationId,
-                    quantity: numberValue(shipQuantity),
-                  }],
-                  shippedAt: nowIso(),
-                  deliveryDocumentId: null,
-                  note: null,
-                })}
-                className="min-h-9 bg-blue-700 px-3 font-semibold text-white disabled:opacity-40"
-              >
-                确认实际出货
-              </button>
-            </div>
+            {detail.capabilities.canShip ? (
+              <>
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+                  <select
+                    className="min-h-9 border border-slate-300 bg-white px-2"
+                    value={batchId}
+                    onChange={event => setBatchId(event.target.value)}
+                  >
+                    {detail.batches.map(batch => (
+                      <option key={batch.id} value={batch.id}>
+                        第 {batch.batchNumber} 批 · 欠 {batch.outstandingQuantity}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    className="min-h-9 border border-slate-300 px-2"
+                    placeholder="分配数量"
+                    value={allocationQuantity}
+                    onChange={event => setAllocationQuantity(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || numberValue(allocationQuantity) <= 0}
+                    onClick={() => void onAction({
+                      operation: 'ALLOCATE_GOODS',
+                      requestId: uuid(),
+                      taskId: task.id,
+                      deliveryBatchId: batchId,
+                      quantity: numberValue(allocationQuantity),
+                      note: null,
+                      allocatedAt: nowIso(),
+                    })}
+                    className="min-h-9 border border-slate-300 px-3 font-semibold text-slate-800"
+                  >
+                    分配良品
+                  </button>
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
+                  <select
+                    className="min-h-9 border border-slate-300 bg-white px-2"
+                    value={allocationId}
+                    onChange={event => setAllocationId(event.target.value)}
+                  >
+                    <option value="">选择良品分配</option>
+                    {task.goodAllocations.map(allocation => (
+                      <option key={allocation.id} value={allocation.id}>
+                        {allocation.quantity} · 已发 {allocation.netShippedQuantity}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    className="min-h-9 border border-slate-300 px-2"
+                    placeholder="实际出货"
+                    value={shipQuantity}
+                    onChange={event => setShipQuantity(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !allocationId
+                      || numberValue(shipQuantity) <= 0}
+                    onClick={() => void onAction({
+                      operation: 'SHIP_GOODS',
+                      requestId: uuid(),
+                      orderId: detail.order.id,
+                      items: [{
+                        allocationId,
+                        quantity: numberValue(shipQuantity),
+                      }],
+                      shippedAt: nowIso(),
+                      deliveryDocumentId: null,
+                      note: null,
+                    })}
+                    className="min-h-9 bg-blue-700 px-3 font-semibold text-white disabled:opacity-40"
+                  >
+                    确认实际出货
+                  </button>
+                </div>
+              </>
+            ) : null}
             {task.shipmentItems.length > 0 && detail.capabilities.canCloseOrder ? (
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)_auto] gap-2">
                 <select
@@ -1135,7 +1168,7 @@ export default function BatchProductionWorkspace({
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {detail.tasks.filter(task =>
-                      ['DRAFT', 'WAITING_MATERIAL', 'MATERIAL_READY'].includes(task.status))
+                      ['DRAFT', 'WAITING_MATERIAL'].includes(task.status))
                       .map(task => (
                         <label key={task.id} className="text-xs">
                           <input
@@ -1182,11 +1215,14 @@ export default function BatchProductionWorkspace({
                 ))}
               </div>
 
+              {(detail.capabilities.canManageTasks
+                || detail.capabilities.canExecute) ? (
               <div className="border border-slate-200 bg-white p-3">
                 <h3 className="text-sm font-semibold">受控插单</h3>
                 <p className="mt-1 text-xs text-slate-500">
                   仅允许已暂停保机任务插入一个同机任务；B 完成或取消后 A 仍需人工恢复。
                 </p>
+                {detail.capabilities.canManageTasks ? (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   <select
                     className="min-h-9 border border-slate-300 bg-white px-2 text-xs"
@@ -1213,7 +1249,9 @@ export default function BatchProductionWorkspace({
                     ))}
                   </select>
                 </div>
+                ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
+                  {detail.capabilities.canManageTasks ? (
                   <button
                     type="button"
                     disabled={busy || !insertionRootRunId || !insertionInsertedTaskId}
@@ -1230,6 +1268,7 @@ export default function BatchProductionWorkspace({
                   >
                     准备插单
                   </button>
+                  ) : null}
                   <input
                     className="min-h-9 min-w-0 flex-1 border border-slate-300 px-2 text-xs"
                     placeholder="插单关系 ID（准备后自动填充）"
@@ -1264,6 +1303,7 @@ export default function BatchProductionWorkspace({
                   </button>
                 </div>
               </div>
+              ) : null}
 
               <div className="border border-slate-200 bg-white p-3">
                 <h3 className="text-sm font-semibold">父单结案</h3>

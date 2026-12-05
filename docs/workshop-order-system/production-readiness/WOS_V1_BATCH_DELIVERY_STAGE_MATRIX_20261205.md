@@ -21,7 +21,7 @@ Counts are parent-order counts, not task counts.
 
 | Action | Required state | Role | Result |
 | --- | --- | --- | --- |
-| Create task | Non-closed parent order | Admin, Manager | `WAITING_MATERIAL` task |
+| Create task | Active parent order | Admin, Manager | `WAITING_MATERIAL` task |
 | Receive material | Waiting material | Operator, Manager, Admin | Immutable arrival |
 | Allocate material | Arrival has remaining quantity | Operator, Manager, Admin | Reserved task quota |
 | Confirm task material | All lines covered and baseline current | Manager, Admin | `MATERIAL_READY` |
@@ -30,7 +30,7 @@ Counts are parent-order counts, not task counts.
 | Release | Scheduled task | Manager, Admin | Active release, `RELEASED` |
 | Start | Released with active release | Operator, Manager, Admin | Open run, `IN_PRODUCTION` |
 | Pause | Running run | Operator, Manager, Admin | `PAUSED`, machine held |
-| Resume | Paused root run | Operator, Manager, Admin | Existing run continues |
+| Resume | Paused root run and current recovery authorization | Operator, Manager, Admin | Existing run continues |
 | Report | Open run | Operator, Manager, Admin | Append-only good/defect delta |
 | Finish normal | Good quantity meets target | Operator, Manager, Admin | `COMPLETED` |
 | Finish short | Open run and written reason | Manager, Admin | `SHORT_CLOSED` |
@@ -42,6 +42,54 @@ Counts are parent-order counts, not task counts.
 | Resume root | Inserted run ended | Operator, Manager, Admin | Root run continues |
 | Close parent | No unfinished task, run or obligation | Manager, Admin | Immutable closure snapshot |
 
+Every mutating action re-checks the locked parent order. For `CLOSED` or
+`CANCELLED`, the action is rejected even when the child row still has an older
+status. A historical idempotency receipt may be replayed, but it does not
+restore execution authority.
+
+## Material Recovery Matrix
+
+| Situation | Required path | Preserved facts |
+| --- | --- | --- |
+| Normal consumption | Record `CONSUME` | Current material revision and release remain valid |
+| Return creates a shortage | `RETURN` revokes release and blocks readiness | Prior consumption, return and release audit remain |
+| Additional material required | Receive, allocate, Manager recheck | New arrival/allocation plus prior material history |
+| Material changed after scheduling | Recheck, repair current schedule if needed, Manager release, start | Published historical revision remains immutable |
+| Material changed while paused | Recheck, optional time-window repair, `RECOVERY` release, resume | Same run ID, `started_at`, machine/worker identity, reports and original release |
+
+`canStart` and `canResume` use the same eligibility result as the write path.
+The write function repeats the check after all relevant parent, task, schedule,
+machine, worker and actual-occupancy locks are held.
+
+Sales can read orders under the existing owner rule but never receives
+execution eligibility. A replay of release/start/resume/insertion-start is
+accepted only for the same actor, organization, aggregate and payload; its
+current execution flags are returned as false.
+
+For a paused task, `canRelease=false` when the current schedule machine or
+worker set differs from the open run. The read model returns
+`RECOVERY_RESOURCE_CHANGE_REQUIRES_NEW_RUN`; changing the actual resource
+identity is not presented as a normal resume.
+
+## Insertion Lifecycle
+
+```text
+A RUNNING
+  -> PAUSE A (machine held, actual workers released)
+  -> PREPARE B (prepared run, no started_at)
+  -> START B
+  -> FINISH B
+  -> RESUME A
+```
+
+If B is prepared but not started, cancellation:
+
+1. ends the prepared attempt and preserves its run number;
+2. cancels only B's bound release, schedule revision and resources;
+3. leaves A paused with its machine hold;
+4. returns B to a reschedulable state;
+5. makes the next preparation allocate the next run number.
+
 ## Preservation Boundaries
 
 - Split and merge operate only on unstarted tasks.
@@ -50,3 +98,5 @@ Counts are parent-order counts, not task counts.
   completed task fulfills it.
 - Shipment corrections preserve the original quantity and append the correction.
 - Closure does not imply financial settlement or customer receipt.
+- A terminal parent never causes automatic machine release, task rewrite or
+  deletion of an anomalous open run.

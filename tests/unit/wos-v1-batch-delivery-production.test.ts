@@ -50,13 +50,14 @@ class ProfileQuery {
 
 class FakeClient implements WosBatchProductionDataClient {
   readonly calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  constructor(private readonly role = 'manager') {}
   from(table: string): ProfileQuery {
     assert.equal(table, 'profiles');
     return new ProfileQuery({
       id: profileId,
       user_id: userId,
       org_id: orgId,
-      role: 'manager',
+      role: this.role,
       is_active: true,
     });
   }
@@ -191,6 +192,71 @@ const blocked = await handleWosBatchProductionRequest(
 );
 assert.equal(blocked.status, 403);
 
+const materialReadyOperation = {
+  operation: 'MATERIAL_READY',
+  requestId,
+  taskId,
+  physicalCheckAttested: true,
+  note: 'Manager-only material readiness check.',
+} as const;
+const operatorClient = new FakeClient('operator');
+const operatorBlocked = await handleWosBatchProductionRequest(
+  new Request('https://example.test/api/workshop-orders/v1/execution', {
+    method: 'POST',
+    headers: {
+      origin: 'https://example.test',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(materialReadyOperation),
+  }),
+  config,
+  {
+    client: operatorClient,
+    resolveIdentity: async () => ({ id: userId }),
+  },
+);
+assert.equal(operatorBlocked.status, 403);
+assert.equal(
+  (
+    await operatorBlocked.json() as { readonly code?: unknown }
+  ).code,
+  'WOS_TASK_MANAGER_ACTION_REQUIRED',
+);
+assert.equal(operatorClient.calls.length, 0);
+
+const prepareInsertionOperation = {
+  operation: 'PREPARE_INSERTION',
+  requestId,
+  rootTaskId: taskId,
+  rootRunId: taskId,
+  insertedTaskId: taskId,
+  note: 'Manager-only insertion preparation.',
+} as const;
+const operatorInsertionClient = new FakeClient('operator');
+const operatorInsertionBlocked = await handleWosBatchProductionRequest(
+  new Request('https://example.test/api/workshop-orders/v1/execution', {
+    method: 'POST',
+    headers: {
+      origin: 'https://example.test',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(prepareInsertionOperation),
+  }),
+  config,
+  {
+    client: operatorInsertionClient,
+    resolveIdentity: async () => ({ id: userId }),
+  },
+);
+assert.equal(operatorInsertionBlocked.status, 403);
+assert.equal(
+  (
+    await operatorInsertionBlocked.json() as { readonly code?: unknown }
+  ).code,
+  'WOS_TASK_MANAGER_ACTION_REQUIRED',
+);
+assert.equal(operatorInsertionClient.calls.length, 0);
+
 const workspaceSource = await readFile(
   new URL(
     '../../src/components/workshop-orders/BatchProductionWorkspace.tsx',
@@ -202,6 +268,27 @@ assert.match(
   workspaceSource,
   /operation\.operation === 'PREPARE_INSERTION'[\s\S]*setInsertionId\(preparedInsertionId\)/,
 );
+assert.match(
+  workspaceSource,
+  /function canEditTaskSchedule\(task: WosBatchTaskView\): boolean \{[\s\S]*return task\.canSchedule && !task\.activeRelease/,
+);
+assert.match(
+  workspaceSource,
+  /task\.currentSchedule && task\.canRelease/,
+);
+assert.match(
+  workspaceSource,
+  /detail\.capabilities\.canExecute && task\.openRun/,
+);
+assert.match(
+  workspaceSource,
+  /detail\.capabilities\.canManageTasks \? \(/,
+);
+assert.match(
+  workspaceSource,
+  /!task\.materialReady[\s\S]*!task\.canManageMaterial/,
+);
 
 console.log('WOS_V1_BATCH_DELIVERY_PRODUCTION_CONTRACT=PASS');
 console.log('WOS_V1_BATCH_DELIVERY_INSERTION_ID_AUTOFILL=PASS');
+console.log('WOS_V1_BATCH_DELIVERY_CAPABILITY_UI_PARITY=PASS');

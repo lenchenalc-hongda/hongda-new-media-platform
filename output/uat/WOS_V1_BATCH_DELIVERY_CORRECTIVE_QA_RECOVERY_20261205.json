@@ -1,0 +1,51 @@
+{
+  "status": "PASS",
+  "generatedAt": "2026-12-05T11:59:32.393Z",
+  "projectRef": "xulmpqaknlwqqculbsek",
+  "orderNumber": "WOS-QA-AUTOFILL-V1-20261205",
+  "orderId": "b1000000-0000-4000-8000-000000000003",
+  "taskId": "5cc18fee-96af-4f7a-8c39-0b5137a94e9d",
+  "originalRun": {
+    "id": "27d12278-0a62-4255-ac23-2da695f4760a",
+    "runNumber": 1,
+    "originalStartedAt": "2026-12-05T11:12:37.742+00:00",
+    "preservedStartedAt": "2026-12-05T11:12:37.742+00:00",
+    "finalStatus": "PAUSED",
+    "machineHeld": true,
+    "actualWorkersHeld": false
+  },
+  "roleDenials": {
+    "operatorMaterialReady": {
+      "function": "wos_v1_task_material_ready",
+      "code": "42501"
+    },
+    "operatorPrepareInsertion": {
+      "function": "wos_v1_task_insertion_prepare",
+      "code": "42501"
+    },
+    "denialReceiptCount": 0,
+    "viewerReadDenied": true,
+    "crossOrgReadDenied": true
+  },
+  "materialRecovery": {
+    "returnedQuantity": 1,
+    "replacementArrivalId": "2141d286-7834-4fb4-8ba4-1493f48117f7",
+    "materialReadyRestored": true
+  },
+  "recoveryRelease": {
+    "id": "d5e75672-c4d9-497f-84f3-03bcee5537a5",
+    "kind": "RECOVERY",
+    "status": "RECOVERY_AUTHORIZED",
+    "scheduleRevisionId": "9d123a04-e514-448e-804b-47094ebabf40"
+  },
+  "preserved": {
+    "taskCount": 2,
+    "runCount": 1,
+    "reportCount": 0,
+    "goodQuantity": 0,
+    "insertionCount": 0
+  },
+  "finalRunState": "PAUSED_AFTER_VERIFIED_RESUME_TO_RELEASE_ACTUAL_WORKERS",
+  "productionStarted": false,
+  "productionTouched": false
+}

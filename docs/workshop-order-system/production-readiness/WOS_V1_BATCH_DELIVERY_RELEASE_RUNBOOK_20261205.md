@@ -4,89 +4,165 @@
 
 ```ini
 PR=324
-MIGRATION=supabase/migrations/20261205160000_wos_v1_batch_delivery_production.sql
-MIGRATION_SHA256=4010933fddadb5572f1a3385f3b97767bd311ba8b133333b9959bc5c2df0b2f9
-RECOVERY_SQL=docs/workshop-order-system/production-readiness/sql/WOS_V1_BATCH_DELIVERY_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql
-RECOVERY_SHA256=db8221c87fc3836820a4cc421184f92910fce66f07326788b1e3ce2fd89bf3d0
+BASE_MASTER=3836b6e53f86c0c005287413f44bb4a4df3822e8
+EXACT_RELEASE_HEAD=PENDING_OWNER_APPROVAL
+ORIGINAL_MIGRATION=supabase/migrations/20261205160000_wos_v1_batch_delivery_production.sql
+ORIGINAL_MIGRATION_SHA256=4010933fddadb5572f1a3385f3b97767bd311ba8b133333b9959bc5c2df0b2f9
+CORRECTIVE_MIGRATION=supabase/migrations/20261205170000_wos_v1_batch_delivery_corrective.sql
+CORRECTIVE_MIGRATION_SHA256=604c188225a6078bf1f7963df3cf58bb855661a31994291e760e2d0ede3afe75
+CORRECTIVE_R2_MIGRATION=supabase/migrations/20261205180000_wos_v1_batch_delivery_corrective_r2.sql
+CORRECTIVE_R2_MIGRATION_SHA256=49bd6a9338cbc49e237022958e60013d6384bb3efaecfad433c8a657d30398fd
+CORRECTIVE_R3_MIGRATION=supabase/migrations/20261205190000_wos_v1_batch_delivery_corrective_r3.sql
+CORRECTIVE_R3_MIGRATION_SHA256=5c2ee619d8a0e6e0795fe58a39243351d35678119ccef4b025e15c2f3f242f4e
+STOP_WRITE_SQL=docs/workshop-order-system/production-readiness/sql/WOS_V1_BATCH_DELIVERY_STOP_WRITE_WITH_DATA_NOT_AUTHORIZED.sql
+STOP_WRITE_SHA256=92db73afbe3ee606baacf496d6857317fed6e47104e083b5f9a0a4744b9a29c5
 PRODUCTION_SUPABASE=amqpvxrurenevniilhtl
 PRODUCTION_VERCEL_PROJECT=prj_y1JAqsnwxlIAJANknRQ0JHWsn8tG
 ```
 
-The Owner must authorize the exact final source head and exact migration hash.
+The Owner must authorize the final source head and both migration hashes. A
+later commit does not inherit this approval.
+
+## Write Containment During Installation
+
+The application runtime write gate is not sufficient as the database
+installation boundary. Before the first Production migration:
+
+1. record migration history and business fingerprints;
+2. preserve the current Vercel Production deployment as the rollback point;
+3. put the batch-delivery API behind the approved maintenance write stop so no
+   new task mutation can enter between the four migrations;
+4. verify a fresh database restore point covering the transition;
+5. keep all read-only WOS surfaces available.
+
+The preferred controlled window is:
+
+```text
+app write stop
+  -> original migration
+  -> corrective migration
+  -> RLS/ACL/RPC verification
+  -> app deployment and reopen
+```
+
+If the original migration is already installed and new facts exist, do not
+reinstall it or edit its migration row. Install only the corrective migration
+while writes are stopped or while the runtime gate plus database verification
+proves no mutation can enter.
 
 ## Required Preflight
 
-1. Verify PR #324 HEAD, Ready state, mergeability, CI and zero unresolved review
+1. Verify PR #324 head, Ready state, mergeability, CI and zero unresolved review
    threads.
-2. Recompute the migration SHA-256 from the checked-out bytes.
-3. Verify the migration is absent from Production migration history.
-4. Verify Production has the required PR #321/#322/#323 scheduling schema and
-   current baseline prerequisites.
-5. Confirm a tested recoverable Supabase backup or PITR restore point.
-6. Record Production counts and fingerprints for orders, batches, planning
-   tasks, schedules, releases, reports, shipments and audit rows.
-7. Keep the current Production Vercel deployment as the application rollback
-   point.
+2. Recompute both migration hashes from checked-out bytes.
+3. Verify neither unapproved SQL nor the corrective migration is already in
+   Production history.
+4. Verify Production has the PR #321/#322/#323 scheduling schema and required
+   dependencies.
+5. Confirm a tested recoverable backup or PITR restore point.
+6. Record counts and fingerprints for orders, batches, planning tasks,
+   schedules, releases, reports, shipments, insertions, closures and audit rows.
+7. Confirm the retained Vercel deployment and current Production build SHA.
 8. Confirm `P0=0`, `P1=0`.
 
-Stop if any exact-head, schema, backup, permission or data-integrity condition
-differs.
+Stop on any exact-head, schema, backup, permission, drift or data-integrity
+failure.
 
-## Install
+## Migration Order
 
-Install only:
+Production order is fixed:
 
 ```text
-20261205160000_wos_v1_batch_delivery_production.sql
+1. 20261205160000_wos_v1_batch_delivery_production.sql
+2. 20261205170000_wos_v1_batch_delivery_corrective.sql
+3. 20261205180000_wos_v1_batch_delivery_corrective_r2.sql
+4. 20261205190000_wos_v1_batch_delivery_corrective_r3.sql
 ```
 
-The migration must execute once in one transaction. Do not install a QA-only
-script or any historical machine-lock migration.
+Do not install a QA-only script, an earlier abandoned machine-lock migration or
+any unrelated historical migration. Each file must execute once in one database
+transaction and be recorded exactly once.
+
+The first file requires the reviewed session authorization:
+
+```sql
+SET wos_v1.batch_delivery_production_authorized = 'YES';
+```
+
+The corrective file requires:
+
+```sql
+SET wos_v1.batch_delivery_corrective_authorized = 'YES';
+```
+
+The R2 file requires:
+
+```sql
+SET wos_v1.batch_delivery_corrective_r2_authorized = 'YES';
+```
+
+The R3 file requires:
+
+```sql
+SET wos_v1.batch_delivery_corrective_r3_authorized = 'YES';
+```
+
+These settings are release guards, not business gates. They must be scoped to
+the approved migration transaction and must not remain set on application
+sessions.
 
 ## Post-Install Verification
 
-- migration ledger contains exactly one matching row;
-- all 21 new tables have RLS enabled;
-- direct table read/write remains unavailable to `anon` and `authenticated`;
-- all task RPCs are unavailable to `anon`;
-- authenticated execution is limited by active profile, role and organization;
-- existing orders and batches retain counts, identifiers and contents;
-- backfilled planning tasks create no run, release, report or shipment;
-- `productionStarted=false` and `canStart=false`;
-- existing WOS inbox, M2, schedule, proof, baseline and Manager release paths
-  remain available;
-- the application runtime write gate remains controlled by environment.
+- migration ledger contains exactly one row for each authorized version;
+- all 23 task-related tables have RLS enabled;
+- direct select/insert/update/delete remains unavailable to `anon` and
+  `authenticated`;
+- authenticated RPC execution is limited by active profile, role and
+  organization;
+- Operator receives `42501` for `MATERIAL_READY` and `PREPARE_INSERTION`;
+- Manager/Admin release and recovery paths remain available;
+- Viewer, anonymous and cross-organization access remains denied;
+- closed/cancelled parent write attempts fail without changing child facts;
+- effective machine/window/worker/resource conflicts are visible to both the
+  released scheduler and the new task scheduler;
+- existing orders, batches, images, proofs, M2 evidence, manager releases and
+  historical schedules retain IDs, counts and contents;
+- original backfill creates no run, release, report, shipment or closure fact;
+- `productionStarted=false` and `canStart=false` until an authorized employee
+  performs the real business action.
 
 ## Merge And Deploy
 
 After database verification:
 
 1. re-read the PR head;
-2. merge only when it still equals the Owner-authorized SHA;
+2. merge only when it equals the Owner-authorized SHA;
 3. wait for Master CI SUCCESS on the real merge SHA;
 4. deploy that exact Master SHA to Vercel Production;
 5. verify `/api/health`, domain binding and deployment SHA;
-6. perform read-only UAT of the batch execution page and existing WOS surfaces;
-7. inspect runtime logs for new 5xx or WOS transaction errors.
+6. perform read-only UAT of batch execution and existing WOS surfaces;
+7. inspect runtime logs for new 5xx or transaction errors.
 
-Do not create a Production test order, test task, test worker or test schedule.
-Real business E2E remains `NOT_EXECUTED` until an authorized employee performs
-it on a real order.
+Do not create a Production test order, test task, test worker, test schedule or
+test shipment. Real business E2E remains `NOT_EXECUTED` until an authorized
+employee acts on a real order.
 
 ## Recovery Boundary
 
-The database migration is additive. An application rollback may only use the
-retained pre-release Vercel deployment.
+The corrective layer adds columns, triggers, wrappers and two audit tables. It
+does not provide a safe destructive rollback once runs, releases, recoveries or
+insertions exist.
 
-If a P0/P1 occurs after tasks or schedules exist, first stop new writes using
-the separately approved stop-write SQL. Do not drop the new tables while they
-contain business facts, and do not replace them with an empty schema.
+If a P0/P1 occurs after task facts exist:
 
-Any destructive database rollback requires a separate impact review covering:
+1. stop new writes using the separately approved stop-write SQL;
+2. preserve all task, run, material, schedule, release, shipment and closure
+   facts;
+3. inspect application/database compatibility before changing the app;
+4. use the retained Vercel deployment only if that older app can read and
+   safely display the new schema without editing;
+5. require a separate impact review before any database rollback.
 
-- open task runs and held machines;
-- manager releases;
-- delivery obligations and shipment records;
-- insertion relationships;
-- audit evidence and idempotency receipts;
-- application and database compatibility after rollback.
+The destructive rollback review must cover open runs and held machines,
+recovery releases, material revisions, insertion relationships, delivery
+obligations, immutable receipts and terminal-parent exceptions.
